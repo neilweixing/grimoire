@@ -12,7 +12,7 @@ import { afterEach, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const {
   BrowserPreferences,
-} = require("../apps/grimoire-desktop/src/browser-preferences.cjs");
+} = require("../apps/grimoire-desktop/src/browser/browser-preferences.cjs");
 const directories: string[] = [];
 const fixture = () => {
   const directory = mkdtempSync(join(tmpdir(), "grimoire-browser-prefs-"));

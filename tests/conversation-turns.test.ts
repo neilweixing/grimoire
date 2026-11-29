@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadMessage } from "@assistant-ui/react";
-import { conversationTurns } from "../apps/grimoire-web/src/conversation-turns";
+import { conversationTurns } from "../apps/grimoire-web/src/chat/conversation-turns";
 const message = (
   id: string,
   role: "user" | "assistant",

@@ -4,7 +4,7 @@ import {
   SKILL_TRIGGER,
   skillCompletionAdapter,
   skillFormatter,
-} from "../apps/grimoire-web/src/skill-completion";
+} from "../apps/grimoire-web/src/chat/composer/skill-completion";
 
 describe("native Skill completion", () => {
   it.each([

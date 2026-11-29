@@ -4,11 +4,13 @@ const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const assert = require("node:assert/strict");
-const { attachEmbeddedBrowser } = require("../src/embedded-browser.cjs");
+const {
+  attachEmbeddedBrowser,
+} = require("../src/browser/embedded-browser.cjs");
 const {
   browserPartition,
   createBrowserData,
-} = require("../src/browser-data.cjs");
+} = require("../src/browser/browser-data.cjs");
 const data = mkdtempSync(join(tmpdir(), "grimoire-session-browser-"));
 app.setPath("userData", data);
 const handlers = new Map();

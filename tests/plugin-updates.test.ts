@@ -8,9 +8,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { IntegrationStore } from "../apps/grimoire-agent/src/integrations";
+import { IntegrationStore } from "../apps/grimoire-agent/src/integrations/integrations";
 import { createApp } from "../apps/grimoire-agent/src/app";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 
 let root: string;
 let store: IntegrationStore;

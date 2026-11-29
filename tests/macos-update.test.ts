@@ -25,12 +25,12 @@ const {
   verifyArchive,
   validateLinks,
   waitForLocalUpdate,
-} = require("../apps/grimoire-desktop/src/macos-update.cjs");
+} = require("../apps/grimoire-desktop/src/updates/macos-update.cjs");
 const {
   treeDigest,
   replaceBundle,
   writeResult,
-} = require("../apps/grimoire-desktop/src/macos-update-helper.cjs");
+} = require("../apps/grimoire-desktop/src/updates/macos-update-helper.cjs");
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(
@@ -272,7 +272,9 @@ macTest(
   async () => {
     const { root, archive, checksum } = await installation();
     const runner = join(root, "host.cjs");
-    const module = resolve("apps/grimoire-desktop/src/macos-update.cjs");
+    const module = resolve(
+      "apps/grimoire-desktop/src/updates/macos-update.cjs",
+    );
     await writeFile(
       runner,
       `

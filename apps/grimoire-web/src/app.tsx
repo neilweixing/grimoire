@@ -10,15 +10,15 @@ import {
   Trash2,
 } from "lucide-react";
 import { DEMO_PROVIDER_ID, type ProviderSettings } from "@grimoire/core";
-import { api } from "./api";
-import { useI18n } from "./i18n";
-import { Settings } from "./settings";
-import { SettingsFooter, UpdateButton } from "./desktop-updates";
-import { Plugins } from "./plugins";
-import { ChatThread, GrimoireMark } from "./thread";
-import { useGrimoireChat } from "./use-chat";
-import { ConfirmDialog } from "./confirm-dialog";
-import { BrowserDrawer, BrowserTopbar } from "./browser-drawer";
+import { api } from "./shared/api/api";
+import { useI18n } from "./i18n/i18n";
+import { Settings } from "./settings/settings";
+import { SettingsFooter, UpdateButton } from "./desktop/desktop-updates";
+import { Plugins } from "./integrations/plugins";
+import { ChatThread, GrimoireMark } from "./chat/thread";
+import { useGrimoireChat } from "./chat/use-chat";
+import { ConfirmDialog } from "./shared/ui/confirm-dialog";
+import { BrowserDrawer, BrowserTopbar } from "./browser/browser-drawer";
 import {
   WorkspaceContext,
   useSectionCollapsed,
@@ -27,7 +27,7 @@ import {
   workspaceApi,
   type Workspace,
   type WorkspaceChat,
-} from "./workspace";
+} from "./workspaces/workspace";
 
 export function App() {
   const { t } = useI18n();

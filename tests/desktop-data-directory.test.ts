@@ -18,7 +18,7 @@ const {
   desktopDataDirectory,
   migrateDesktopData,
   migrateDesktopLayout,
-} = require("../apps/grimoire-desktop/src/data-directory.cjs");
+} = require("../apps/grimoire-desktop/src/profile/data-directory.cjs");
 let root: string;
 let legacy: string;
 let target: string;

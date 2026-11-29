@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitAssistantActivity } from "../apps/grimoire-web/src/assistant-activity";
+import { splitAssistantActivity } from "../apps/grimoire-web/src/chat/assistant-activity";
 
 type Part = Parameters<typeof splitAssistantActivity>[0][number];
 const text = (text: string, parentId?: string): Part => ({

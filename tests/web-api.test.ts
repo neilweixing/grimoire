@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../apps/grimoire-web/src/api";
+import { api } from "../apps/grimoire-web/src/shared/api/api";
 
 afterEach(() => vi.unstubAllGlobals());
 

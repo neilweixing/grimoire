@@ -12,8 +12,8 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/sandbox";
-import { PermissionPolicy } from "../apps/grimoire-agent/src/permissions";
+import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/execution/sandbox";
+import { PermissionPolicy } from "../apps/grimoire-agent/src/execution/permissions";
 
 let directory: string;
 let executor: NativeSandboxExecutor;

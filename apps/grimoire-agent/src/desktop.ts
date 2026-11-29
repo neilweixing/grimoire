@@ -3,11 +3,11 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { UserPreferencesStore } from "./user-preferences.js";
+import { UserPreferencesStore } from "./preferences/user-preferences.js";
 import { createApp } from "./app.js";
-import { SettingsStore } from "./settings.js";
-import { NativeSandboxExecutor } from "./sandbox.js";
-import type { BrowserRequest } from "./browser-tools.js";
+import { SettingsStore } from "./providers/settings.js";
+import { NativeSandboxExecutor } from "./execution/sandbox.js";
+import type { BrowserRequest } from "./browser/browser-tools.js";
 
 type ParentPort = {
   postMessage(message: unknown): void;

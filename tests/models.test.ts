@@ -2,13 +2,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listProviderModels } from "../apps/grimoire-agent/src/models";
+import { listProviderModels } from "../apps/grimoire-agent/src/providers/models";
 import { createApp } from "../apps/grimoire-agent/src/app";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import {
   createGrimoireAgent,
   modelThinkingLevels,
-} from "../apps/grimoire-agent/src/agent";
+} from "../apps/grimoire-agent/src/providers/agent";
 
 afterEach(() => vi.restoreAllMocks());
 const provider = {

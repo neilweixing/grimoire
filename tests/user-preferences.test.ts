@@ -9,9 +9,9 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { UserPreferencesStore } from "../apps/grimoire-agent/src/user-preferences";
+import { UserPreferencesStore } from "../apps/grimoire-agent/src/preferences/user-preferences";
 import { createApp } from "../apps/grimoire-agent/src/app";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 let root: string;
 let path: string;
 beforeEach(() => {

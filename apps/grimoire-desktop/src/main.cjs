@@ -19,20 +19,26 @@ const {
   existsSync,
   watch,
 } = require("node:fs");
-const { attachEmbeddedBrowser } = require("./embedded-browser.cjs");
-const { attachClipboardBridge } = require("./clipboard.cjs");
-const { attachAppBridge, minimizeOnClose } = require("./app-controls.cjs");
+const { attachEmbeddedBrowser } = require("./browser/embedded-browser.cjs");
+const { attachClipboardBridge } = require("./bridges/clipboard.cjs");
+const {
+  attachAppBridge,
+  minimizeOnClose,
+} = require("./bridges/app-controls.cjs");
 const {
   desktopDataDirectory,
   migrateDesktopData,
   desktopLayout,
   migrateDesktopLayout,
-} = require("./data-directory.cjs");
+} = require("./profile/data-directory.cjs");
 const { autoUpdater } = require("electron-updater");
-const { createDesktopUpdater, attachUpdateBridge } = require("./updater.cjs");
+const {
+  createDesktopUpdater,
+  attachUpdateBridge,
+} = require("./updates/updater.cjs");
 
-const { createCacheCleanup } = require("./cache-cleanup.cjs");
-const { waitForLocalUpdate } = require("./macos-update.cjs");
+const { createCacheCleanup } = require("./browser/cache-cleanup.cjs");
+const { waitForLocalUpdate } = require("./updates/macos-update.cjs");
 
 const development = !app.isPackaged && process.env.GRIMOIRE_DESKTOP_DEV === "1";
 app.setName(development ? "Grimoire Dev" : "Grimoire");

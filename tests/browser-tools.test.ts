@@ -3,13 +3,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
-import { createBrowserTools } from "../apps/grimoire-agent/src/browser-tools";
+import { createBrowserTools } from "../apps/grimoire-agent/src/browser/browser-tools";
 import {
   AuditLog,
   PermissionPolicy,
   protectTool,
-} from "../apps/grimoire-agent/src/permissions";
-import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/sandbox";
+} from "../apps/grimoire-agent/src/execution/permissions";
+import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/execution/sandbox";
 
 const directory = mkdtempSync(join(tmpdir(), "grimoire-browser-tools-"));
 afterEach(() => vi.restoreAllMocks());
@@ -17,7 +17,7 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 const require = createRequire(import.meta.url);
 const {
   createBrowserAutomation,
-} = require("../apps/grimoire-desktop/src/browser-tools.cjs");
+} = require("../apps/grimoire-desktop/src/browser/browser-tools.cjs");
 
 it.each(["read-only", "workspace", "full"] as const)(
   "runs browser tools without approval in %s mode and hashes input in the audit log",

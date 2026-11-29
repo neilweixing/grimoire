@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, it } from "vitest";
-import { createGrimoireAgent } from "../apps/grimoire-agent/src/agent";
-import { RunMetricsCollector } from "../apps/grimoire-agent/src/metrics";
+import { createGrimoireAgent } from "../apps/grimoire-agent/src/providers/agent";
+import { RunMetricsCollector } from "../apps/grimoire-agent/src/sessions/metrics";
 
 it.each(["off", "low", "medium", "high", "native"] as const)(
   "passes %s thinking depth through Pi's OpenAI-compatible adapter",

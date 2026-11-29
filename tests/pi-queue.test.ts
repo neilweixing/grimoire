@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { expect, it, vi } from "vitest";
-import { PiService } from "../apps/grimoire-agent/src/pi-service";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
-import { piRoutes } from "../apps/grimoire-agent/src/pi-routes";
+import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 
 it.each([false, true])(
   "delivers native steering and follow-ups without reloading a running session (Skills changed: %s)",

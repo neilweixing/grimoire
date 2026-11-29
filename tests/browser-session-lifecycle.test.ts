@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const {
   createBrowserSessions,
-} = require("../apps/grimoire-desktop/src/browser-sessions.cjs");
+} = require("../apps/grimoire-desktop/src/browser/browser-sessions.cjs");
 it("stops queued work from reopening a deleted browser chat and leaves the other chat active", async () => {
   const pages = new Map<string, any>();
   const sessions = createBrowserSessions((context: { threadId: string }) => {
