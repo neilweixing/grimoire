@@ -213,9 +213,7 @@ it("loads native Skills, permits their references, and expands /skill commands w
   );
   const linked = join(skillDir, "linked.txt");
   symlinkSync(join(directory, "providers.json"), linked);
-  await expect(service.integrations.readSkill(linked)).rejects.toThrow(
-    "Linked",
-  );
+  await expect(service.skills.readSkill(linked)).rejects.toThrow("Linked");
   const originalSkill = readFileSync(path, "utf8");
   await service.executor.writeFile(path, "overwrite");
   expect(readFileSync(path, "utf8")).toBe("overwrite");
@@ -343,13 +341,17 @@ it("rejects invalid MCP and plugin sources and loads only explicitly configured 
     skillPaths: [skillDir],
     disabledSkills: [],
   });
-  await integrations.scan();
-  expect(integrations.skillSnapshot().map((s) => s.name)).toEqual(["fixture"]);
+  await integrations.skills.scan();
+  expect(integrations.skills.skillSnapshot().map((s) => s.name)).toEqual([
+    "fixture",
+  ]);
   expect(
-    (await integrations.readSkill(join(skillDir, "SKILL.md")))?.toString(),
+    (
+      await integrations.skills.readSkill(join(skillDir, "SKILL.md"))
+    )?.toString(),
   ).toContain("Fixture instructions");
   expect(
-    await integrations.readSkill(join(directory, "providers.json")),
+    await integrations.skills.readSkill(join(directory, "providers.json")),
   ).toBeUndefined();
 });
 

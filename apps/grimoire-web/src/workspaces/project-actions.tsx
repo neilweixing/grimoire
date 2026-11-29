@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { Copy, MoreHorizontal, Pencil, SquarePen, X } from "lucide-react";
 import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
-import type { Workspace } from "./workspace";
+import type { Workspace } from "./types";
 import { ConfirmDialog } from "../shared/ui/confirm-dialog";
 
 export function ProjectActions({

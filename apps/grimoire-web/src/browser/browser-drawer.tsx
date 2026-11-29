@@ -1,3 +1,4 @@
+import type { BrowserState, BrowserCommand } from "@grimoire/core";
 import {
   useCallback,
   useEffect,
@@ -20,49 +21,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 import { normalizeBrowserUrl } from "./browser-url";
-import type { DesktopUpdateBridge } from "../desktop/desktop-updates";
 
-type BrowserState = {
-  url: string;
-  title: string;
-  loading: boolean;
-  canGoBack: boolean;
-  canGoForward: boolean;
-  error: boolean;
-  errorCode: string;
-  ignoreCertificateErrors: boolean;
-};
-type BrowserCommand = {
-  action:
-    | "state"
-    | "navigate"
-    | "back"
-    | "forward"
-    | "reload"
-    | "clear"
-    | "bounds"
-    | "settings"
-    | "bind";
-  context?: { workspace: string; threadId: string | null };
-  ignoreCertificateErrors?: boolean;
-  url?: string;
-  visible?: boolean;
-  bounds?: { x: number; y: number; width: number; height: number };
-};
-declare global {
-  interface Window {
-    grimoireDesktop?: {
-      app?: { quit(): Promise<void>; clearCache?(): Promise<void> };
-      clipboard?: { writeText(text: string): Promise<void> };
-      updates?: DesktopUpdateBridge;
-      browser: {
-        command(command: BrowserCommand): Promise<BrowserState>;
-        onState(listener: (state: BrowserState) => void): () => void;
-        onOpen(listener: () => void): () => void;
-      };
-    };
-  }
-}
 const empty: BrowserState = {
   url: "",
   title: "",

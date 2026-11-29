@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, sep } from "node:path";
-import { PolicyError } from "../execution/permissions.js";
+import { PolicyError } from "../execution/policy-error.js";
 
 const macScript = `on run argv
   set selectedFolder to choose folder with prompt (item 1 of argv) default location ((POSIX file (item 2 of argv)) as alias)

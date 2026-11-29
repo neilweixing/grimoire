@@ -12,7 +12,8 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { ExecutionSettings, PermissionMode } from "@grimoire/core";
-import { useWorkspace, workspaceApi } from "../workspaces/workspace";
+import { useWorkspace } from "../workspaces/context";
+import { workspaceApi } from "../workspaces/api";
 import { Select } from "../shared/ui/select";
 import { Tooltip } from "../shared/ui/tooltip";
 import { ConfirmDialog } from "../shared/ui/confirm-dialog";

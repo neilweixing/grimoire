@@ -13,7 +13,8 @@ import type { PermissionMode } from "@grimoire/core";
 import { NetworkConfigSchema } from "@anthropic-ai/sandbox-runtime";
 import { canonicalPath, type SandboxExecutor } from "./sandbox.js";
 
-export class PolicyError extends Error {}
+import { PolicyError } from "./policy-error.js";
+export { PolicyError } from "./policy-error.js";
 export const executionContext = new AsyncLocalStorage<SandboxExecutor>();
 
 export class PermissionPolicy {

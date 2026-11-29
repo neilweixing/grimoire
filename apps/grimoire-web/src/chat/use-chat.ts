@@ -15,8 +15,9 @@ import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
 import { readStoredValue } from "../shared/storage";
 import type { AssistantRuntime } from "@assistant-ui/react";
-import { workspaceApi } from "../workspaces/workspace";
+import { workspaceApi } from "../workspaces/api";
 import { localAttachmentAdapter } from "./composer/local-attachments";
+import { createGrimoirePiClient } from "./pi-client";
 
 export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   const { t, locale } = useI18n();
@@ -46,15 +47,17 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   const migration = useRef<Promise<void> | undefined>(undefined);
   const runtimeRef = useRef<AssistantRuntime | null>(null);
   const client = useMemo<PiClient>(() => {
-    const remote = createPiHttpClient({
-      fetchImpl: (input, init) => {
-        const headers = new Headers(init?.headers);
-        if (!headers.has("Accept")) headers.set("Accept", "application/json");
-        headers.set("Accept-Language", document.documentElement.lang);
-        headers.set("X-Grimoire-Workspace", workspaceId);
-        return fetch(input, { ...init, headers, cache: "no-store" });
-      },
-    });
+    const remote = createGrimoirePiClient(
+      createPiHttpClient({
+        fetchImpl: (input, init) => {
+          const headers = new Headers(init?.headers);
+          if (!headers.has("Accept")) headers.set("Accept", "application/json");
+          headers.set("Accept-Language", document.documentElement.lang);
+          headers.set("X-Grimoire-Workspace", workspaceId);
+          return fetch(input, { ...init, headers, cache: "no-store" });
+        },
+      }),
+    );
     const migrate = () =>
       (migration.current ??= (async () => {
         // Retain the original browser data even after importing native Pi sessions.

@@ -1,12 +1,7 @@
+import type { BrowserRequest } from "@grimoire/core";
 import { Type } from "typebox";
 import type { HostedTool } from "../execution/permissions.js";
 
-export type BrowserRequest = {
-  tool: string;
-  args: Record<string, unknown>;
-  workspace: string;
-  threadId: string;
-};
 export type BrowserBridge = (
   request: BrowserRequest,
   signal?: AbortSignal,

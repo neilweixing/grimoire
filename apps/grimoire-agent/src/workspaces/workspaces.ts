@@ -1,3 +1,4 @@
+import { workspaceSchema, type Workspace } from "@grimoire/core";
 import {
   mkdirSync,
   readFileSync,
@@ -14,16 +15,9 @@ import { defaultPiDataDir } from "../runtime-paths.js";
 import { z } from "zod";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { PiService, type PiServiceOptions } from "../sessions/pi-service.js";
-import { PolicyError } from "../execution/permissions.js";
+import { PolicyError } from "../execution/policy-error.js";
 import { SettingsStore } from "../providers/settings.js";
 import { IntegrationStore } from "../integrations/integrations.js";
-
-const workspaceSchema = z.object({
-  id: z.union([z.literal("default"), z.string().uuid()]),
-  name: z.string().min(1).max(80),
-  path: z.string().min(1),
-});
-export type Workspace = z.infer<typeof workspaceSchema>;
 
 /** Each registered folder owns its session store, policy state, and executor. */
 export class WorkspaceRegistry {
@@ -231,20 +225,26 @@ export class WorkspaceRegistry {
     for (const service of this.services.values()) service.syncProviders();
   }
   async integrationSnapshot() {
-    await this.integrations.scan();
+    await this.integrations.skills.scan();
     const snapshots = await Promise.all(
       [...this.services.values()].map((service) =>
         service.integrationSnapshot(),
       ),
+    );
+    const skills = new Map(
+      [
+        ...snapshots.flatMap((snapshot) => snapshot.skills),
+        ...this.integrations.skills.skillSnapshot(),
+      ].map((skill) => [skill.name, skill]),
     );
     const tools = new Map(
       snapshots.flatMap((s) => s.tools).map((tool) => [tool.name, tool]),
     );
     return {
       config: this.integrations.config(),
-      skills: this.integrations.skillSnapshot(),
+      skills: [...skills.values()],
       diagnostics: [
-        ...this.integrations.issues(),
+        ...this.integrations.skills.issues(),
         ...snapshots.flatMap((s) => s.diagnostics),
       ],
       packages: await this.integrations.listPackages(),

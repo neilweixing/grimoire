@@ -2,16 +2,74 @@ import { createRequire } from "node:module";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { userCopyText } from "../apps/grimoire-web/src/chat/message-copy";
+import {
+  createGrimoirePiClient,
+  userInputSource,
+} from "../apps/grimoire-web/src/chat/pi-client";
+import type { PiClient } from "@assistant-ui/react-pi";
 const require = createRequire(
   new URL("../apps/grimoire-web/package.json", import.meta.url),
 );
 const { PiThreadController } = await import(
   require.resolve("@assistant-ui/react-pi")
 );
+it("keeps extension-generated input separate from the host command that triggered it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "grimoire-extension-input-"));
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace);
+  const service = new PiService(
+    new SettingsStore(join(root, "providers.json")),
+    {
+      workspace,
+      dataDir: join(root, "data"),
+      globalSkillRoot: join(root, "empty-global"),
+    },
+  );
+  const extension = join(root, "forward.ts");
+  writeFileSync(
+    extension,
+    `export default (pi) => {
+      pi.registerCommand("forward", {
+        description: "Send an extension-authored message",
+        handler: async () => {
+          pi.sendUserMessage("Extension-authored prompt");
+        },
+      });
+    };`,
+  );
+  writeFileSync(
+    join(service.integrations.agentDir, "settings.json"),
+    JSON.stringify({ extensions: [extension] }),
+  );
+  try {
+    await service.integrations.nativeSettings.reload();
+    const supervisor = await service.supervisor();
+    const { metadata } = await supervisor.createThread();
+    await supervisor.sendMessage(metadata.id, { content: "/forward" });
+    await vi.waitFor(async () => {
+      const snapshot = await supervisor.getThread(metadata.id);
+      expect(snapshot.messages.some((message) => message.role === "user")).toBe(
+        true,
+      );
+      expect(snapshot.metadata.status).toBe("idle");
+    });
+    const messages = (await supervisor.getThread(metadata.id)).messages.filter(
+      (message) => message.role === "user",
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      originalText: "Extension-authored prompt",
+      content: [{ type: "text", text: "Extension-authored prompt" }],
+    });
+  } finally {
+    await service.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 it("persists original Skill input through native expansion, projection and session reopening", async () => {
   const root = mkdtempSync(join(tmpdir(), "grimoire-input-source-"));
   const workspace = join(root, "workspace");
@@ -56,21 +114,28 @@ it("persists original Skill input through native expansion, projection and sessi
       "Still injected instructions",
     );
     controller = new PiThreadController(
-      { getThread: async () => snapshot, subscribe: () => () => {} },
+      createGrimoirePiClient({
+        getThread: async () => snapshot,
+        subscribe: () => () => {},
+      } as PiClient),
       metadata.id,
     );
     await controller.load();
     const user = controller
       .getProjectedMessages()
       .find((m: { role: string }) => m.role === "user");
-    expect(user.metadata.custom.originalText).toBe(input);
     const content = user.content
       .filter((p: { type: string }) => p.type === "text")
       .map((p: { text: string }) => p.text)
       .join("\n\n");
-    expect(userCopyText(content, user.metadata.custom.originalText)).toBe(
-      input,
+    const source = userInputSource(
+      controller.getState().messages,
+      user.createdAt.getTime(),
+      content,
     );
+    expect(source?.originalText).toBe(input);
+    expect(source?.expandedText).toContain("Still injected instructions");
+    expect(userCopyText(content, source?.originalText)).toBe(input);
   } finally {
     controller?.dispose();
     await service.dispose();

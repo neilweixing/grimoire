@@ -5,7 +5,8 @@ import {
   type ChatMessage,
   type RunMetrics,
 } from "@grimoire/core";
-import { useWorkspace, workspaceApi } from "../../workspaces/workspace";
+import { useWorkspace } from "../../workspaces/context";
+import { workspaceApi } from "../../workspaces/api";
 
 export function usePiMetrics() {
   const { metadata, status, state } = usePiRuntimeExtras();

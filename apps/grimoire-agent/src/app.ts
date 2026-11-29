@@ -31,7 +31,7 @@ import { probeModel } from "./providers/model-probe.js";
 import { listProviderModels } from "./providers/models.js";
 import { type PiServiceOptions } from "./sessions/pi-service.js";
 import { WorkspaceRegistry } from "./workspaces/workspaces.js";
-import { PolicyError } from "./execution/permissions.js";
+import { PolicyError } from "./execution/policy-error.js";
 import { z } from "zod";
 import { piRoutes } from "./sessions/pi-routes.js";
 import { nativeFolderPicker } from "./workspaces/native-folder-picker.js";
