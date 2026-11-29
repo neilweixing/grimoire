@@ -7,7 +7,7 @@ const {
   createDesktopUpdater,
   attachUpdateBridge,
   releaseNotesText,
-} = require("../apps/grimoire-desktop/src/updater.cjs");
+} = require("../apps/grimoire-desktop/src/updates/updater.cjs");
 const controllers: Array<{ dispose(): void }> = [];
 afterEach(() => {
   controllers.forEach((c) => c.dispose());

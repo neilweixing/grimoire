@@ -11,10 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PiService } from "../apps/grimoire-agent/src/pi-service";
-import { piRoutes } from "../apps/grimoire-agent/src/pi-routes";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
-import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces";
+import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
+import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 
 let directory: string;
 let service: PiService;

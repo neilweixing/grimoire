@@ -10,11 +10,11 @@ import { join, relative, isAbsolute, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../apps/grimoire-agent/src/app";
-import { AttachmentStore } from "../apps/grimoire-agent/src/attachments";
-import { PiService } from "../apps/grimoire-agent/src/pi-service";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
-import { piRoutes } from "../apps/grimoire-agent/src/pi-routes";
-import { localAttachmentAdapter } from "../apps/grimoire-web/src/local-attachments";
+import { AttachmentStore } from "../apps/grimoire-agent/src/attachments/attachments";
+import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
+import { localAttachmentAdapter } from "../apps/grimoire-web/src/chat/composer/local-attachments";
 import {
   attachmentReference,
   splitAttachmentReferences,

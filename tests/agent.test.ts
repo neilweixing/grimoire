@@ -11,9 +11,9 @@ import { createApp } from "../apps/grimoire-agent/src/app";
 import {
   createGrimoireAgent,
   toPiMessages,
-} from "../apps/grimoire-agent/src/agent";
-import { demoModel } from "../apps/grimoire-agent/src/demo";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+} from "../apps/grimoire-agent/src/providers/agent";
+import { demoModel } from "../apps/grimoire-agent/src/demo/demo";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 
 let directory: string;
 beforeEach(() => {

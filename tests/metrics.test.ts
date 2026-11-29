@@ -4,9 +4,12 @@ import {
   chatMessageSchema,
   type ChatMessage,
 } from "../packages/grimoire-core/src/index";
-import { RunMetricsCollector } from "../apps/grimoire-agent/src/metrics";
-import { assistantMessage, demoModel } from "../apps/grimoire-agent/src/demo";
-import { modelContextWindow } from "../apps/grimoire-agent/src/agent";
+import { RunMetricsCollector } from "../apps/grimoire-agent/src/sessions/metrics";
+import {
+  assistantMessage,
+  demoModel,
+} from "../apps/grimoire-agent/src/demo/demo";
+import { modelContextWindow } from "../apps/grimoire-agent/src/providers/agent";
 
 function recordCall(
   collector: RunMetricsCollector,

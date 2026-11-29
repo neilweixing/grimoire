@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { join } from "node:path";
-import { UserPreferencesStore } from "./user-preferences.js";
+import { UserPreferencesStore } from "./preferences/user-preferences.js";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import {
@@ -17,26 +17,26 @@ import {
   modelContextWindow,
   modelThinkingLevels,
   toPiMessages,
-} from "./agent.js";
+} from "./providers/agent.js";
 import {
   knownModel,
   providerCatalog,
   describeModel,
   selectProviderModel,
-} from "./provider-catalog.js";
-import { SettingsStore } from "./settings.js";
-import { errorMessage } from "./errors.js";
-import { RunMetricsCollector } from "./metrics.js";
-import { probeModel } from "./model-probe.js";
-import { listProviderModels } from "./models.js";
-import { type PiServiceOptions } from "./pi-service.js";
-import { WorkspaceRegistry } from "./workspaces.js";
-import { PolicyError } from "./permissions.js";
+} from "./providers/provider-catalog.js";
+import { SettingsStore } from "./providers/settings.js";
+import { errorMessage } from "./shared/errors.js";
+import { RunMetricsCollector } from "./sessions/metrics.js";
+import { probeModel } from "./providers/model-probe.js";
+import { listProviderModels } from "./providers/models.js";
+import { type PiServiceOptions } from "./sessions/pi-service.js";
+import { WorkspaceRegistry } from "./workspaces/workspaces.js";
+import { PolicyError } from "./execution/permissions.js";
 import { z } from "zod";
-import { piRoutes } from "./pi-routes.js";
-import { nativeFolderPicker } from "./native-folder-picker.js";
-import { searchPlugins } from "./integrations.js";
-import { lookupPlugin } from "./plugin-lookup.js";
+import { piRoutes } from "./sessions/pi-routes.js";
+import { nativeFolderPicker } from "./workspaces/native-folder-picker.js";
+import { searchPlugins } from "./integrations/integrations.js";
+import { lookupPlugin } from "./integrations/plugin-lookup.js";
 
 export function createApp(
   settings = new SettingsStore(),

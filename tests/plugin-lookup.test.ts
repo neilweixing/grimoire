@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   lookupPlugin,
   normalizeNpmSource,
-} from "../apps/grimoire-agent/src/plugin-lookup";
+} from "../apps/grimoire-agent/src/integrations/plugin-lookup";
 
 const metadata = {
   name: "@scope/pi-tools",

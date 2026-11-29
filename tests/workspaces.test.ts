@@ -9,9 +9,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
-import { piRoutes } from "../apps/grimoire-agent/src/pi-routes";
+import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import { createApp } from "../apps/grimoire-agent/src/app";
 
 let directory: string;

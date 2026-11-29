@@ -7,14 +7,14 @@ import {
   modelContextWindow,
   modelThinkingLevels,
   providerRuntime,
-} from "../apps/grimoire-agent/src/agent";
-import { listProviderModels } from "../apps/grimoire-agent/src/models";
+} from "../apps/grimoire-agent/src/providers/agent";
+import { listProviderModels } from "../apps/grimoire-agent/src/providers/models";
 import {
   providerCatalog,
   nativeProvider,
   selectProviderModel,
-} from "../apps/grimoire-agent/src/provider-catalog";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+} from "../apps/grimoire-agent/src/providers/provider-catalog";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 
 const directories: string[] = [];
 afterEach(() => {

@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 const {
   attachAppBridge,
   minimizeOnClose,
-} = require("../apps/grimoire-desktop/src/app-controls.cjs");
+} = require("../apps/grimoire-desktop/src/bridges/app-controls.cjs");
 function fixture() {
   const window = Object.assign(new EventEmitter(), {
     minimize: vi.fn(),

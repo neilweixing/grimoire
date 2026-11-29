@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatToolOutput,
   presentToolInput,
-} from "../apps/grimoire-web/src/tool-presentation";
+} from "../apps/grimoire-web/src/chat/tool-presentation";
 
 describe("tool presentation", () => {
   it("shows shell commands as terminal input without JSON quoting", () => {

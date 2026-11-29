@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../apps/grimoire-agent/src/app";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 
 let directory: string;
 beforeEach(() => {

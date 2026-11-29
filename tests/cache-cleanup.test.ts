@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const {
   createCacheCleanup,
-} = require("../apps/grimoire-desktop/src/cache-cleanup.cjs");
+} = require("../apps/grimoire-desktop/src/browser/cache-cleanup.cjs");
 const DAY = 86400000;
 let root: string;
 const controllers: { dispose(): void }[] = [];

@@ -3,7 +3,7 @@ import {
   userCopyText,
   assistantCopyText,
   splitSkillInvocation,
-} from "../apps/grimoire-web/src/message-copy";
+} from "../apps/grimoire-web/src/chat/message-copy";
 import { attachmentReference } from "../packages/grimoire-core/src/index";
 const file = attachmentReference({
   id: "77c054a9-3439-4632-9e37-d40df52028df",

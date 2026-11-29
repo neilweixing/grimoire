@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readStoredValue, storageKeys } from "../apps/grimoire-web/src/storage";
+import {
+  readStoredValue,
+  storageKeys,
+} from "../apps/grimoire-web/src/shared/storage";
 
 function memoryStorage(entries: Record<string, string> = {}) {
   const values = new Map(Object.entries(entries));

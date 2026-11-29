@@ -11,9 +11,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   NativeFolderPicker,
   nativeFolderPicker,
-} from "../apps/grimoire-agent/src/native-folder-picker";
+} from "../apps/grimoire-agent/src/workspaces/native-folder-picker";
 import { createApp } from "../apps/grimoire-agent/src/app";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 
 let directory: string;
 beforeEach(() => {

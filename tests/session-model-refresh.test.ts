@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createApp } from "../apps/grimoire-agent/src/app";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 
 let root: string;
 let settings: SettingsStore;

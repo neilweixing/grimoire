@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const {
   browserPartition,
   createBrowserData,
-} = require("../apps/grimoire-desktop/src/browser-data.cjs");
+} = require("../apps/grimoire-desktop/src/browser/browser-data.cjs");
 let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "grimoire-browser-data-"));

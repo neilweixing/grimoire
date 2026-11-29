@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { normalizeBrowserUrl } from "../apps/grimoire-web/src/browser-url";
+import { normalizeBrowserUrl } from "../apps/grimoire-web/src/browser/browser-url";
 
 it("normalizes web and local development addresses", () => {
   expect(normalizeBrowserUrl(" example.com/docs?q=pi ")).toBe(

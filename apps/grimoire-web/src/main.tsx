@@ -1,13 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
-import { I18nProvider } from "./i18n";
-import { DesktopUpdatesProvider } from "./desktop-updates";
+import { I18nProvider } from "./i18n/i18n";
+import { DesktopUpdatesProvider } from "./desktop/desktop-updates";
 import {
   UserPreferencesProvider,
   loadUserPreferences,
   applyAppearance,
-} from "./preferences";
+} from "./settings/preferences";
 import "./styles.css";
 
 const initialPreferences = await loadUserPreferences();

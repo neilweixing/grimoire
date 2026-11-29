@@ -10,13 +10,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/sandbox";
+import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/execution/sandbox";
 import {
   AuditLog,
   executionContext,
   PermissionPolicy,
   protectTool,
-} from "../apps/grimoire-agent/src/permissions";
+} from "../apps/grimoire-agent/src/execution/permissions";
 
 let directory: string;
 let executor: NativeSandboxExecutor;

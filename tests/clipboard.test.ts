@@ -1,10 +1,10 @@
 import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
-import { writeClipboardText } from "../apps/grimoire-web/src/clipboard";
+import { writeClipboardText } from "../apps/grimoire-web/src/desktop/clipboard";
 const require = createRequire(import.meta.url);
 const {
   attachClipboardBridge,
-} = require("../apps/grimoire-desktop/src/clipboard.cjs");
+} = require("../apps/grimoire-desktop/src/bridges/clipboard.cjs");
 afterEach(() => vi.unstubAllGlobals());
 
 function fixture() {

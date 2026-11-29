@@ -3,9 +3,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { PiService } from "../apps/grimoire-agent/src/pi-service";
-import { SettingsStore } from "../apps/grimoire-agent/src/settings";
-import { userCopyText } from "../apps/grimoire-web/src/message-copy";
+import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+import { userCopyText } from "../apps/grimoire-web/src/chat/message-copy";
 const require = createRequire(
   new URL("../apps/grimoire-web/package.json", import.meta.url),
 );
