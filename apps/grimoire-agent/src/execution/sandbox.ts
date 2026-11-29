@@ -83,6 +83,8 @@ export class NativeSandboxExecutor implements SandboxExecutor {
     private readonly readOnlyPaths: () => string[] = () => [],
     runtimeDir?: string,
     private readonly accessScope: SandboxAccess = {},
+    private readonly hostEnvironment: () => Promise<NodeJS.ProcessEnv> = async () =>
+      process.env,
   ) {
     mkdirSync(root, { recursive: true, mode: 0o700 });
     this.root = realpathSync(root);
@@ -107,6 +109,7 @@ export class NativeSandboxExecutor implements SandboxExecutor {
       this.readOnlyPaths,
       this.runtimeDir,
       access,
+      this.hostEnvironment,
     );
   }
   async checkPath(path: string): Promise<string> {
@@ -246,13 +249,13 @@ export class NativeSandboxExecutor implements SandboxExecutor {
     }
     // Full access inherits the host environment; sandboxed modes keep the allowlist.
     // Runtime directories stay isolated in every mode.
+    const inherited = this.unrestricted ? await this.hostEnvironment() : {};
+    options.signal?.throwIfAborted();
     const env = {
-      ...(this.unrestricted ? process.env : {}),
-      PATH: process.env.PATH || "/usr/bin:/bin",
+      ...inherited,
+      PATH: inherited.PATH || process.env.PATH || "/usr/bin:/bin",
       HOME: directories.home,
-      LANG: this.unrestricted
-        ? process.env.LANG || "en_US.UTF-8"
-        : "en_US.UTF-8",
+      LANG: this.unrestricted ? inherited.LANG || "en_US.UTF-8" : "en_US.UTF-8",
       TMPDIR: directories.temporary,
       TEMP: directories.temporary,
       TMP: directories.temporary,

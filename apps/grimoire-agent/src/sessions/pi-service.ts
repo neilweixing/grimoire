@@ -63,6 +63,7 @@ export type PiServiceOptions = {
   globalSkillRoot?: string;
   executor?: SandboxExecutor;
   allowFullAccess?: boolean;
+  fullAccessEnvironment?: () => Promise<NodeJS.ProcessEnv>;
   browser?: BrowserBridge;
   clearBrowserData?: (context: BrowserDataContext) => Promise<void>;
   integrations?: IntegrationStore;
@@ -135,6 +136,8 @@ export class PiService {
       true,
       undefined,
       join(this.dataDir, "shell"),
+      undefined,
+      options.fullAccessEnvironment,
     );
     this.policy = new PermissionPolicy(
       options.allowFullAccess ??

@@ -7,6 +7,7 @@ import { UserPreferencesStore } from "./preferences/user-preferences.js";
 import { createApp } from "./app.js";
 import { SettingsStore } from "./providers/settings.js";
 import { NativeSandboxExecutor } from "./execution/sandbox.js";
+import { createShellEnvironment } from "./execution/shell-environment.js";
 import type { BrowserRequest } from "@grimoire/core";
 
 type ParentPort = {
@@ -68,6 +69,12 @@ const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
     });
   },
   allowFullAccess: true,
+  fullAccessEnvironment: createShellEnvironment({
+    onFailure: () =>
+      console.warn(
+        "Shell environment unavailable; using the inherited desktop environment.",
+      ),
+  }),
   clearBrowserData: async (context) => {
     const id = ++nextRequest;
     const input = browserDataContextSchema.parse(context);
