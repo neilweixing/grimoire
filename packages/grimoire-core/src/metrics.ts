@@ -1,4 +1,25 @@
-import type { ChatMessage } from "./index.js";
+import { z } from "zod";
+import type { ChatMessage } from "./sessions.js";
+
+const metricCount = z.number().nonnegative();
+export const runMetricsSchema = z.object({
+  model: z.string(),
+  providerId: z.string(),
+  modelCalls: metricCount.int(),
+  toolCalls: metricCount.int(),
+  totalTokens: metricCount.nullable(),
+  inputTokens: metricCount.nullable(),
+  outputTokens: metricCount.nullable(),
+  cacheReadTokens: metricCount.nullable(),
+  cacheWriteTokens: metricCount.nullable(),
+  usageComplete: z.boolean(),
+  cacheComplete: z.boolean(),
+  modelDurationMs: metricCount.nullable(),
+  durationMs: metricCount,
+  contextWindow: metricCount.positive().nullable(),
+  contextInputTokens: metricCount.nullable(),
+});
+export type RunMetrics = z.infer<typeof runMetricsSchema>;
 
 export function summarizeConversation(messages: ChatMessage[]) {
   const assistants = messages.filter((message) => message.role === "assistant");

@@ -17,37 +17,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 
-export type DesktopUpdateState = {
-  currentVersion: string;
-  availableVersion: string | null;
-  releaseNotes: string;
-  phase:
-    | "idle"
-    | "checking"
-    | "available"
-    | "up-to-date"
-    | "downloading"
-    | "downloaded"
-    | "error"
-    | "installing";
-  percent: number;
-  capability:
-    | "automatic"
-    | "development"
-    | "macos-unsigned"
-    | "macos-local"
-    | "windows-msi"
-    | "unsupported";
-  error: "failed" | "not-published" | null;
-};
-export type DesktopUpdateCommand = {
-  action:
-    "state" | "check" | "download" | "quit" | "open-installer" | "releases";
-};
-export type DesktopUpdateBridge = {
-  command(command: DesktopUpdateCommand): Promise<DesktopUpdateState>;
-  onState(listener: (state: DesktopUpdateState) => void): () => void;
-};
+import type { DesktopUpdateState, DesktopUpdateCommand } from "@grimoire/core";
 type Updates = {
   state: DesktopUpdateState | null;
   command: (

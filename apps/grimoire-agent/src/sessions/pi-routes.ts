@@ -10,7 +10,7 @@ import {
 } from "@grimoire/core";
 import type { PiHostUiResponse } from "@assistant-ui/react-pi";
 import { PiService } from "./pi-service.js";
-import { PolicyError } from "../execution/permissions.js";
+import { PolicyError } from "../execution/policy-error.js";
 
 const identifier = z.string().uuid();
 const inputSchema = z

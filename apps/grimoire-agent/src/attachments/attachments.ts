@@ -4,7 +4,7 @@ import { basename, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { realpathSync } from "node:fs";
 import { MAX_ATTACHMENT_BYTES, type LocalAttachment } from "@grimoire/core";
-import { PolicyError } from "../execution/permissions.js";
+import { PolicyError } from "../execution/policy-error.js";
 
 function physicalPath(path: string): string {
   let current = resolve(path);

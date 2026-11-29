@@ -19,15 +19,14 @@ import { ChatThread, GrimoireMark } from "./chat/thread";
 import { useGrimoireChat } from "./chat/use-chat";
 import { ConfirmDialog } from "./shared/ui/confirm-dialog";
 import { BrowserDrawer, BrowserTopbar } from "./browser/browser-drawer";
+import { WorkspaceContext } from "./workspaces/context";
 import {
-  WorkspaceContext,
   useSectionCollapsed,
   SidebarSectionHeader,
   WorkspacePicker,
-  workspaceApi,
-  type Workspace,
-  type WorkspaceChat,
 } from "./workspaces/workspace";
+import { workspaceApi } from "./workspaces/api";
+import { type Workspace, type WorkspaceChat } from "./workspaces/types";
 
 export function App() {
   const { t } = useI18n();

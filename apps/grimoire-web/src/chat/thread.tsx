@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import { usePiRuntimeExtras } from "@assistant-ui/react-pi";
+import { userInputSource } from "./pi-client";
 import {
   splitAttachmentReferences,
   type ProviderSettings,
@@ -45,7 +46,8 @@ import {
   ApprovalRequests,
 } from "../execution/execution-controls";
 import { usePiMetrics } from "./metrics/pi-metrics";
-import { useWorkspace, workspaceApi } from "../workspaces/workspace";
+import { useWorkspace } from "../workspaces/context";
+import { workspaceApi } from "../workspaces/api";
 import { formatToolOutput, presentToolInput } from "./tool-presentation";
 import {
   ComposerQueue,
@@ -315,12 +317,20 @@ function MessageCopyButton({
   );
 }
 
+function useUserInputSource() {
+  const { state } = usePiRuntimeExtras();
+  const createdAt = useAuiState((state) => state.message.createdAt);
+  const content = useAuiState((state) => state.message.content);
+  const text = content
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n");
+  return userInputSource(state.messages, createdAt?.getTime(), text);
+}
+
 export function UserMessage() {
   const messageId = useAuiState((state) => state.message.id);
   const messageContent = useAuiState((state) => state.message.content);
-  const originalText = useAuiState(
-    (state) => state.message.metadata.custom.originalText,
-  );
+  const originalText = useUserInputSource()?.originalText;
   const copyText = userCopyText(
     messageContent
       .flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -345,10 +355,11 @@ export function UserMessage() {
 
 function UserText({ text }: TextMessagePartProps) {
   const { t } = useI18n();
-  const originalText = useAuiState(
-    (state) => state.message.metadata.custom.originalText,
+  const source = useUserInputSource();
+  const skill = splitSkillInvocation(
+    source?.expandedText ?? text,
+    source?.originalText,
   );
-  const skill = splitSkillInvocation(text, originalText);
   const attachmentView = splitAttachmentReferences(skill?.query ?? text);
   text = attachmentView.text;
   const files =
@@ -594,7 +605,15 @@ export function ChatThread({
                     settings={currentSettings}
                     thinkingLevel={currentThinking ?? "off"}
                     onThinkingLevelChange={async (level) => {
-                      await extras.setThinkingLevel(level);
+                      if (level === "max") {
+                        const id = await ensureThread();
+                        await workspaceApi(
+                          workspace.id,
+                          `/pi/threads/${id}/thinking`,
+                          { method: "POST", body: JSON.stringify({ level }) },
+                        );
+                        await extras.refresh();
+                      } else await extras.setThinkingLevel(level);
                     }}
                     onSelectModel={async (provider, modelId) => {
                       await extras.setModel({ provider, modelId });

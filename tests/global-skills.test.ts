@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -42,6 +43,71 @@ const create = (workspace = "workspace") => {
   );
 };
 
+it("keeps project Skill snapshots independent while sharing global configuration", async () => {
+  const project = join(directory, "project-a");
+  const other = join(directory, "project-b");
+  const firstPath = skill(
+    join(project, ".agents", "skills"),
+    "project-a-skill",
+  );
+  const secondPath = skill(join(other, ".agents", "skills"), "project-b-skill");
+  const registry = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      dataDir: join(directory, "data"),
+      workspace: project,
+      globalSkillRoot: join(directory, "global"),
+    },
+  );
+  try {
+    const first = registry.service("default");
+    const second = registry.service(registry.add(other).id);
+    expect(first.integrations).toBe(second.integrations);
+    await Promise.all([first.availableSkills(), second.availableSkills()]);
+    expect(first.skills).not.toBe(second.skills);
+    expect(
+      (await first.skills.readSkill(realpathSync(firstPath)))?.toString(),
+    ).toContain("Fixture instructions");
+    expect(
+      await first.skills.readSkill(realpathSync(secondPath)),
+    ).toBeUndefined();
+    expect(
+      (await second.skills.readSkill(realpathSync(secondPath)))?.toString(),
+    ).toContain("Fixture instructions");
+    expect(
+      await second.skills.readSkill(realpathSync(firstPath)),
+    ).toBeUndefined();
+    for (const [service, name, path] of [
+      [first, "project-a-skill", firstPath],
+      [second, "project-b-skill", secondPath],
+    ] as const) {
+      const snapshot = await service.integrationSnapshot();
+      expect(snapshot.skills.map((s) => s.name)).toEqual([name]);
+      expect(
+        snapshot.skills[0]?.filePath.replace(/^\/var\//, "/private/var/"),
+      ).toBe(path.replace(/^\/var\//, "/private/var/"));
+    }
+    expect(
+      (await registry.integrationSnapshot()).skills.map((s) => s.name).sort(),
+    ).toEqual(["project-a-skill", "project-b-skill"]);
+    expect(
+      (await first.skills.readSkill(realpathSync(firstPath)))?.toString(),
+    ).toContain("Fixture instructions");
+    await registry.changeIntegrations(() =>
+      first.integrations.save({
+        ...first.integrations.config(),
+        disabledSkills: ["project-a-skill"],
+      }),
+    );
+    expect(await first.availableSkills()).toEqual([]);
+    expect((await second.availableSkills()).map((s) => s.name)).toEqual([
+      "project-b-skill",
+    ]);
+  } finally {
+    await registry.dispose();
+  }
+});
+
 describe("global Skills", () => {
   it("defaults to the real user .agents directory without creating it", () => {
     const integrations = new IntegrationStore(
@@ -59,15 +125,15 @@ describe("global Skills", () => {
     );
     const first = create("one");
     const second = create("two");
-    await first.scan();
-    await second.scan();
-    expect(first.skillSnapshot().map((item) => item.name)).toContain(
+    await first.skills.scan();
+    await second.skills.scan();
+    expect(first.skills.skillSnapshot().map((item) => item.name)).toContain(
       "global-fixture",
     );
-    expect(second.skillSnapshot().map((item) => item.name)).toContain(
+    expect(second.skills.skillSnapshot().map((item) => item.name)).toContain(
       "global-fixture",
     );
-    expect((await first.readSkill(global))?.toString()).toContain(
+    expect((await first.skills.readSkill(global))?.toString()).toContain(
       "Fixture instructions",
     );
   });
@@ -80,42 +146,44 @@ describe("global Skills", () => {
     const custom = skill(join(directory, "external"), "custom-fixture");
     const integrations = create();
     integrations.save({ ...integrations.config(), skillPaths: [custom] });
-    await integrations.scan();
-    expect(await integrations.readSkill(global)).toBeDefined();
+    await integrations.skills.scan();
+    expect(await integrations.skills.readSkill(global)).toBeDefined();
     integrations.save({
       ...integrations.config(),
       disabledSkills: ["global-fixture"],
     });
-    await integrations.scan();
+    await integrations.skills.scan();
     expect(
-      integrations
+      integrations.skills
         .skillSnapshot()
         .find((item) => item.name === "global-fixture")?.enabled,
     ).toBe(false);
     expect(
-      integrations
+      integrations.skills
         .skillSnapshot()
         .find((item) => item.name === "custom-fixture")?.enabled,
     ).toBe(true);
-    expect(await integrations.readSkill(global)).toBeUndefined();
-    expect(integrations.readRoots()).not.toContain(
+    expect(await integrations.skills.readSkill(global)).toBeUndefined();
+    expect(integrations.skills.readRoots()).not.toContain(
       join(directory, "home", ".agents", "skills", "global-fixture"),
     );
     expect(readFileSync(global, "utf8")).toContain("Fixture instructions");
     const reopened = create();
-    await reopened.scan();
+    await reopened.skills.scan();
     expect(
-      reopened.skillSnapshot().find((item) => item.name === "global-fixture")
-        ?.enabled,
+      reopened.skills
+        .skillSnapshot()
+        .find((item) => item.name === "global-fixture")?.enabled,
     ).toBe(false);
-    expect(await reopened.readSkill(global)).toBeUndefined();
+    expect(await reopened.skills.readSkill(global)).toBeUndefined();
     reopened.save({ ...reopened.config(), disabledSkills: [] });
-    await reopened.scan();
+    await reopened.skills.scan();
     expect(
-      reopened.skillSnapshot().find((item) => item.name === "global-fixture")
-        ?.enabled,
+      reopened.skills
+        .skillSnapshot()
+        .find((item) => item.name === "global-fixture")?.enabled,
     ).toBe(true);
-    expect(await reopened.readSkill(global)).toBeDefined();
+    expect(await reopened.skills.readSkill(global)).toBeDefined();
   });
 
   it("prefers a project Skill over a same-named global Skill", async () => {
@@ -130,20 +198,20 @@ describe("global Skills", () => {
       "shared-fixture",
       "Project content",
     );
-    await integrations.scan();
+    await integrations.skills.scan();
     expect(
-      integrations
+      integrations.skills
         .skillSnapshot()
         .filter((item) => item.name === "shared-fixture"),
     ).toHaveLength(1);
-    expect(integrations.skillSnapshot()[0]?.filePath).toBe(local);
+    expect(integrations.skills.skillSnapshot()[0]?.filePath).toBe(local);
   });
 
   it("loads global Skills with legacy preferences and tolerates a missing folder", async () => {
     const integrations = create();
     expect(existsSync(integrations.globalSkillRoot)).toBe(false);
-    await integrations.scan();
-    expect(integrations.skillSnapshot()).toEqual([]);
+    await integrations.skills.scan();
+    expect(integrations.skills.skillSnapshot()).toEqual([]);
     writeFileSync(
       join(integrations.agentDir, "grimoire-integrations.json"),
       JSON.stringify({ skillPaths: [], disabledSkills: [] }),
@@ -151,8 +219,8 @@ describe("global Skills", () => {
     const reopened = create();
     expect(reopened.config()).not.toHaveProperty("loadGlobalSkills");
     skill(join(directory, "home", ".agents", "skills"), "late-global-fixture");
-    await reopened.scan();
-    expect(reopened.skillSnapshot().map((item) => item.name)).toContain(
+    await reopened.skills.scan();
+    expect(reopened.skills.skillSnapshot().map((item) => item.name)).toContain(
       "late-global-fixture",
     );
   });

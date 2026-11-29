@@ -181,11 +181,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@anthropic-ai/sandbox-runtime@0.0.83': bdb60515dae7c2b36b5b4f7b8a966992a38cc0ffcc5b2e1449a35ea0df4c5e5a
-  '@assistant-ui/react-pi@0.0.35': 58a14f4930ff2b4f33499bc90f189b597bfb4713b2df2a283fbb5ca6de4a2bcc
-  '@earendil-works/pi-coding-agent@1.6.1': 7019258b5940ebfc557fa1f8fbc50b0bd58427fc23c2d3e96cde05b6909d276e
-
 importers:
 
   .:
@@ -207,10 +202,10 @@ importers:
     dependencies:
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.83
-        version: 0.0.83(patch_hash=bdb60515dae7c2b36b5b4f7b8a966992a38cc0ffcc5b2e1449a35ea0df4c5e5a)
+        version: 0.0.83
       '@assistant-ui/react-pi':
         specifier: 0.0.35
-        version: 0.0.35(patch_hash=58a14f4930ff2b4f33499bc90f189b597bfb4713b2df2a283fbb5ca6de4a2bcc)(@assistant-ui/react@0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@earendil-works/pi-coding-agent@1.6.1(patch_hash=7019258b5940ebfc557fa1f8fbc50b0bd58427fc23c2d3e96cde05b6909d276e)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7))(@types/react@19.3.2)(react@19.3.1)
+        version: 0.0.35(@assistant-ui/react@0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@earendil-works/pi-coding-agent@1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7))(@types/react@19.3.2)(react@19.3.1)
       '@earendil-works/pi-agent-core':
         specifier: 1.6.1
         version: 1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.7)
@@ -219,7 +214,7 @@ importers:
         version: 1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-coding-agent':
         specifier: 1.6.1
-        version: 1.6.1(patch_hash=7019258b5940ebfc557fa1f8fbc50b0bd58427fc23c2d3e96cde05b6909d276e)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7)
+        version: 1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
         specifier: 1.6.1
         version: 1.6.1
@@ -284,7 +279,7 @@ importers:
         version: 0.14.26(@assistant-ui/react@0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
       '@assistant-ui/react-pi':
         specifier: 0.0.35
-        version: 0.0.35(patch_hash=58a14f4930ff2b4f33499bc90f189b597bfb4713b2df2a283fbb5ca6de4a2bcc)(@assistant-ui/react@0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@earendil-works/pi-coding-agent@1.6.1(patch_hash=7019258b5940ebfc557fa1f8fbc50b0bd58427fc23c2d3e96cde05b6909d276e)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7))(@types/react@19.3.2)(react@19.3.1)
+        version: 0.0.35(@assistant-ui/react@0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@earendil-works/pi-coding-agent@1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7))(@types/react@19.3.2)(react@19.3.1)
       '@grimoire/core':
         specifier: workspace:*
         version: link:../../packages/grimoire-core
@@ -4252,7 +4247,7 @@ packages:
 
 snapshots:
 
-  '@anthropic-ai/sandbox-runtime@0.0.83(patch_hash=bdb60515dae7c2b36b5b4f7b8a966992a38cc0ffcc5b2e1449a35ea0df4c5e5a)':
+  '@anthropic-ai/sandbox-runtime@0.0.83':
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0
@@ -4300,7 +4295,7 @@ snapshots:
       - react-dom
       - supports-color
 
-  '@assistant-ui/react-pi@0.0.35(patch_hash=58a14f4930ff2b4f33499bc90f189b597bfb4713b2df2a283fbb5ca6de4a2bcc)(@assistant-ui/react@0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@earendil-works/pi-coding-agent@1.6.1(patch_hash=7019258b5940ebfc557fa1f8fbc50b0bd58427fc23c2d3e96cde05b6909d276e)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7))(@types/react@19.3.2)(react@19.3.1)':
+  '@assistant-ui/react-pi@0.0.35(@assistant-ui/react@0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@earendil-works/pi-coding-agent@1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7))(@types/react@19.3.2)(react@19.3.1)':
     dependencies:
       '@assistant-ui/core': 0.3.38(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.2)(react@19.3.1))(@types/react@19.3.2)(react@19.3.1)
       '@assistant-ui/react': 0.15.38(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -4311,7 +4306,7 @@ snapshots:
       assistant-stream: 0.3.59
       react: 19.3.1
     optionalDependencies:
-      '@earendil-works/pi-coding-agent': 1.6.1(patch_hash=7019258b5940ebfc557fa1f8fbc50b0bd58427fc23c2d3e96cde05b6909d276e)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7)
+      '@earendil-works/pi-coding-agent': 1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7)
       '@types/react': 19.3.2
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -4591,7 +4586,7 @@ snapshots:
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-coding-agent@1.6.1(patch_hash=7019258b5940ebfc557fa1f8fbc50b0bd58427fc23c2d3e96cde05b6909d276e)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7)':
+  '@earendil-works/pi-coding-agent@1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.23.0)(zod@4.6.7)':
     dependencies:
       '@earendil-works/pi-agent-core': 1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-ai': 1.6.1(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.7)

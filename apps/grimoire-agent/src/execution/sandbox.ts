@@ -20,7 +20,8 @@ import {
   getPowerShellConfig,
   type BashOperations,
 } from "@earendil-works/pi-coding-agent";
-import { PolicyError } from "./permissions.js";
+import { wrapSandboxCommand } from "./sandbox-runtime.js";
+import { PolicyError } from "./policy-error.js";
 
 export type SandboxAccess = {
   readOnly?: boolean;
@@ -71,7 +72,6 @@ export interface SandboxExecutor {
   exec: BashOperations["exec"];
 }
 
-let initialization: Promise<void> | undefined;
 export class NativeSandboxExecutor implements SandboxExecutor {
   readonly root: string;
   readonly kind: string;
@@ -199,8 +199,10 @@ export class NativeSandboxExecutor implements SandboxExecutor {
   private config(runtimeRoot: string): SandboxRuntimeConfig {
     return {
       network: {
-        allowedDomains: [],
-        deniedDomains: [],
+        allowedDomains: this.accessScope.readOnly
+          ? []
+          : (this.accessScope.networkDomains ?? []),
+        deniedDomains: this.accessScope.readOnly ? ["*"] : [],
         strictAllowlist: false,
         allowLocalBinding: false,
       },
@@ -222,50 +224,25 @@ export class NativeSandboxExecutor implements SandboxExecutor {
       );
     const directories = this.shellDirectories();
     const commandId = randomBytes(16).toString("base64url");
-    let networkRegistered = false;
+    let sandbox: Awaited<ReturnType<typeof wrapSandboxCommand>> | undefined;
     let argv = ["/bin/bash", "--noprofile", "--norc", "-c", command];
     if (process.platform === "win32") {
       const config = getPowerShellConfig();
       argv = [config.shell, ...config.args, command];
     }
     if (!this.unrestricted) {
-      initialization ??= SandboxManager.initialize(
-        {
-          network: {
-            allowedDomains: [],
-            deniedDomains: [],
-            strictAllowlist: false,
-          },
-          filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
-        },
-        undefined,
-        false,
-      ).catch((error) => {
-        initialization = undefined;
-        throw error;
-      });
-      await initialization;
-      const wrapped = await SandboxManager.wrapWithSandboxArgv(
+      sandbox = await wrapSandboxCommand({
         // SRT injects its own TMPDIR; restore the per-project temp path inside the sandbox.
-        `export TMPDIR="$TEMP"\n${command}`,
-        "/bin/bash",
-        this.config(directories.root),
-        options.signal,
-        this.root,
-        { commandId, commandText: command },
-      );
-      if (
-        (this.accessScope.allowNetwork ||
-          this.accessScope.networkDomains?.length) &&
-        !this.accessScope.readOnly
-      ) {
-        SandboxManager.registerCommandNetworkLists(commandId, {
-          allowedDomains: this.accessScope.networkDomains,
-          allowAllDomains: this.accessScope.allowNetwork === true,
-        });
-        networkRegistered = true;
-      }
-      argv = wrapped.argv;
+        command: `export TMPDIR="$TEMP"\n${command}`,
+        commandText: command,
+        commandId,
+        cwd: this.root,
+        config: this.config(directories.root),
+        allowNetwork:
+          this.accessScope.allowNetwork === true && !this.accessScope.readOnly,
+        signal: options.signal,
+      });
+      argv = sandbox.argv;
     }
     // Full access inherits the host environment; sandboxed modes keep the allowlist.
     // Runtime directories stay isolated in every mode.
@@ -326,6 +303,8 @@ export class NativeSandboxExecutor implements SandboxExecutor {
         Math.min(Math.max((options.timeout ?? 60) * 1000, 1000), 120_000),
       );
       options.signal?.addEventListener("abort", abort, { once: true });
+      sandbox?.failure.addEventListener("abort", terminate, { once: true });
+      if (sandbox?.failure.aborted) terminate();
       if (options.signal?.aborted) terminate();
       const data = (chunk: Buffer) => {
         outputText = (outputText + chunk.toString()).slice(-32_000);
@@ -336,30 +315,28 @@ export class NativeSandboxExecutor implements SandboxExecutor {
       child.stdout.on("data", data);
       child.stderr.on("data", data);
       const cleanup = () => {
-        if (networkRegistered)
-          SandboxManager.unregisterCommandNetworkLists(commandId);
         clearTimeout(timeout);
         options.signal?.removeEventListener("abort", abort);
+        sandbox?.failure.removeEventListener("abort", terminate);
         terminate();
       };
       child.once("error", (error) => {
         if (!finished) {
           finished = true;
           cleanup();
-          reject(error);
+          void (sandbox?.finish() ?? Promise.resolve()).finally(() =>
+            reject(error),
+          );
         }
       });
-      child.once("close", (code) => {
+      child.once("close", async (code) => {
         if (!finished) {
           finished = true;
           cleanup();
+          const violations = await sandbox?.finish();
           if (code !== 0 && !this.unrestricted) {
-            const violations =
-              SandboxManager.getSandboxViolationStore().getViolationsForCommand(
-                commandId,
-              );
             if (
-              violations.length ||
+              violations ||
               /operation not permitted|permission denied|403.*proxy|proxy.*403/i.test(
                 outputText,
               )

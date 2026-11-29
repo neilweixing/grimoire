@@ -7,7 +7,8 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import { useWorkspace, workspaceApi } from "../../workspaces/workspace";
+import { useWorkspace } from "../../workspaces/context";
+import { workspaceApi } from "../../workspaces/api";
 import type { SkillChoice } from "./skill-completion";
 
 type SkillsState = {

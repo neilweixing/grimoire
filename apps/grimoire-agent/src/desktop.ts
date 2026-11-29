@@ -7,7 +7,7 @@ import { UserPreferencesStore } from "./preferences/user-preferences.js";
 import { createApp } from "./app.js";
 import { SettingsStore } from "./providers/settings.js";
 import { NativeSandboxExecutor } from "./execution/sandbox.js";
-import type { BrowserRequest } from "./browser/browser-tools.js";
+import type { BrowserRequest } from "@grimoire/core";
 
 type ParentPort = {
   postMessage(message: unknown): void;

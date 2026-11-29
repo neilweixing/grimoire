@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useWorkspace } from "./context";
+import type { Workspace, WorkspaceChat } from "./types";
+import { useEffect, useRef, useState } from "react";
 import {
   Folder,
   FolderOpen,
@@ -13,19 +15,6 @@ import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
 import { ProjectActions } from "./project-actions";
 
-export type Workspace = { id: string; name: string; path: string };
-export type WorkspaceChat = {
-  id: string;
-  title: string;
-  workspaceId: string;
-  updatedAt?: string;
-};
-export const WorkspaceContext = createContext<Workspace>({
-  id: "default",
-  name: "Grimoire",
-  path: "",
-});
-export const useWorkspace = () => useContext(WorkspaceContext);
 export function useSectionCollapsed(section: "projects" | "recent") {
   const key = `grimoire.sidebar.${section}.collapsed`;
   const [collapsed, setCollapsed] = useState(() => {
@@ -91,13 +80,6 @@ export function SidebarSectionHeader({
     </div>
   );
 }
-export function workspaceApi<T>(id: string, path: string, init?: RequestInit) {
-  return api<T>(path, {
-    ...init,
-    headers: { ...init?.headers, "X-Grimoire-Workspace": id },
-  });
-}
-
 export function WorkspacePicker({
   workspaces,
   onSelect,

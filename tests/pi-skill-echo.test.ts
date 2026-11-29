@@ -1,5 +1,10 @@
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
+import {
+  createGrimoirePiClient,
+  userInputSource,
+} from "../apps/grimoire-web/src/chat/pi-client";
+import type { PiClient } from "@assistant-ui/react-pi";
 const require = createRequire(
   new URL("../apps/grimoire-web/package.json", import.meta.url),
 );
@@ -26,9 +31,13 @@ async function fixture(initial: ReturnType<typeof user>[] = []) {
     }),
     sendMessage: vi.fn(async () => {}),
   };
-  const controller = new PiThreadController(client, "fixture", {
-    scheduleNotify: (flush: () => void) => flush(),
-  });
+  const controller = new PiThreadController(
+    createGrimoirePiClient(client as unknown as PiClient),
+    "fixture",
+    {
+      scheduleNotify: (flush: () => void) => flush(),
+    },
+  );
   await controller.load();
   const send = (text: string) =>
     controller.sendMessage({
@@ -65,8 +74,15 @@ it.each([
       current.echo(expanded);
       expect(current.users()).toHaveLength(1);
       expect(current.users()[0].content).toEqual([
-        { type: "text", text: expanded },
+        { type: "text", text: input },
       ]);
+      const source = userInputSource(
+        current.controller.getState().messages,
+        current.users()[0].createdAt.getTime(),
+        input,
+      );
+      if (input.startsWith("/skill:") && expanded.startsWith("<skill "))
+        expect(source?.expandedText).toBe(expanded);
       expect(current.client.sendMessage).toHaveBeenCalledTimes(1);
     } finally {
       current.controller.dispose();
