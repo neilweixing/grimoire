@@ -264,16 +264,85 @@ it("inherits arbitrary process environment values in full access without a varia
     "fixture value with spaces and $literal|changed-before-next-command|C",
   );
 });
+it("uses the resolved desktop environment after permission scoping while isolating runtime directories", async () => {
+  const parentValue = process.env.GRIMOIRE_RESOLVED_ENV_FIXTURE;
+  const getEnvironment = vi.fn(async () => ({
+    ...process.env,
+    PATH: "/customer/toolchain:/usr/bin:/bin",
+    GRIMOIRE_RESOLVED_ENV_FIXTURE: "from-shell-profile",
+    HOME: "/must-not-use-profile-home",
+  }));
+  const full = new NativeSandboxExecutor(
+    executor.root,
+    true,
+    undefined,
+    join(directory, "resolved-runtime"),
+    undefined,
+    getEnvironment,
+  ).withAccess({});
+  let output = "";
+  const result = await full.exec(
+    'printf "%s\\n%s\\n%s" "$GRIMOIRE_RESOLVED_ENV_FIXTURE" "$PATH" "$HOME"',
+    full.root,
+    {
+      onData: (chunk) => {
+        output += chunk.toString();
+      },
+    },
+  );
+  expect(result.exitCode).toBe(0);
+  const [value, path, home] = output.split("\n");
+  expect(value).toBe("from-shell-profile");
+  expect(path).toBe("/customer/toolchain:/usr/bin:/bin");
+  expect(home).toBe(
+    join(realpathSync(join(directory, "resolved-runtime")), "home"),
+  );
+  expect(getEnvironment).toHaveBeenCalledOnce();
+  expect(process.env.GRIMOIRE_RESOLVED_ENV_FIXTURE).toBe(parentValue);
+});
+it("does not start a full access command cancelled while its environment is loading", async () => {
+  let complete!: (value: NodeJS.ProcessEnv) => void;
+  const getEnvironment = vi.fn(
+    () =>
+      new Promise<NodeJS.ProcessEnv>((resolve) => {
+        complete = resolve;
+      }),
+  );
+  const full = new NativeSandboxExecutor(
+    executor.root,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    getEnvironment,
+  );
+  const controller = new AbortController();
+  const output = vi.fn();
+  const running = full.exec("printf must-not-run", full.root, {
+    signal: controller.signal,
+    onData: output,
+  });
+  expect(getEnvironment).toHaveBeenCalledOnce();
+  controller.abort();
+  complete({ ...process.env });
+  await expect(running).rejects.toThrow();
+  expect(output).not.toHaveBeenCalled();
+});
 it.each(["workspace", "read-only"] as const)(
   "does not inherit arbitrary process values in %s mode",
   async (mode) => {
     vi.stubEnv("GRIMOIRE_ENV_FIXTURE_ONE", "must-stay-in-parent");
     vi.stubEnv("GRIMOIRE_ENV_FIXTURE_TWO", "another-parent-value");
+    const getEnvironment = vi.fn(async () => ({
+      GRIMOIRE_ENV_FIXTURE_ONE: "private-shell-value",
+    }));
     const sandbox = new NativeSandboxExecutor(
       executor.root,
       false,
       undefined,
       join(directory, "sandbox-runtime"),
+      undefined,
+      getEnvironment,
     ).withAccess({ readOnly: mode === "read-only" });
     if (!sandbox.shellAvailable()) return;
     let output = "";
@@ -288,6 +357,7 @@ it.each(["workspace", "read-only"] as const)(
     );
     expect(result.exitCode).toBe(0);
     expect(output).toBe("unset|unset");
+    expect(getEnvironment).not.toHaveBeenCalled();
   },
 );
 it("does not leak inherited values from full access into concurrent or subsequent sandbox commands", async () => {
