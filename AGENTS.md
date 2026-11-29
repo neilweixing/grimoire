@@ -11,7 +11,6 @@ Grimoire is a local coding agent built with the native Pi SDK, React, assistant-
 - `apps/grimoire-desktop/src/`: Electron main/preload, embedded browser, and application updates.
 - `packages/grimoire-core/src/`: shared Zod schemas, types, and stream contracts.
 - `tests/`: Vitest behavior and integration tests.
-- `patches/`: maintained dependency patches referenced by `pnpm-workspace.yaml`.
 - `.github/workflows/`: desktop verification, packaging, and release workflows.
 
 ## Setup and development
@@ -36,9 +35,10 @@ Check occupied ports before starting services. Do not stop another project's ser
 
 - Follow the surrounding TypeScript, React, ESM, and Prettier conventions. Desktop main/preload modules use CommonJS `.cjs` files.
 - Keep code comments, documentation, and committed agent instructions in English. User-facing task updates default to Simplified Chinese unless requested otherwise.
-- Add interface text to both languages in `apps/grimoire-web/src/i18n.tsx`. Keep reasoning-effort values in English; localize their field labels.
+- Add interface text to both languages in `apps/grimoire-web/src/i18n/i18n.tsx`. Keep reasoning-effort values in English; localize their field labels.
 - Define cross-process request/response shapes in `@grimoire/core`; validate untrusted input at the server boundary.
 - Keep changes focused. Preserve unrelated working-tree changes, provider configuration, and existing conversation data.
+- Keep upstream dependencies unmodified by default. Prefer public APIs, application-owned adapters, and official upstream fixes over local patches. Do not edit `node_modules` or introduce or expand dependency patches as a routine workaround. If public APIs cannot meet a requirement, explain the limitation and evaluate upstream fixes or supported alternatives before considering a patch. Retain existing patches until their replacement has been verified.
 - Update the relevant README section when changing documented setup, configuration, or behavior. Do not edit generated build output.
 
 ## Commit message conventions
@@ -103,4 +103,4 @@ pnpm format:check
 
 ## Packaging and releases
 
-macOS targets Apple Silicon; Windows targets x64. `pnpm desktop:dmg`, `pnpm desktop:msi`, and `pnpm desktop:win` build local installers. Runtime data, secrets, `.env`, `.data`, and user projects must stay excluded. Keep lockfile patches intact. Change versions, publish tags, or create releases only within the requested delivery scope; never publish a release solely to verify a UI change.
+macOS targets Apple Silicon; Windows targets x64. `pnpm desktop:dmg`, `pnpm desktop:msi`, and `pnpm desktop:win` build local installers. Runtime data, secrets, `.env`, `.data`, and user projects must stay excluded. Preserve reproducible dependency resolution and follow the dependency integrity rules above. Change versions, publish tags, or create releases only within the requested delivery scope; never publish a release solely to verify a UI change.
