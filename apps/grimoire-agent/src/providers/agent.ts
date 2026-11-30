@@ -23,6 +23,7 @@ import {
 } from "./provider-catalog.js";
 import { systemPrompt, tools } from "../demo/tools.js";
 import { errorMessage } from "../shared/errors.js";
+import { createResponsesFetch } from "./responses-transport.js";
 
 export function providerRuntime(
   provider?: StoredProvider,
@@ -101,11 +102,10 @@ export function providerRuntime(
         authenticatedOptions,
       );
     if (api === "openai-responses")
-      return streamOpenAI(
-        requestModel as Model<"openai-responses">,
-        context,
-        authenticatedOptions,
-      );
+      return streamOpenAI(requestModel as Model<"openai-responses">, context, {
+        ...authenticatedOptions,
+        fetch: createResponsesFetch(authenticatedOptions.fetch),
+      });
     return streamCompatible(
       requestModel as Model<"openai-completions">,
       context,
