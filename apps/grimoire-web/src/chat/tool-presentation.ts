@@ -59,6 +59,12 @@ export function summarizeToolActivity(
   target?: string;
 } {
   const kind = toolActivityKind(toolName);
+  if (toolName === "ask_user") {
+    return {
+      kind,
+      ...(typeof args.question === "string" ? { target: args.question } : {}),
+    };
+  }
   if (kind === "command") {
     return {
       kind,

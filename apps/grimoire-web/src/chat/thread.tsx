@@ -213,7 +213,9 @@ function toolLabel(
     ? `${t("readSkill")} · ${skill[1]}`
     : toolName === "inspect_dataset"
       ? t("inspectTool")
-      : presentToolInput(toolName, args).summary;
+      : toolName === "ask_user"
+        ? t("askUser")
+        : presentToolInput(toolName, args).summary;
 }
 
 const activityActionLabels = {
@@ -302,14 +304,16 @@ function ToolBatch({
   const failed = latest.isError || latest.status.type === "incomplete";
   const running = latest.status.type === "running";
   const action = waiting
-    ? t("toolWaiting")
+    ? t(latest.toolName === "ask_user" ? "waitingForAnswer" : "toolWaiting")
     : failed
       ? t("toolFailed")
-      : t(
-          (running ? activityActionLabels : activityDoneLabels)[
-            description.kind
-          ],
-        );
+      : latest.toolName === "ask_user"
+        ? t(running ? "askUser" : "askUserDone")
+        : t(
+            (running ? activityActionLabels : activityDoneLabels)[
+              description.kind
+            ],
+          );
   const label = `${action}${description.target ? ` · ${description.target}` : ""}`;
   return (
     <details
@@ -417,7 +421,7 @@ export function ToolCall({
     : interrupted
       ? t("toolFailed")
       : waiting
-        ? t("toolWaiting")
+        ? t(toolName === "ask_user" ? "waitingForAnswer" : "toolWaiting")
         : t("toolSuccess");
   const StateIcon = pending
     ? LoaderCircle
