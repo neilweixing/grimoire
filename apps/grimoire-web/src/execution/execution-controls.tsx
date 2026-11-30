@@ -12,6 +12,8 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { ExecutionSettings, PermissionMode } from "@grimoire/core";
+import { findUserQuestion } from "@grimoire/core";
+import { UserQuestion } from "./user-question";
 import { useWorkspace } from "../workspaces/context";
 import { workspaceApi } from "../workspaces/api";
 import { Select } from "../shared/ui/select";
@@ -223,7 +225,8 @@ export function ExecutionControls({
 
 export function ApprovalRequests() {
   const { t } = useI18n();
-  const { allHostUiRequests, respondToHostUiRequest } = usePiRuntimeExtras();
+  const { allHostUiRequests, respondToHostUiRequest, state } =
+    usePiRuntimeExtras();
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -244,109 +247,126 @@ export function ApprovalRequests() {
       className={"approval-requests max-h-[44vh] overflow-auto"}
       aria-live="polite"
     >
-      {allHostUiRequests.map((request) => (
-        <section
-          className={
-            "approval-card mt-0 mr-0 mb-[12px] ml-0 [border:1px_solid_var(--theme-warning-border,_#c99770)] rounded-[14px] pt-[16px] pr-[16px] pb-[16px] pl-[16px] [background:var(--theme-warning-soft,_#fff8ed)] [color:var(--theme-ink,_#574636)] [&_strong]:flex [&_strong]:gap-[8px] [&_strong]:items-center [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] [&_pre]:max-h-[220px] [&_pre]:overflow-auto [&_pre]:text-[12px] [&_p]:text-text [&_p]:text-[12px]"
-          }
-          key={request.id}
-        >
-          <strong>
-            <ShieldCheck size={16} />
-            {request.kind === "confirm" ? t("approvalRequired") : request.title}
-          </strong>
-          {request.kind === "confirm" && <pre>{request.message}</pre>}
-          {request.kind === "input" && (
-            <input
-              className={
-                "host-ui-input w-full mt-[12px] mr-0 mb-[12px] ml-0 pt-[10px] pr-[10px] pb-[10px] pl-[10px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-ink [font-family:inherit] [font-size:inherit] [font-weight:inherit] [font-style:inherit] leading-[inherit]"
-              }
-              aria-label={request.title}
-              placeholder={request.placeholder}
-              value={values[request.id] ?? ""}
-              onChange={(e) =>
-                setValues({ ...values, [request.id]: e.target.value })
-              }
+      {allHostUiRequests.map((request) => {
+        const question =
+          request.kind === "input"
+            ? findUserQuestion(state.messages, request.toolCallId)
+            : undefined;
+        if (question)
+          return (
+            <UserQuestion
+              key={request.id}
+              requestId={request.id}
+              question={question}
+              respond={respondToHostUiRequest}
             />
-          )}
-          {request.kind === "editor" && (
-            <textarea
-              className={
-                "host-ui-input w-full mt-[12px] mr-0 mb-[12px] ml-0 pt-[10px] pr-[10px] pb-[10px] pl-[10px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-ink [font-family:inherit] [font-size:inherit] [font-weight:inherit] [font-style:inherit] leading-[inherit]"
-              }
-              rows={4}
-              aria-label={request.title}
-              value={values[request.id] ?? request.prefill ?? ""}
-              onChange={(e) =>
-                setValues({ ...values, [request.id]: e.target.value })
-              }
-            />
-          )}
-          {request.kind === "select" && (
-            <Select
-              label={request.title}
-              value={values[request.id] ?? ""}
-              disabled={pending === request.id}
-              placeholder={t("selectOption")}
-              options={request.options.map((option) => ({
-                value: option,
-                label: option,
-              }))}
-              onChange={(value) =>
-                setValues({ ...values, [request.id]: value })
-              }
-            />
-          )}
-
-          <div
+          );
+        return (
+          <section
             className={
-              "approval-actions flex justify-end gap-[8px] [&_button]:[border:1px_solid_var(--theme-warning-border,_#d7b99d)] [&_button]:rounded-[8px] [&_button]:pt-[8px] [&_button]:pr-[15px] [&_button]:pb-[8px] [&_button]:pl-[15px] [&_button]:[background:var(--theme-warning-soft,_#fcf8f2)] [&_button]:text-ink [&_button]:cursor-pointer [&_.primary-button]:[background:var(--theme-primary,_#a95f40)] [&_.primary-button]:[color:var(--theme-on-accent,_white)] [&_button:disabled]:opacity-[0.5]"
+              "approval-card mt-0 mr-0 mb-[12px] ml-0 [border:1px_solid_var(--theme-warning-border,_#c99770)] rounded-[14px] pt-[16px] pr-[16px] pb-[16px] pl-[16px] [background:var(--theme-warning-soft,_#fff8ed)] [color:var(--theme-ink,_#574636)] [&_strong]:flex [&_strong]:gap-[8px] [&_strong]:items-center [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] [&_pre]:max-h-[220px] [&_pre]:overflow-auto [&_pre]:text-[12px] [&_p]:text-text [&_p]:text-[12px]"
             }
+            key={request.id}
           >
-            <button
-              type="button"
-              disabled={pending === request.id}
-              onClick={() =>
-                void answer(
-                  request.kind === "confirm"
-                    ? { requestId: request.id, confirmed: false }
-                    : { requestId: request.id, dismissed: true },
-                )
-              }
-            >
-              {request.kind === "confirm" ? t("deny") : t("cancel")}
-            </button>
-            <button
-              type="button"
-              className={
-                "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[11px] rounded-[6px]"
-              }
-              disabled={
-                pending === request.id ||
-                (request.kind === "select" && !values[request.id])
-              }
-              onClick={() =>
-                void answer(
-                  request.kind === "confirm"
-                    ? { requestId: request.id, confirmed: true }
-                    : {
-                        requestId: request.id,
-                        value:
-                          values[request.id] ??
-                          (request.kind === "editor"
-                            ? (request.prefill ?? "")
-                            : ""),
-                      },
-                )
-              }
-            >
+            <strong>
+              <ShieldCheck size={16} />
               {request.kind === "confirm"
-                ? t("approveOnce")
-                : t("continueAction")}
-            </button>
-          </div>
-        </section>
-      ))}
+                ? t("approvalRequired")
+                : request.title}
+            </strong>
+            {request.kind === "confirm" && <pre>{request.message}</pre>}
+            {request.kind === "input" && (
+              <input
+                className={
+                  "host-ui-input w-full mt-[12px] mr-0 mb-[12px] ml-0 pt-[10px] pr-[10px] pb-[10px] pl-[10px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-ink [font-family:inherit] [font-size:inherit] [font-weight:inherit] [font-style:inherit] leading-[inherit]"
+                }
+                aria-label={request.title}
+                placeholder={request.placeholder}
+                value={values[request.id] ?? ""}
+                onChange={(e) =>
+                  setValues({ ...values, [request.id]: e.target.value })
+                }
+              />
+            )}
+            {request.kind === "editor" && (
+              <textarea
+                className={
+                  "host-ui-input w-full mt-[12px] mr-0 mb-[12px] ml-0 pt-[10px] pr-[10px] pb-[10px] pl-[10px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-ink [font-family:inherit] [font-size:inherit] [font-weight:inherit] [font-style:inherit] leading-[inherit]"
+                }
+                rows={4}
+                aria-label={request.title}
+                value={values[request.id] ?? request.prefill ?? ""}
+                onChange={(e) =>
+                  setValues({ ...values, [request.id]: e.target.value })
+                }
+              />
+            )}
+            {request.kind === "select" && (
+              <Select
+                label={request.title}
+                value={values[request.id] ?? ""}
+                disabled={pending === request.id}
+                placeholder={t("selectOption")}
+                options={request.options.map((option) => ({
+                  value: option,
+                  label: option,
+                }))}
+                onChange={(value) =>
+                  setValues({ ...values, [request.id]: value })
+                }
+              />
+            )}
+
+            <div
+              className={
+                "approval-actions flex justify-end gap-[8px] [&_button]:[border:1px_solid_var(--theme-warning-border,_#d7b99d)] [&_button]:rounded-[8px] [&_button]:pt-[8px] [&_button]:pr-[15px] [&_button]:pb-[8px] [&_button]:pl-[15px] [&_button]:[background:var(--theme-warning-soft,_#fcf8f2)] [&_button]:text-ink [&_button]:cursor-pointer [&_.primary-button]:[background:var(--theme-primary,_#a95f40)] [&_.primary-button]:[color:var(--theme-on-accent,_white)] [&_button:disabled]:opacity-[0.5]"
+              }
+            >
+              <button
+                type="button"
+                disabled={pending === request.id}
+                onClick={() =>
+                  void answer(
+                    request.kind === "confirm"
+                      ? { requestId: request.id, confirmed: false }
+                      : { requestId: request.id, dismissed: true },
+                  )
+                }
+              >
+                {request.kind === "confirm" ? t("deny") : t("cancel")}
+              </button>
+              <button
+                type="button"
+                className={
+                  "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[11px] rounded-[6px]"
+                }
+                disabled={
+                  pending === request.id ||
+                  (request.kind === "select" && !values[request.id])
+                }
+                onClick={() =>
+                  void answer(
+                    request.kind === "confirm"
+                      ? { requestId: request.id, confirmed: true }
+                      : {
+                          requestId: request.id,
+                          value:
+                            values[request.id] ??
+                            (request.kind === "editor"
+                              ? (request.prefill ?? "")
+                              : ""),
+                        },
+                  )
+                }
+              >
+                {request.kind === "confirm"
+                  ? t("approveOnce")
+                  : t("continueAction")}
+              </button>
+            </div>
+          </section>
+        );
+      })}
       {error && (
         <p
           className={"error-text [color:var(--theme-danger,_#a05f45)]"}
