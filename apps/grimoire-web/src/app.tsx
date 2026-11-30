@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useScrollbarActivity } from "./shared/ui/use-scrollbar-activity";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   Folder,
@@ -29,6 +30,7 @@ import { workspaceApi } from "./workspaces/api";
 import { type Workspace, type WorkspaceChat } from "./workspaces/types";
 
 export function App() {
+  useScrollbarActivity();
   const { t } = useI18n();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState(() => {
