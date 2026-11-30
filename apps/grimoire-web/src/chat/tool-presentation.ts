@@ -3,7 +3,8 @@ export function presentToolInput(
   args: Record<string, unknown>,
 ) {
   const shell =
-    ["bash", "shell"].includes(toolName) && typeof args.command === "string";
+    ["bash", "shell", "powershell"].includes(toolName) &&
+    typeof args.command === "string";
   const target = [
     args.path,
     args.file_path,
@@ -31,4 +32,55 @@ export function formatToolOutput(result: unknown): string {
   return typeof result === "string"
     ? result
     : (JSON.stringify(result, null, 2) ?? "");
+}
+
+export function toolActivityKind(toolName: string) {
+  if (["bash", "shell", "powershell"].includes(toolName)) return "command";
+  if (["read", "ls", "grep", "find", "inspect_dataset"].includes(toolName))
+    return "read";
+  if (["write", "edit"].includes(toolName)) return "edit";
+  if (
+    [
+      "browser_navigate",
+      "browser_snapshot",
+      "browser_click",
+      "browser_type",
+    ].includes(toolName)
+  )
+    return "browser";
+  return "tool";
+}
+
+export function summarizeToolActivity(
+  toolName: string,
+  args: Record<string, unknown>,
+): {
+  kind: ReturnType<typeof toolActivityKind> | "skill";
+  target?: string;
+} {
+  const kind = toolActivityKind(toolName);
+  if (kind === "command") {
+    return {
+      kind,
+      ...(typeof args.command === "string" && args.command.trim()
+        ? { target: args.command.trim() }
+        : {}),
+    };
+  }
+  const path = typeof args.path === "string" ? args.path : args.file_path;
+  if (typeof path === "string" && (kind === "read" || kind === "edit")) {
+    const segments = path.split(/[\\/]/).filter(Boolean);
+    if (toolName === "read" && segments.at(-1)?.toLowerCase() === "skill.md")
+      return { kind: "skill", target: segments.at(-2) };
+    return { kind, target: segments.at(-1) };
+  }
+  if (kind === "browser" && typeof args.url === "string") {
+    try {
+      const url = new URL(args.url);
+      return { kind, target: `${url.host}${url.pathname}` };
+    } catch {
+      return { kind };
+    }
+  }
+  return { kind, ...(kind === "tool" ? { target: toolName } : {}) };
 }

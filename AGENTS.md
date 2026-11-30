@@ -34,6 +34,7 @@ Check occupied ports before starting services. Do not stop another project's ser
 ## Coding conventions
 
 - Follow the surrounding TypeScript, React, ESM, and Prettier conventions. Desktop main/preload modules use CommonJS `.cjs` files.
+- Use Tailwind utilities for frontend layout, component styling, responsive rules, and interaction states. Keep theme tokens, shared browser defaults, and keyframes in `apps/grimoire-web/src/tailwind.css`; do not reintroduce feature-specific CSS selectors. Keep dynamically measured positions and dimensions as inline values.
 - Keep code comments, documentation, and committed agent instructions in English. User-facing task updates default to Simplified Chinese unless requested otherwise.
 - Add interface text to both languages in `apps/grimoire-web/src/i18n/i18n.tsx`. Keep reasoning-effort values in English; localize their field labels.
 - Define cross-process request/response shapes in `@grimoire/core`; validate untrusted input at the server boundary.

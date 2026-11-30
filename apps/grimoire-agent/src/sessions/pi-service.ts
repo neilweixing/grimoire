@@ -337,7 +337,7 @@ export class PiService {
         this.tools().map((tool) => tool.name),
       );
       pi.on("before_agent_start", (event, ctx) => ({
-        systemPrompt: `${event.systemPrompt}\nRespond in ${this.locales.get(ctx.sessionManager.getSessionId()) === "en" ? "English" : "Simplified Chinese"}.`,
+        systemPrompt: `${event.systemPrompt}\nRespond in ${this.locales.get(ctx.sessionManager.getSessionId()) === "en" ? "English" : "Simplified Chinese"}.\nFor multi-step work, give one short progress sentence only at major phase changes or when a finding changes the plan. Group related tool calls; omit command text, per-file narration, and repeated status updates. Never reveal private reasoning. Finish with a self-contained summary of the outcome and any remaining limitations; do not repeat the progress log.`,
       }));
       pi.on("agent_start", (_event, ctx) => {
         const id = ctx.sessionManager.getSessionId();

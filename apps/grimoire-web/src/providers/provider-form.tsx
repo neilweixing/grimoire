@@ -258,12 +258,23 @@ export function ProviderForm({
       ? `${t("automatic")} · ${value.toLocaleString()}`
       : t("capabilityUnknown");
   return (
-    <form className="provider-form" onSubmit={submit}>
-      <div className="form-heading">
+    <form
+      className={
+        "provider-form [border:1px_solid_var(--theme-border,_#eae0d7)] rounded-[9px] pt-[19px] pr-[19px] pb-[19px] pl-[19px] mt-[20px] [background:var(--theme-panel,_#fffcf7)]"
+      }
+      onSubmit={submit}
+    >
+      <div
+        className={
+          "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-medium [&_h4]:text-[13px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
+        }
+      >
         <h4>{provider ? t("editProvider") : t("addProvider")}</h4>
         <button
           type="button"
-          className="icon-button"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+          }
           aria-label={t("cancelEdit")}
           onClick={onCancel}
         >
@@ -271,11 +282,15 @@ export function ProviderForm({
         </button>
       </div>
       <fieldset
-        className="provider-fields"
+        className={
+          "provider-fields min-w-0 mt-0 mr-0 mb-0 ml-0 pt-0 pr-0 pb-0 pl-0 [border:0]"
+        }
         disabled={pending || discovering || probing}
       >
         <div
-          className="provider-mode"
+          className={
+            "provider-mode flex gap-[4px] pt-[4px] pr-[4px] pb-[4px] pl-[4px] mb-[20px] rounded-[8px] bg-canvas [&_button]:flex-1 [&_button]:[border:0] [&_button]:rounded-[6px] [&_button]:pt-[8px] [&_button]:pr-[14px] [&_button]:pb-[8px] [&_button]:pl-[14px] [&_button]:text-ink [&_button]:bg-transparent [&_button[aria-pressed=true]]:bg-surface [&_button[aria-pressed=true]]:[box-shadow:0_1px_3px_var(--theme-shadow,_#53321d12)]"
+          }
           role="group"
           aria-label={t("connectionType")}
         >
@@ -310,9 +325,17 @@ export function ProviderForm({
             {t("customProvider")}
           </button>
         </div>
-        <div className="form-grid">
+        <div
+          className={
+            "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[10px] [&_label]:text-ink [&_input]:text-[11px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[11px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
+          }
+        >
           {native ? (
-            <label className="full-width">
+            <label
+              className={
+                "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
+              }
+            >
               {t("presetProvider")}
               <Select
                 label={t("presetProvider")}
@@ -376,7 +399,11 @@ export function ProviderForm({
                   }
                 />
               </label>
-              <label className="full-width">
+              <label
+                className={
+                  "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
+                }
+              >
                 {t("apiUrl")}
                 <input
                   type="url"
@@ -394,7 +421,11 @@ export function ProviderForm({
               </label>
             </>
           )}
-          <label className="full-width">
+          <label
+            className={
+              "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
+            }
+          >
             {t("apiKey")}
             <input
               type="password"
@@ -411,9 +442,17 @@ export function ProviderForm({
               }
             />
           </label>
-          <label className="full-width">
+          <label
+            className={
+              "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
+            }
+          >
             {t("addModel")}
-            <div className="provider-model-input">
+            <div
+              className={
+                "provider-model-input flex gap-[8px] min-w-0 [&_input]:flex-1 [&_select]:flex-1 [&_.small-button]:shrink-0 [&_.small-button]:whitespace-nowrap [&_>_.select-control]:flex-1"
+              }
+            >
               <Select
                 label={t("addModel")}
                 value=""
@@ -435,7 +474,9 @@ export function ProviderForm({
               {!native && (
                 <button
                   type="button"
-                  className="small-button"
+                  className={
+                    "small-button flex items-center justify-center gap-[4px] [background:var(--theme-panel,_#f4eee9)] [border:1px_solid_var(--theme-border,_#eae0d6)] rounded-[5px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] whitespace-nowrap text-[10px] text-ink [&:disabled]:opacity-[1] [&:disabled]:[color:var(--theme-muted,_#998776)] [&:disabled]:bg-transparent [&:disabled]:[border-color:transparent] [&_>_svg]:block [&_>_svg]:shrink-0"
+                  }
                   disabled={!form.baseUrl}
                   onClick={() => void discover()}
                 >
@@ -447,12 +488,22 @@ export function ProviderForm({
           </label>
         </div>
         {configured.length > 0 && (
-          <div className="configured-models" aria-label={t("configuredModels")}>
+          <div
+            className={"configured-models grid gap-[4px] mt-[16px]"}
+            aria-label={t("configuredModels")}
+          >
             {configured.map((id) => (
-              <div className="configured-model-row" key={id}>
+              <div
+                className={
+                  "configured-model-row flex items-center gap-[8px] min-w-0 pt-[4px] pr-[8px] pb-[4px] pl-[8px] [border:1px_solid_var(--border)] rounded-[8px] [&:has(.configured-model-name[aria-pressed=true])]:bg-accent-soft"
+                }
+                key={id}
+              >
                 <button
                   type="button"
-                  className="configured-model-name"
+                  className={
+                    "configured-model-name flex-1 min-w-0 text-left [border:0] bg-transparent pt-[8px] pr-0 pb-[8px] pl-0 text-[14px] text-ink [&_span]:block [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap"
+                  }
                   aria-pressed={editingModel === id}
                   onClick={() => {
                     setEditingModel(id);
@@ -463,7 +514,9 @@ export function ProviderForm({
                 </button>
                 <button
                   type="button"
-                  className="text-button configured-model-default"
+                  className={
+                    "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 configured-model-default shrink-0 text-[12px]"
+                  }
                   aria-label={`${t("setDefaultModel")}: ${id}`}
                   aria-pressed={form.model === id}
                   onClick={() => setForm({ ...form, model: id })}
@@ -473,7 +526,9 @@ export function ProviderForm({
                 </button>
                 <button
                   type="button"
-                  className="icon-button"
+                  className={
+                    "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                  }
                   aria-label={`${t("removeModel")}: ${id}`}
                   onClick={() => removeModel(id)}
                 >
@@ -485,16 +540,34 @@ export function ProviderForm({
         )}
         {editingModel && (
           <section
-            className="model-capabilities"
+            className={
+              "model-capabilities [&_>_.form-heading]:flex-wrap [&_>_.form-heading]:gap-[8px] [border-top:1px_solid_var(--border)] mt-[20px] pt-[18px] [&_.form-heading]:mb-[14px]"
+            }
             aria-label={`${t("modelCapabilities")}: ${editingModel}`}
           >
-            <p className="capability-model-id">{editingModel}</p>
-            <div className="form-heading">
+            <p
+              className={
+                "capability-model-id [overflow-wrap:anywhere] mt-0 mr-0 mb-[8px] ml-0 text-[14px] text-text"
+              }
+            >
+              {editingModel}
+            </p>
+            <div
+              className={
+                "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-medium [&_h4]:text-[13px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
+              }
+            >
               <h4>{t("modelCapabilities")}</h4>
-              <div className="capability-actions">
+              <div
+                className={
+                  "capability-actions flex items-center gap-[8px] flex-wrap"
+                }
+              >
                 <button
                   type="button"
-                  className="text-button"
+                  className={
+                    "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                  }
                   onClick={() =>
                     setForm((value) => ({
                       ...value,
@@ -509,7 +582,11 @@ export function ProviderForm({
                 </button>
               </div>
             </div>
-            <div className="form-grid">
+            <div
+              className={
+                "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[10px] [&_label]:text-ink [&_input]:text-[11px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[11px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
+              }
+            >
               <label>
                 {t("contextWindowSize")}
                 <input
@@ -546,7 +623,11 @@ export function ProviderForm({
                   }
                 />
               </label>
-              <label className="full-width">
+              <label
+                className={
+                  "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
+                }
+              >
                 {t("inputModalities")}
                 <Select
                   label={t("inputModalities")}
@@ -578,12 +659,18 @@ export function ProviderForm({
                 />
               </label>
             </div>
-            <fieldset className="reasoning-levels">
+            <fieldset
+              className={
+                "reasoning-levels pt-0 pr-0 pb-0 pl-0 mt-[18px] mr-0 mb-0 ml-0 [border:0] [&_legend]:pt-0 [&_legend]:pr-0 [&_legend]:pb-0 [&_legend]:pl-0 [&_legend]:text-[14px] [&_legend]:text-ink [&_legend_>_.text-button]:ml-[8px] [&_legend_>_.text-button]:text-[12px] [&_legend_>_.text-button]:align-middle [&_legend_span]:ml-[8px] [&_legend_span]:text-[12px] [&_legend_span]:text-muted [&_>_div]:flex [&_>_div]:flex-wrap [&_>_div]:gap-[6px] [&_>_div]:mt-[10px] [&_label]:flex [&_label]:items-center [&_label]:gap-[5px] [&_label]:pt-[8px] [&_label]:pr-[12px] [&_label]:pb-[8px] [&_label]:pl-[12px] [&_label]:[border:1px_solid_var(--border)] [&_label]:rounded-[8px] [&_label]:text-[14px] [&_label]:text-ink [&_label]:cursor-pointer [&_input]:mt-0 [&_input]:mr-0 [&_input]:mb-0 [&_input]:ml-0 [&_input]:[accent-color:var(--accent)]"
+              }
+            >
               <legend>
                 {t("thinkingDepth")}
                 <button
                   type="button"
-                  className="text-button"
+                  className={
+                    "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                  }
                   onClick={() => setProbeConfirm(true)}
                 >
                   <FlaskConical size={14} />
@@ -615,25 +702,39 @@ export function ProviderForm({
       </fieldset>
       {(error || discovering || probing) && (
         <p
-          className={error ? "error-banner" : "provider-loading"}
+          className={
+            error
+              ? "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+              : "provider-loading flex gap-[6px] items-center text-[12px] text-muted"
+          }
           role="status"
         >
           {discovering || probing ? (
-            <LoaderCircle size={14} className="spin" />
+            <LoaderCircle size={14} className={"spin animate-grimoire-spin"} />
           ) : null}
           {error || t(probing ? "probingModel" : "loadingModels")}
         </p>
       )}
-      <div className="form-footer">
-        <button type="button" className="text-button" onClick={onCancel}>
+      <div className={"form-footer flex justify-end gap-[15px] mt-[18px]"}>
+        <button
+          type="button"
+          className={
+            "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+          }
+          onClick={onCancel}
+        >
           {t("cancel")}
         </button>
         <button
-          className="primary-button"
+          className={
+            "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[11px] rounded-[6px]"
+          }
           disabled={pending || discovering || probing || loading || !form.model}
           type="submit"
         >
-          {pending && <LoaderCircle size={14} className="spin" />}
+          {pending && (
+            <LoaderCircle size={14} className={"spin animate-grimoire-spin"} />
+          )}
           {t("saveProvider")}
         </button>
       </div>

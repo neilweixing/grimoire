@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type PropsWithChildren } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type PropsWithChildren,
+  type SetStateAction,
+} from "react";
 import {
   ActionBarPrimitive,
   ComposerPrimitive,
@@ -6,10 +15,9 @@ import {
   ThreadPrimitive,
   useAuiState,
   useAui,
-  useSmooth,
   type ToolCallMessagePartProps,
-  type ReasoningMessagePartProps,
   type TextMessagePartProps,
+  type PartState,
 } from "@assistant-ui/react";
 import { useActionBarCopy } from "@assistant-ui/core/react";
 import { writeClipboardText } from "../desktop/clipboard";
@@ -25,6 +33,8 @@ import {
   ChevronRight,
   Copy,
   FileText,
+  Globe,
+  Wrench,
   LoaderCircle,
   Square,
   Terminal,
@@ -46,9 +56,19 @@ import {
   ApprovalRequests,
 } from "../execution/execution-controls";
 import { usePiMetrics } from "./metrics/pi-metrics";
+import {
+  ActivityTimingProvider,
+  useActivityDuration,
+  formatActivityDuration,
+} from "./activity-timing";
 import { useWorkspace } from "../workspaces/context";
 import { workspaceApi } from "../workspaces/api";
-import { formatToolOutput, presentToolInput } from "./tool-presentation";
+import {
+  formatToolOutput,
+  presentToolInput,
+  toolActivityKind,
+  summarizeToolActivity,
+} from "./tool-presentation";
 import {
   ComposerQueue,
   ComposerSendControls,
@@ -60,16 +80,21 @@ import { ComposerSkillInput } from "./composer/composer-skill-input";
 import { ConversationNavigation } from "./conversation-navigation";
 import {
   splitAssistantActivity,
+  groupAssistantActivity,
   type ActivityPhase,
 } from "./assistant-activity";
 
 export function GrimoireMark({ small = false }: { small?: boolean }) {
   return (
     <span
-      className={`grimoire-mark ${small ? "small" : ""}`}
+      className={`grimoire-mark shrink-0 inline-flex items-center justify-center bg-accent-soft text-accent rounded-[23px] w-[92px] h-[92px] [transform:rotate(-5deg)] [&.small]:w-[31px] [&.small]:h-[31px] [&.small]:rounded-[9px] [&.small]:[transform:none] [&.small]:bg-accent [&.small]:[color:var(--theme-on-accent,_#fffaf5)] ${small ? "small" : ""}`}
       aria-hidden="true"
     >
-      <span className="grimoire-glyph" />
+      <span
+        className={
+          "grimoire-glyph block w-full h-full [background:currentColor] [-webkit-mask:var(--grimoire-mark)_center_/_contain_no-repeat] [mask:var(--grimoire-mark)_center_/_contain_no-repeat]"
+        }
+      />
     </span>
   );
 }
@@ -77,7 +102,9 @@ export function GrimoireMark({ small = false }: { small?: boolean }) {
 function Markdown() {
   return (
     <MarkdownTextPrimitive
-      className="markdown"
+      className={
+        "markdown text-[length:var(--font-size-conversation)] leading-[var(--line-height-conversation)] text-ink [overflow-wrap:anywhere] [&_p]:mt-0 [&_p]:mr-0 [&_p]:mb-[12px] [&_p]:ml-0 [&_p:first-child]:mt-0 [&_strong]:text-ink [&_strong]:font-semibold [&_h1]:text-[16px] [&_h1]:font-semibold [&_h1]:text-ink [&_h2]:text-[16px] [&_h2]:font-semibold [&_h2]:text-ink [&_h3]:text-[16px] [&_h3]:font-semibold [&_h3]:text-ink [&_a]:[color:var(--theme-link,_#605347)] [&_ul]:pl-[22px] [&_ol]:pl-[22px] [&_code]:font-mono [&_code]:text-[length:var(--font-size-code)] [&_code]:[background:var(--theme-code,_#f3ede8)] [&_code]:pt-[2px] [&_code]:pr-[5px] [&_code]:pb-[2px] [&_code]:pl-[5px] [&_code]:rounded-[4px] [&_pre]:pt-[18px] [&_pre]:pr-[18px] [&_pre]:pb-[18px] [&_pre]:pl-[18px] [&_pre]:[background:var(--theme-code,_#f4efeb)] [&_pre]:[border:1px_solid_var(--theme-border,_#ebe2d9)] [&_pre]:rounded-[8px] [&_pre]:overflow-x-auto [&_pre]:leading-[20px] [&_pre_code]:pt-0 [&_pre_code]:pr-0 [&_pre_code]:pb-0 [&_pre_code]:pl-0 [&_pre_code]:bg-transparent [&_table]:block [&_table]:overflow-x-auto [&_table]:w-full [&_table]:[border-spacing:0] [&_table]:[border-collapse:collapse] [&_table]:mt-[20px] [&_table]:mr-0 [&_table]:mb-[20px] [&_table]:ml-0 [&_table]:[font-size:inherit] [&_th]:pt-[9px] [&_th]:pr-[12px] [&_th]:pb-[9px] [&_th]:pl-[12px] [&_th]:[border:1px_solid_var(--theme-border,_#eae0d7)] [&_th]:text-left [&_th]:whitespace-nowrap [&_th]:font-medium [&_th]:[background:var(--theme-table,_#f5f0ec)] [&_th]:text-ink [&_td]:pt-[9px] [&_td]:pr-[12px] [&_td]:pb-[9px] [&_td]:pl-[12px] [&_td]:[border:1px_solid_var(--theme-border,_#eae0d7)] [&_td]:text-left [&_td]:whitespace-nowrap"
+      }
       remarkPlugins={[remarkGfm]}
       smooth={{ drainMs: 150, minCommitMs: 32 }}
       defer
@@ -88,97 +115,289 @@ function Welcome() {
   const { t } = useI18n();
   const workspace = useWorkspace();
   return (
-    <div className="welcome">
-      <div className="welcome-symbol">
+    <div
+      className={
+        "welcome w-full max-w-[740px] mt-auto mr-auto mb-auto ml-auto flex-1 flex flex-col items-center justify-center pt-[42px] pr-0 pb-[34px] pl-0 [animation:grimoire-appear_0.35s_ease] [&_h1]:text-[clamp(22px,_2.3vw,_30px)] [&_h1]:font-medium [&_h1]:text-ink [&_h1]:[letter-spacing:-1px] [&_h1]:mt-0 [&_h1]:mr-0 [&_h1]:mb-[17px] [&_h1]:ml-0 [&_h1]:leading-[1.3] [&_h1]:text-center [@media_(min-width:_1500px)]:max-w-[800px] [@media_(max-width:_759px)]:pt-[35px] [@media_(max-width:_759px)]:pb-[25px] [@media_(max-width:_759px)]:[&_h1]:text-[28px] [@media_(max-height:_800px)_and_(min-width:_760px)]:pt-[22px] [@media_(max-height:_800px)_and_(min-width:_760px)]:pr-0 [@media_(max-height:_800px)_and_(min-width:_760px)]:pb-[22px] [@media_(max-height:_800px)_and_(min-width:_760px)]:pl-0"
+      }
+    >
+      <div
+        className={
+          "welcome-symbol relative mb-[30px] [&_.grimoire-mark]:w-[52px] [&_.grimoire-mark]:h-[52px] [&_.grimoire-mark]:bg-transparent [&_.grimoire-mark]:text-muted [&_.grimoire-mark]:opacity-[0.34] [&_.grimoire-mark]:[transform:none] [&_.grimoire-mark]:[filter:blur(0.2px)] [@media_(max-width:_759px)]:mb-[27px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:w-[48px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:h-[48px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:text-[48px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:rounded-[19px] [@media_(max-height:_800px)_and_(min-width:_760px)]:mb-[18px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:w-[48px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:h-[48px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:rounded-[17px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:text-[44px]"
+        }
+      >
         <GrimoireMark />
       </div>
       <h1>{t("welcomeQuestion").replace("{workspace}", workspace.name)}</h1>
     </div>
   );
 }
-function Reasoning({ text, status }: ReasoningMessagePartProps) {
-  const { t } = useI18n();
-  const reasoning = useSmooth(
-    { type: "reasoning", text, status },
-    { drainMs: 150, minCommitMs: 32 },
-  );
-  return (
-    <div className="reasoning-step">
-      <span className="reasoning-label">{t("reasoningDetails")}</span>
-      <div className="reasoning-text">{reasoning.text}</div>
-    </div>
-  );
-}
-
 function ToolActivity({
-  count,
   phase,
-  hasErrors,
-  hasReasoning,
+  interrupted,
+  durationMs,
   children,
 }: PropsWithChildren<{
-  count: number;
   phase: ActivityPhase;
-  hasErrors: boolean;
-  hasReasoning: boolean;
+  interrupted: boolean;
+  durationMs?: number;
 }>) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const active = phase !== "settled";
   const [open, setOpen] = useState(false);
   const previousPhase = useRef(phase);
   useEffect(() => {
-    if (
-      previousPhase.current !== phase &&
-      (phase === "answering" || phase === "settled")
-    )
-      setOpen(false);
+    if (previousPhase.current !== phase && phase === "settled") setOpen(false);
     previousPhase.current = phase;
   }, [phase]);
-  const running = phase === "thinking" || phase === "tools";
-  const label =
-    phase === "waiting"
-      ? t("activityWaiting")
-      : running
-        ? count
-          ? t("activityRunning")
-          : t("thinking")
-        : hasErrors
-          ? t("activityIncomplete")
-          : count
-            ? t("activityComplete")
-            : hasReasoning
-              ? t("reasoningDetails")
-              : t("activityDetails");
+  const label = interrupted
+    ? t("activityInterrupted")
+    : durationMs !== undefined
+      ? t("activityElapsed").replace(
+          "{duration}",
+          formatActivityDuration(durationMs, locale),
+        )
+      : t("activityHistory");
   return (
     <details
-      className={`tool-activity ${hasErrors ? "tool-error" : ""}`}
+      className={`tool-activity mt-0 mr-0 mb-[16px] ml-0 text-text text-[12px] leading-[20px] [&_>_summary]:flex [&_>_summary]:list-none [&_>_summary]:items-center [&_>_summary]:gap-[8px] [&_>_summary]:cursor-pointer [&_>_summary]:rounded-[7px] [&_>_summary]:min-h-[32px] [&_>_summary]:pt-[5px] [&_>_summary]:pr-[8px] [&_>_summary]:pb-[5px] [&_>_summary]:pl-[8px] [&_>_summary]:w-fit [&_>_summary]:max-w-full [&_>_summary]:ml-[-8px] [&_>_summary:hover]:bg-accent-soft [&_>_summary:focus-visible]:[outline:2px_solid_var(--accent)] [&_>_summary:focus-visible]:[outline-offset:2px] [&_>_summary::-webkit-details-marker]:hidden [&_>_summary_>_svg]:shrink-0 [&[data-active]_>_summary]:hidden [&[data-active]_.tool-activity-content]:mt-0 [&[data-active]_.tool-activity-content]:max-h-none [&[data-active]_.tool-activity-content]:overflow-visible [&[data-active]_.tool-activity-content]:pt-0 [&[data-active]_.tool-activity-content]:pr-0 [&[data-active]_.tool-activity-content]:pb-0 [&[data-active]_.tool-activity-content]:pl-0 `}
+      data-active={phase !== "settled" ? "true" : undefined}
+      open={active || open}
+      onToggle={(event) => {
+        if (!active) setOpen(event.currentTarget.open);
+      }}
+    >
+      <summary
+        className={
+          interrupted ? "text-[color:var(--theme-danger,_#a3543c)]" : undefined
+        }
+        hidden={active}
+        aria-hidden={active || undefined}
+        aria-label={active ? undefined : label}
+        tabIndex={active ? -1 : undefined}
+      >
+        {!active && interrupted && <TriangleAlert size={14} />}
+        <span className={"activity-label min-w-0"} role="status">
+          {!active && label}
+        </span>
+        <ChevronRight
+          size={14}
+          className={
+            "activity-chevron shrink-0 [transition:transform_150ms_ease] [details[open]_>_summary_>_&]:[transform:rotate(90deg)]"
+          }
+        />
+      </summary>
+      {(active || open) && (
+        <div
+          className={
+            "tool-activity-content mt-[8px] pt-0 pr-[4px] pb-0 pl-[12px] text-text max-h-[480px] overflow-auto overscroll-contain [&_.markdown]:text-[14px] [&_.markdown]:text-ink [&_.markdown]:mt-[8px] [&_.markdown]:mr-0 [&_.markdown]:mb-[8px] [&_.markdown]:ml-0"
+          }
+        >
+          {children}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function toolLabel(
+  toolName: string,
+  args: Record<string, unknown>,
+  t: ReturnType<typeof useI18n>["t"],
+) {
+  const skill =
+    toolName === "read" && typeof args.path === "string"
+      ? args.path.match(/(?:^|\/)([^/]+)\/SKILL\.md$/i)
+      : null;
+  return skill
+    ? `${t("readSkill")} · ${skill[1]}`
+    : toolName === "inspect_dataset"
+      ? t("inspectTool")
+      : presentToolInput(toolName, args).summary;
+}
+
+const activityActionLabels = {
+  command: "activityShell",
+  read: "activityRead",
+  edit: "activityEdit",
+  browser: "activityBrowse",
+  tool: "activityTool",
+  skill: "activitySkill",
+} as const;
+
+const activityDoneLabels = {
+  command: "activityShellDone",
+  read: "activityReadDone",
+  edit: "activityEditDone",
+  browser: "activityBrowseDone",
+  tool: "activityToolDone",
+  skill: "activitySkillDone",
+} as const;
+
+type ToolDisclosures = Record<"group" | "tool", ReadonlySet<string>>;
+const ToolDisclosureContext = createContext<{
+  state: ToolDisclosures;
+  setState: Dispatch<SetStateAction<ToolDisclosures>>;
+} | null>(null);
+
+function useToolDisclosure(
+  kind: keyof ToolDisclosures,
+  ids: readonly string[],
+) {
+  const context = useContext(ToolDisclosureContext);
+  if (!context)
+    throw new Error("Tool disclosures require an assistant message");
+  return [
+    ids.some((id) => context.state[kind].has(id)),
+    (open: boolean) =>
+      context.setState((previous) => {
+        if (ids.every((id) => previous[kind].has(id) === open)) return previous;
+        const next = new Set(previous[kind]);
+        for (const id of ids) {
+          if (open) next.add(id);
+          else next.delete(id);
+        }
+        return { ...previous, [kind]: next };
+      }),
+  ] as const;
+}
+
+const activityFlowClassName =
+  "animate-tool-flow bg-[linear-gradient(100deg,var(--text)_46%,var(--activity-shimmer)_50%,var(--text)_54%)] bg-[length:200%_100%] bg-clip-text [-webkit-text-fill-color:transparent] motion-reduce:animate-none";
+
+function ToolBatch({
+  indices,
+  parts,
+  current = false,
+  waiting = false,
+  active = false,
+}: {
+  indices: readonly number[];
+  parts: readonly PartState[];
+  current?: boolean;
+  waiting?: boolean;
+  active?: boolean;
+}) {
+  const { t } = useI18n();
+  const tools = indices.flatMap((index) => {
+    const part = parts[index]!;
+    return part.type === "tool-call" ? [part] : [];
+  });
+  // A call can move between the current row and a merged history group.
+  const [open, setOpen] = useToolDisclosure(
+    "group",
+    tools.map((tool) => tool.toolCallId),
+  );
+  const kind = toolActivityKind(tools.at(-1)!.toolName);
+  const Icon =
+    kind === "command"
+      ? Terminal
+      : kind === "browser"
+        ? Globe
+        : kind === "tool"
+          ? Wrench
+          : FileText;
+  const latest = tools.at(-1)!;
+  const description = summarizeToolActivity(latest.toolName, latest.args);
+  const failed = latest.isError || latest.status.type === "incomplete";
+  const running = latest.status.type === "running";
+  const action = waiting
+    ? t("toolWaiting")
+    : failed
+      ? t("toolFailed")
+      : t(
+          (running ? activityActionLabels : activityDoneLabels)[
+            description.kind
+          ],
+        );
+  const label = `${action}${description.target ? ` · ${description.target}` : ""}`;
+  return (
+    <details
+      className={`tool-batch my-1 min-w-0 text-[13px] font-normal leading-5 text-text ${current ? "activity-current mt-3" : ""} `}
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
-        {phase === "waiting" ? (
-          <Square size={13} />
-        ) : running ? (
-          <LoaderCircle size={14} className="spin" />
-        ) : hasErrors ? (
+      <summary
+        className={`flex min-h-8 w-full max-w-[440px] cursor-pointer list-none items-center gap-2 rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden [&>svg]:shrink-0 ${failed ? "text-[color:var(--theme-danger,_#a3543c)]" : ""}`}
+      >
+        {waiting ? (
+          <Square size={14} />
+        ) : failed ? (
           <TriangleAlert size={14} />
-        ) : null}
-        <span className="activity-label" role="status">
-          {label.replace("{count}", String(count))}
+        ) : (
+          <Icon size={14} />
+        )}
+        <span
+          role={current ? "status" : undefined}
+          className={`min-w-0 truncate ${(current || active) && !waiting && !failed ? activityFlowClassName : ""}`}
+        >
+          {label}
         </span>
-        <ChevronRight size={14} className="activity-chevron" />
+        {current && tools.length > 1 && (
+          <span className="shrink-0 text-muted">
+            {t("activityConcurrent").replace("{count}", String(tools.length))}
+          </span>
+        )}
+        <ChevronRight
+          size={13}
+          className={
+            "activity-chevron shrink-0 [transition:transform_150ms_ease] [details[open]_>_summary_>_&]:[transform:rotate(90deg)]"
+          }
+        />
       </summary>
-      {open && <div className="tool-activity-content">{children}</div>}
+      {open && (
+        <div className="tool-batch-content ml-1 border-l border-border pl-3">
+          {indices.map((index) => (
+            <MessagePrimitive.PartByIndex
+              key={index}
+              index={index}
+              components={assistantParts}
+            />
+          ))}
+        </div>
+      )}
     </details>
+  );
+}
+
+function CurrentActivity({
+  phase,
+  indices,
+  parts,
+}: {
+  phase: ActivityPhase;
+  indices: readonly number[];
+  parts: readonly PartState[];
+}) {
+  const { t } = useI18n();
+  if (phase === "settled") return null;
+  if (indices.length)
+    return (
+      <ToolBatch
+        parts={parts}
+        indices={indices}
+        current
+        waiting={phase === "waiting"}
+      />
+    );
+  if (phase !== "waiting") return null;
+  return (
+    <div
+      className="activity-current mt-3 flex min-h-8 items-center gap-2 text-xs text-text"
+      role="status"
+    >
+      <Square size={14} />
+      <span>{t("toolWaiting")}</span>
+    </div>
   );
 }
 
 const assistantParts = {
   Text: Markdown,
-  Reasoning,
   tools: { Fallback: ToolCall },
 };
 
 export function ToolCall({
+  toolCallId,
   toolName,
   args,
   result,
@@ -186,20 +405,12 @@ export function ToolCall({
   status,
 }: ToolCallMessagePartProps) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useToolDisclosure("tool", [toolCallId]);
   const pending = status.type === "running";
   const interrupted = isError || status.type === "incomplete";
   const waiting = status.type === "requires-action";
   const presentation = presentToolInput(toolName, args);
-  const skillPath =
-    toolName === "read" && typeof args?.path === "string"
-      ? args.path.match(/(?:^|\/)([^/]+)\/SKILL\.md$/i)
-      : null;
-  const label = skillPath
-    ? `${t("readSkill")} · ${skillPath[1]}`
-    : toolName === "inspect_dataset"
-      ? t("inspectTool")
-      : presentation.summary;
+  const label = toolLabel(toolName, args, t);
   const stateLabel = pending
     ? t("toolRunning")
     : interrupted
@@ -217,29 +428,64 @@ export function ToolCall({
 
   return (
     <details
-      className={`tool-call ${interrupted ? "tool-error" : ""}`}
+      className={`tool-call [&_>_summary]:flex [&_>_summary]:list-none [&_>_summary]:items-center [&_>_summary]:gap-[8px] [&_>_summary]:cursor-pointer [&_>_summary]:rounded-[7px] [&_>_summary]:min-h-[32px] [&_>_summary]:pt-[5px] [&_>_summary]:pr-[8px] [&_>_summary]:pb-[5px] [&_>_summary]:pl-[8px] [&_>_summary:hover]:bg-accent-soft [&_>_summary:focus-visible]:[outline:2px_solid_var(--accent)] [&_>_summary:focus-visible]:[outline-offset:2px] [&_>_summary::-webkit-details-marker]:hidden [&_>_summary_>_svg]:shrink-0 mt-[2px] mr-0 mb-[2px] ml-0 min-w-0 text-[13px] [&_>_summary_>_span:first-of-type]:overflow-hidden [&_>_summary_>_span:first-of-type]:text-ellipsis [&_>_summary_>_span:first-of-type]:whitespace-nowrap [&_>_summary_>_span:first-of-type]:min-w-0 `}
+      data-state={
+        interrupted
+          ? "failed"
+          : waiting
+            ? "waiting"
+            : pending
+              ? "running"
+              : "success"
+      }
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
+      <summary
+        className={
+          interrupted ? "text-[color:var(--theme-danger,_#a3543c)]" : undefined
+        }
+      >
         {presentation.shell ? (
           <Terminal size={15} />
         ) : (
-          <StateIcon size={15} className={pending ? "spin" : undefined} />
+          <StateIcon
+            size={15}
+            className={pending ? "spin animate-grimoire-spin" : undefined}
+          />
         )}
         <span
-          className={presentation.shell ? "tool-command-summary" : undefined}
+          className={
+            presentation.shell ? "tool-command-summary font-mono" : undefined
+          }
         >
           {label}
         </span>
-        <ChevronRight size={13} className="activity-chevron" />
+        <ChevronRight
+          size={13}
+          className={
+            "activity-chevron shrink-0 [transition:transform_150ms_ease] [details[open]_>_summary_>_&]:[transform:rotate(90deg)]"
+          }
+        />
       </summary>
       {open && (
-        <div className="tool-detail">
-          <div className="tool-detail-header">
+        <div
+          className={
+            "tool-detail bg-surface [border:1px_solid_var(--border)] rounded-[12px] mt-[6px] mr-0 mb-[12px] ml-0 overflow-hidden"
+          }
+        >
+          <div
+            className={
+              "tool-detail-header pt-[12px] pr-[16px] pb-0 pl-[16px] text-[12px] leading-[18px] text-text"
+            }
+          >
             {presentation.shell ? "Shell" : toolName}
           </div>
-          <div className="tool-io">
+          <div
+            className={
+              "tool-io max-h-[320px] overflow-auto overscroll-contain pt-[12px] pr-[16px] pb-[12px] pl-[16px] [&_pre]:mt-0 [&_pre]:mr-0 [&_pre]:mb-0 [&_pre]:ml-0 [&_pre]:font-mono [&_pre]:text-[length:var(--font-size-code)] [&_pre]:text-ink [&_pre]:leading-[20px] [&_pre]:whitespace-pre [&_pre]:[overflow-wrap:normal] [&_pre_+_pre]:mt-[16px]"
+            }
+          >
             <pre className="tool-input">{presentation.input}</pre>
             {result !== undefined && (
               <>
@@ -249,8 +495,14 @@ export function ToolCall({
               </>
             )}
           </div>
-          <div className="tool-detail-status" role="status">
-            <StateIcon size={14} className={pending ? "spin" : undefined} />
+          <div
+            className={`tool-detail-status flex items-center justify-end gap-[6px] pt-[8px] pr-[16px] pb-[12px] pl-[16px] text-[12px] leading-[18px] [&_svg]:shrink-0 ${interrupted ? "text-[color:var(--theme-danger,_#a3543c)]" : "text-muted"}`}
+            role="status"
+          >
+            <StateIcon
+              size={14}
+              className={pending ? "spin animate-grimoire-spin" : undefined}
+            />
             <span>{stateLabel}</span>
           </div>
         </div>
@@ -305,7 +557,9 @@ function MessageCopyButton({
   return (
     <button
       type="button"
-      className="icon-button"
+      className={
+        "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+      }
       disabled={disabled || unavailable}
       aria-label={label}
       title={label}
@@ -339,13 +593,23 @@ export function UserMessage() {
   );
   return (
     <MessagePrimitive.Root
-      className="message user-message"
+      className={
+        "message mt-[34px] mr-0 mb-[27px] ml-0 [animation:grimoire-appear_0.2s_ease] [@media_(max-width:_759px)]:mt-[28px] user-message flex flex-col items-end"
+      }
       data-turn-id={messageId}
     >
-      <div className="user-content">
+      <div
+        className={
+          "user-content max-w-[82%] pt-[9px] pr-[16px] pb-[9px] pl-[16px] rounded-[18px] [background:var(--theme-bubble,_#f1eae2)] text-ink text-[length:var(--font-size-conversation)] leading-[var(--line-height-conversation)] whitespace-pre-wrap [overflow-wrap:anywhere] [&_p]:mt-0 [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p_+_p]:mt-[0.5em] [@media_(max-width:_759px)]:max-w-[90%] [@media_(max-width:_759px)]:pt-[10px] [@media_(max-width:_759px)]:pr-[14px] [@media_(max-width:_759px)]:pb-[10px] [@media_(max-width:_759px)]:pl-[14px] [@media_(max-width:_759px)]:ml-0"
+        }
+      >
         <MessagePrimitive.Parts components={{ Text: UserText }} />
       </div>
-      <ActionBarPrimitive.Root className="message-actions user-message-actions">
+      <ActionBarPrimitive.Root
+        className={
+          "message-actions flex items-center gap-[8px] text-text text-[12px] leading-[18px] [&_.icon-button]:w-[26px] [&_.icon-button]:h-[26px] [&_.icon-button]:[color:var(--theme-muted,_#aea092)] [&_time]:tabular-nums user-message-actions mt-[4px]"
+        }
+      >
         <MessageTime />
         <MessageCopyButton user text={copyText} disabled={!copyText} />
       </ActionBarPrimitive.Root>
@@ -364,9 +628,18 @@ function UserText({ text }: TextMessagePartProps) {
   text = attachmentView.text;
   const files =
     attachmentView.files.length > 0 ? (
-      <div className="sent-files">
+      <div
+        className={
+          "sent-files flex flex-wrap gap-[8px] mb-[8px] whitespace-normal"
+        }
+      >
         {attachmentView.files.map((file) => (
-          <span className="sent-file" key={file.id}>
+          <span
+            className={
+              "sent-file inline-flex items-center gap-[6px] max-w-full [overflow-wrap:anywhere] pt-[6px] pr-[8px] pb-[6px] pl-[8px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-[13px] leading-[20px] [&_svg]:shrink-0"
+            }
+            key={file.id}
+          >
             <FileText size={16} />
             {file.name}
           </span>
@@ -384,7 +657,11 @@ function UserText({ text }: TextMessagePartProps) {
     <>
       {files}
       <span>{text || `/skill:${skill.name}`}</span>
-      <details className="skill-invocation">
+      <details
+        className={
+          "skill-invocation text-[11px] mt-[8px] text-muted [&_summary]:cursor-pointer [&_pre]:whitespace-pre-wrap [&_pre]:max-h-[240px] [&_pre]:overflow-y-auto [&_pre]:leading-[1.6]"
+        }
+      >
         <summary>
           {t("readSkill")} · {skill.name}
         </summary>
@@ -396,11 +673,19 @@ function UserText({ text }: TextMessagePartProps) {
 
 export function AssistantMessage() {
   const { t } = useI18n();
+  const durationMs = useActivityDuration();
+  const [disclosures, setDisclosures] = useState<ToolDisclosures>(() => ({
+    group: new Set(),
+    tool: new Set(),
+  }));
   const status = useAuiState((state) => state.message.status);
   const parts = useAuiState((state) => state.message.parts);
   const view = splitAssistantActivity(parts, status);
   const copyText = assistantCopyText(parts, status);
-  const empty = parts.length === 0;
+  const history = view.activity.filter(
+    (index) => !view.currentTools.includes(index),
+  );
+  const groups = groupAssistantActivity(parts, history);
   const dataOnly = useAuiState(
     (state) =>
       state.message.content.length > 0 &&
@@ -408,67 +693,115 @@ export function AssistantMessage() {
   );
   if (dataOnly) return null;
   return (
-    <MessagePrimitive.Root className="message assistant-message">
-      <div className="assistant-content">
-        {empty && status?.type === "running" && (
-          <span className="thinking">
-            <LoaderCircle className="spin" size={14} />
-            {t("thinking")}
-          </span>
-        )}
-        {view.activity.length > 0 && (
-          <ToolActivity
-            count={view.toolCount}
-            phase={view.phase}
-            hasErrors={view.hasErrors}
-            hasReasoning={view.hasReasoning}
+    <MessagePrimitive.Root
+      className={
+        "message mt-[34px] mr-0 mb-[27px] ml-0 [animation:grimoire-appear_0.2s_ease] [@media_(max-width:_759px)]:mt-[28px] assistant-message"
+      }
+    >
+      <ToolDisclosureContext.Provider
+        value={{ state: disclosures, setState: setDisclosures }}
+      >
+        <div
+          className={
+            "assistant-content min-w-0 [@media_(max-width:_759px)]:ml-0"
+          }
+        >
+          {status?.type === "running" && !view.hasAnswer && !view.toolCount && (
+            <div
+              className="initial-reply-status flex min-h-8 items-center text-[13px] font-normal leading-5 text-text"
+              role="status"
+            >
+              <span className={activityFlowClassName}>
+                {t("activityThinking")}
+              </span>
+            </div>
+          )}
+          {groups.length > 0 && (
+            <ToolActivity
+              phase={view.phase}
+              interrupted={status?.type === "incomplete"}
+              durationMs={durationMs}
+            >
+              {groups.map((group) =>
+                group.type === "text" ? (
+                  <MessagePrimitive.PartByIndex
+                    key={group.index}
+                    index={group.index}
+                    components={assistantParts}
+                  />
+                ) : (
+                  <ToolBatch
+                    key={group.indices[0]}
+                    indices={group.indices}
+                    parts={parts}
+                    active={
+                      view.phase !== "settled" &&
+                      view.phase !== "waiting" &&
+                      !view.currentTools.length &&
+                      group.indices.at(-1) === view.shimmerTool
+                    }
+                  />
+                ),
+              )}
+            </ToolActivity>
+          )}
+          <div
+            className={
+              'assistant-answer [&_.markdown[data-status=running]_>_p:last-child::after]:[content:""] [&_.markdown[data-status=running]_>_p:last-child::after]:inline-block [&_.markdown[data-status=running]_>_p:last-child::after]:w-[6px] [&_.markdown[data-status=running]_>_p:last-child::after]:h-[6px] [&_.markdown[data-status=running]_>_p:last-child::after]:ml-[6px] [&_.markdown[data-status=running]_>_p:last-child::after]:align-middle [&_.markdown[data-status=running]_>_p:last-child::after]:rounded-[50%] [&_.markdown[data-status=running]_>_p:last-child::after]:bg-accent'
+            }
+            aria-busy={view.phase === "answering"}
           >
-            {view.activity.map((index) => (
+            {view.answer.map((index) => (
               <MessagePrimitive.PartByIndex
-                key={
-                  parts[index]?.type === "tool-call"
-                    ? parts[index].toolCallId
-                    : index
-                }
+                key={index}
                 index={index}
                 components={assistantParts}
               />
             ))}
-          </ToolActivity>
-        )}
-        <div
-          className="assistant-answer"
-          aria-busy={view.phase === "answering"}
-        >
-          {view.answer.map((index) => (
-            <MessagePrimitive.PartByIndex
-              key={index}
-              index={index}
-              components={assistantParts}
-            />
-          ))}
-        </div>
-        {status?.type === "incomplete" && status.reason === "error" && (
-          <div className="error-banner" role="alert">
-            <TriangleAlert size={15} />
-            {typeof status.error === "string"
-              ? status.error
-              : t("requestFailed")}
           </div>
-        )}
-        {status?.type === "incomplete" && status.reason === "cancelled" && (
-          <p className="stopped">
-            <Square size={11} />
-            {t("stopped")}
-          </p>
-        )}
-        {view.hasAnswer && (
-          <ActionBarPrimitive.Root hideWhenRunning className="message-actions">
-            <MessageCopyButton text={copyText} disabled={!copyText} />
-            {status?.type === "complete" && <MessageTime />}
-          </ActionBarPrimitive.Root>
-        )}
-      </div>
+          <CurrentActivity
+            phase={view.phase}
+            indices={view.currentTools}
+            parts={parts}
+          />
+          {status?.type === "incomplete" && status.reason === "error" && (
+            <div
+              className={
+                "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+              }
+              role="alert"
+            >
+              <TriangleAlert size={15} />
+              {typeof status.error === "string"
+                ? status.error
+                : t("requestFailed")}
+            </div>
+          )}
+          {status?.type === "incomplete" &&
+            status.reason === "cancelled" &&
+            !groups.length && (
+              <p
+                className={
+                  "stopped flex items-center gap-[7px] [color:var(--theme-muted,_#a79789)] text-[11px]"
+                }
+              >
+                <Square size={11} />
+                {t("stopped")}
+              </p>
+            )}
+          {view.hasAnswer && (
+            <ActionBarPrimitive.Root
+              hideWhenRunning
+              className={
+                "message-actions flex items-center gap-[8px] mt-[8px] text-text text-[12px] leading-[18px] [&_.icon-button]:w-[26px] [&_.icon-button]:h-[26px] [&_.icon-button]:[color:var(--theme-muted,_#aea092)] [&_time]:tabular-nums"
+              }
+            >
+              <MessageCopyButton text={copyText} disabled={!copyText} />
+              {status?.type === "complete" && <MessageTime />}
+            </ActionBarPrimitive.Root>
+          )}
+        </div>
+      </ToolDisclosureContext.Provider>
     </MessagePrimitive.Root>
   );
 }
@@ -546,20 +879,45 @@ export function ChatThread({
   const unavailable = extras.readiness && extras.readiness.state !== "ready";
   const sendDisabled = modelPending || Boolean(unavailable) || needsProvider;
   return (
-    <ThreadPrimitive.Root className="thread">
-      <div className="thread-body">
-        <ThreadPrimitive.Viewport className="thread-viewport" ref={viewport}>
+    <ThreadPrimitive.Root
+      className={
+        "thread [container-name:chat-pane] [container-type:inline-size] min-w-0 flex flex-1 min-h-0 flex-col relative"
+      }
+    >
+      <div
+        className={
+          "thread-body flex flex-1 min-h-0 min-w-0 relative [&:has(.conversation-navigation)_.thread-viewport]:pr-[48px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pr-[36px]"
+        }
+      >
+        <ThreadPrimitive.Viewport
+          className={
+            "thread-viewport flex flex-1 min-h-0 overflow-y-auto flex-col pt-0 pr-[28px] pb-0 pl-[28px] [@media_(max-width:_759px)]:pt-0 [@media_(max-width:_759px)]:pr-[20px] [@media_(max-width:_759px)]:pb-0 [@media_(max-width:_759px)]:pl-[20px] [@container_chat-pane_(max-width:_520px)]:[padding-inline:16px]"
+          }
+          ref={viewport}
+        >
           <ThreadPrimitive.Empty>
             <Welcome />
           </ThreadPrimitive.Empty>
-          <div className="messages">
-            <ThreadPrimitive.Messages
-              components={{ UserMessage, AssistantMessage }}
-            />
+          <div
+            className={
+              "messages w-full max-w-[740px] mt-0 mr-auto mb-0 ml-auto [@media_(min-width:_1500px)]:max-w-[800px]"
+            }
+          >
+            <ActivityTimingProvider messages={extras.state.messages}>
+              <ThreadPrimitive.Messages
+                components={{ UserMessage, AssistantMessage }}
+              />
+            </ActivityTimingProvider>
           </div>
-          <ThreadPrimitive.ViewportFooter className="viewport-footer">
+          <ThreadPrimitive.ViewportFooter
+            className={
+              "viewport-footer sticky bottom-[12px] flex justify-center mt-auto"
+            }
+          >
             <ThreadPrimitive.ScrollToBottom
-              className="scroll-bottom icon-button"
+              className={
+                "scroll-bottom bg-surface [border:1px_solid_var(--theme-border,_#ebe2d9)] rounded-[50%] [box-shadow:0_2px_8px_var(--theme-shadow,_#38302908)] [&:disabled]:[visibility:hidden] icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+              }
               aria-label={t("scrollBottom")}
             >
               <ArrowDown size={17} />
@@ -568,17 +926,28 @@ export function ChatThread({
         </ThreadPrimitive.Viewport>
         <ConversationNavigation viewport={viewport} />
       </div>
-      <div className="composer-wrap">
+      <div
+        className={
+          "composer-wrap w-full max-w-[796px] pt-[10px] pr-[28px] pb-[15px] pl-[28px] [align-self:center] shrink-0 [@media_(min-width:_1500px)]:max-w-[856px] [@media_(max-width:_759px)]:pt-[8px] [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-[13px] [@media_(max-width:_759px)]:pl-[17px] [@container_chat-pane_(max-width:_520px)]:[padding-inline:16px]"
+        }
+      >
         <ApprovalRequests />
         {unavailable && (
-          <p className="error-banner" role="alert">
+          <p
+            className={
+              "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+            }
+            role="alert"
+          >
             {t("readinessUnavailable")}
           </p>
         )}
         <ComposerSkillsProvider>
           <ComposerPrimitive.TriggerPopoverRoot>
             <ComposerPrimitive.Root
-              className="composer"
+              className={
+                "composer bg-surface [border:1px_solid_var(--border)] [box-shadow:0_4px_25px_var(--theme-shadow,_#50453b06)] rounded-[24px] pt-[15px] pr-[16px] pb-[11px] pl-[16px] [transition:border_0.2s] [&:focus-within]:border-accent-border [&:focus-within]:[box-shadow:0_4px_25px_var(--theme-shadow,_#50453b0b)] [@media_(max-width:_759px)]:pt-[13px] [@media_(max-width:_759px)]:pr-[13px] [@media_(max-width:_759px)]:pb-[13px] [@media_(max-width:_759px)]:pl-[13px]"
+              }
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!sendDisabled && aui.composer.getState().canSend)
@@ -595,12 +964,24 @@ export function ChatThread({
                 disabled={needsProvider}
                 placeholder={t(needsProvider ? "selectModel" : "placeholder")}
               />
-              <div className="composer-bottom">
-                <div className="composer-left">
+              <div
+                className={
+                  "composer-bottom flex items-center justify-between mt-[13px] gap-[9px] [@container_chat-pane_(max-width:_520px)]:gap-[8px]"
+                }
+              >
+                <div
+                  className={
+                    "composer-left flex items-center gap-[12px] shrink-0 [@media_(max-width:_759px)]:gap-[7px] [@container_chat-pane_(max-width:_520px)]:gap-[8px]"
+                  }
+                >
                   <ComposerActions />
                   <ExecutionControls ensureThread={ensureThread} />
                 </div>
-                <div className="composer-controls">
+                <div
+                  className={
+                    "composer-controls flex-1 min-w-0 flex items-center justify-end gap-[10px] [@media_(max-width:_759px)]:gap-[6px] [@container_chat-pane_(max-width:_520px)]:gap-[6px]"
+                  }
+                >
                   <ModelPicker
                     settings={currentSettings}
                     thinkingLevel={currentThinking ?? "off"}

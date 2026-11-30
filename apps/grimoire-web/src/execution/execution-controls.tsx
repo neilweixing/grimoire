@@ -101,7 +101,7 @@ export function ExecutionControls({
     }
   };
   return (
-    <div className="execution-picker" ref={root}>
+    <div className={"execution-picker relative"} ref={root}>
       <Tooltip
         content={
           <>
@@ -121,24 +121,34 @@ export function ExecutionControls({
         <button
           type="button"
           ref={modeTrigger}
-          className="execution-mode"
+          className={
+            "execution-mode inline-flex items-center gap-[5px] text-ink text-[11px] whitespace-nowrap [border:0] bg-transparent cursor-pointer pt-[5px] pr-[7px] pb-[5px] pl-[7px] ml-[-7px] rounded-[6px] [&:hover]:bg-accent-soft [&:hover]:text-text [&[aria-expanded=true]]:bg-accent-soft [&[aria-expanded=true]]:text-text [@container_chat-pane_(max-width:_520px)]:grid [@container_chat-pane_(max-width:_520px)]:[place-items:center] [@container_chat-pane_(max-width:_520px)]:w-[32px] [@container_chat-pane_(max-width:_520px)]:h-[32px] [@container_chat-pane_(max-width:_520px)]:pt-0 [@container_chat-pane_(max-width:_520px)]:pr-0 [@container_chat-pane_(max-width:_520px)]:pb-0 [@container_chat-pane_(max-width:_520px)]:pl-0 [@container_chat-pane_(max-width:_520px)]:ml-0"
+          }
           aria-label={`${t("permissions")}: ${labels[mode]}`}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
           <ModeIcon size={16} aria-hidden="true" />
-          <span className="execution-label">{labels[mode]}</span>
+          <span
+            className={
+              "execution-label [@container_chat-pane_(max-width:_520px)]:hidden"
+            }
+          >
+            {labels[mode]}
+          </span>
           <ChevronDown
             size={11}
-            className={`execution-chevron ${open ? "chevron-open" : ""}`}
+            className={`execution-chevron [@container_chat-pane_(max-width:_520px)]:hidden ${open ? "chevron-open [transform:rotate(180deg)]" : ""}`}
             aria-hidden="true"
           />
         </button>
       </Tooltip>
       {open && (
         <div
-          className="execution-menu"
+          className={
+            "execution-menu absolute left-[-7px] bottom-[calc(100%_+_12px)] z-[30] w-[182px] pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] [&_button]:flex [&_button]:items-center [&_button]:gap-[8px] [&_button]:pt-[9px] [&_button]:pr-[10px] [&_button]:pb-[9px] [&_button]:pl-[10px] [&_button]:w-full [&_button]:[border:0] [&_button]:rounded-[var(--menu-row-radius)] [&_button]:bg-transparent [&_button]:text-ink [&_button]:text-left [&_button]:cursor-pointer [&_button]:text-[12px] [&_button_>_svg]:shrink-0 [&_button_>_svg]:text-muted [&_button_span]:flex-1 [&_button:hover:not(:disabled)]:bg-accent-soft [&_button[aria-checked=true]]:bg-accent-soft [&_button[aria-checked=true]_>_svg]:text-accent [&_button:disabled]:opacity-[0.45] [&_button:disabled]:cursor-not-allowed [&_p]:text-[11px] [&_p]:leading-[1.6] [&_p]:mt-[8px] [&_p]:mr-[10px] [&_p]:mb-[8px] [&_p]:ml-[10px] [&_p]:text-text"
+          }
           role="menu"
           aria-label={t("permissions")}
         >
@@ -183,7 +193,10 @@ export function ExecutionControls({
             </p>
           )}
           {error && (
-            <p className="error-text" role="alert">
+            <p
+              className={"error-text [color:var(--theme-danger,_#a05f45)]"}
+              role="alert"
+            >
               {error}
             </p>
           )}
@@ -227,9 +240,17 @@ export function ApprovalRequests() {
     }
   };
   return (
-    <div className="approval-requests" aria-live="polite">
+    <div
+      className={"approval-requests max-h-[44vh] overflow-auto"}
+      aria-live="polite"
+    >
       {allHostUiRequests.map((request) => (
-        <section className="approval-card" key={request.id}>
+        <section
+          className={
+            "approval-card mt-0 mr-0 mb-[12px] ml-0 [border:1px_solid_var(--theme-warning-border,_#c99770)] rounded-[14px] pt-[16px] pr-[16px] pb-[16px] pl-[16px] [background:var(--theme-warning-soft,_#fff8ed)] [color:var(--theme-ink,_#574636)] [&_strong]:flex [&_strong]:gap-[8px] [&_strong]:items-center [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] [&_pre]:max-h-[220px] [&_pre]:overflow-auto [&_pre]:text-[12px] [&_p]:text-text [&_p]:text-[12px]"
+          }
+          key={request.id}
+        >
           <strong>
             <ShieldCheck size={16} />
             {request.kind === "confirm" ? t("approvalRequired") : request.title}
@@ -237,7 +258,9 @@ export function ApprovalRequests() {
           {request.kind === "confirm" && <pre>{request.message}</pre>}
           {request.kind === "input" && (
             <input
-              className="host-ui-input"
+              className={
+                "host-ui-input w-full mt-[12px] mr-0 mb-[12px] ml-0 pt-[10px] pr-[10px] pb-[10px] pl-[10px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-ink [font-family:inherit] [font-size:inherit] [font-weight:inherit] [font-style:inherit] leading-[inherit]"
+              }
               aria-label={request.title}
               placeholder={request.placeholder}
               value={values[request.id] ?? ""}
@@ -248,7 +271,9 @@ export function ApprovalRequests() {
           )}
           {request.kind === "editor" && (
             <textarea
-              className="host-ui-input"
+              className={
+                "host-ui-input w-full mt-[12px] mr-0 mb-[12px] ml-0 pt-[10px] pr-[10px] pb-[10px] pl-[10px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-ink [font-family:inherit] [font-size:inherit] [font-weight:inherit] [font-style:inherit] leading-[inherit]"
+              }
               rows={4}
               aria-label={request.title}
               value={values[request.id] ?? request.prefill ?? ""}
@@ -273,7 +298,11 @@ export function ApprovalRequests() {
             />
           )}
 
-          <div className="approval-actions">
+          <div
+            className={
+              "approval-actions flex justify-end gap-[8px] [&_button]:[border:1px_solid_var(--theme-warning-border,_#d7b99d)] [&_button]:rounded-[8px] [&_button]:pt-[8px] [&_button]:pr-[15px] [&_button]:pb-[8px] [&_button]:pl-[15px] [&_button]:[background:var(--theme-warning-soft,_#fcf8f2)] [&_button]:text-ink [&_button]:cursor-pointer [&_.primary-button]:[background:var(--theme-primary,_#a95f40)] [&_.primary-button]:[color:var(--theme-on-accent,_white)] [&_button:disabled]:opacity-[0.5]"
+            }
+          >
             <button
               type="button"
               disabled={pending === request.id}
@@ -289,7 +318,9 @@ export function ApprovalRequests() {
             </button>
             <button
               type="button"
-              className="primary-button"
+              className={
+                "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[11px] rounded-[6px]"
+              }
               disabled={
                 pending === request.id ||
                 (request.kind === "select" && !values[request.id])
@@ -317,7 +348,10 @@ export function ApprovalRequests() {
         </section>
       ))}
       {error && (
-        <p className="error-text" role="alert">
+        <p
+          className={"error-text [color:var(--theme-danger,_#a05f45)]"}
+          role="alert"
+        >
           {error}
         </p>
       )}

@@ -15,6 +15,7 @@ import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
+import { activityDurations } from "../apps/grimoire-web/src/chat/activity-timing";
 
 let directory: string;
 let service: PiService;
@@ -315,6 +316,14 @@ it("uses native tools, persists sessions, and records real usage after one-time 
     (value) => value.metadata.status !== "running",
   );
   expect(JSON.stringify(finished.messages)).not.toContain('"isError":true');
+  const lastAssistant = finished.messages.findLast(
+    (message) => message.role === "assistant",
+  )!;
+  const elapsed = activityDurations(finished.messages).get(
+    lastAssistant.timestamp as number,
+  );
+  expect(elapsed).toEqual(expect.any(Number));
+  expect(elapsed).toBeGreaterThanOrEqual(0);
   expect(readFileSync(join(directory, "approved.txt"), "utf8")).toBe(
     "Approved code",
   );
