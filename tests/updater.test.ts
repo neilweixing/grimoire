@@ -83,11 +83,13 @@ it("downloads only after a click and keeps installation on quit enabled when the
     percent: 100,
   });
   expect(engine.autoInstallOnAppQuit).toBe(true);
+  expect(engine.autoRunAppAfterInstall).toBe(false);
   expect(engine.quitAndInstall).not.toHaveBeenCalled();
   expect(beforeInstall).not.toHaveBeenCalled();
   await controller.command({ action: "quit" });
   expect(beforeInstall).toHaveBeenCalledTimes(1);
-  expect(engine.quitAndInstall).toHaveBeenCalledWith(false, false);
+  expect(engine.autoRunAppAfterInstall).toBe(true);
+  expect(engine.quitAndInstall).toHaveBeenCalledWith(false, true);
 });
 it.each(["macos-unsigned", "windows-msi"])(
   "never automatically installs unsupported %s installations",
@@ -109,6 +111,8 @@ it("waits for native macOS signature validation before announcing a downloaded u
   expect(controller.snapshot().phase).toBe("downloading");
   native.emit("update-downloaded");
   expect(controller.snapshot().phase).toBe("downloaded");
+  await controller.command({ action: "quit" });
+  expect(controller.snapshot().phase).toBe("installing");
 });
 it("disables pending installation after a failed download", async () => {
   const { controller, engine } = setup();
@@ -121,6 +125,18 @@ it("disables pending installation after a failed download", async () => {
   });
   expect(engine.autoInstallOnAppQuit).toBe(false);
   await expect(controller.command({ action: "quit" })).rejects.toThrow();
+});
+it("clears restart intent if native installation fails", async () => {
+  const { controller, engine } = setup();
+  await controller.command({ action: "check" });
+  await controller.command({ action: "download" });
+  engine.quitAndInstall.mockImplementationOnce(() => {
+    throw new Error("install failed");
+  });
+  await controller.command({ action: "quit" });
+  expect(controller.snapshot().phase).toBe("error");
+  expect(engine.autoRunAppAfterInstall).toBe(false);
+  expect(engine.autoInstallOnAppQuit).toBe(false);
 });
 it("deduplicates simultaneous version checks", async () => {
   const { controller, engine } = setup();
@@ -204,8 +220,23 @@ it("stages unsigned macOS downloads before offering quit and never invokes Squir
   expect(app.quit).toHaveBeenCalledOnce();
   await controller.installOnQuit();
   expect(installer.installOnQuit).toHaveBeenCalledOnce();
+  expect(installer.installOnQuit).toHaveBeenCalledWith({ relaunch: true });
   expect(beforeInstall).not.toHaveBeenCalled();
   expect(engine.quitAndInstall).not.toHaveBeenCalled();
+});
+it("installs deferred unsigned updates on normal quit without relaunching", async () => {
+  const installer = {
+    prepare: vi.fn(async () => {}),
+    installOnQuit: vi.fn(async () => {}),
+  };
+  const { controller, app } = setup("macos-local", "darwin", installer);
+  await controller.command({ action: "check" });
+  await controller.command({ action: "download" });
+  await controller.installOnQuit();
+  expect(installer.installOnQuit).toHaveBeenCalledExactlyOnceWith({
+    relaunch: false,
+  });
+  expect(app.quit).not.toHaveBeenCalled();
 });
 it("does not offer installation when unsigned bundle preparation fails", async () => {
   const installer = {

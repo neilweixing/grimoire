@@ -30,6 +30,7 @@ const {
   treeDigest,
   replaceBundle,
   writeResult,
+  run,
 } = require("../apps/grimoire-desktop/src/updates/macos-update-helper.cjs");
 const roots: string[] = [];
 afterEach(async () => {
@@ -101,6 +102,72 @@ async function installation() {
   await mkdir(join(root, "profile"));
   return { root, app: appFixture(root), ...(await zipBundle(root)) };
 }
+
+async function pendingPlan(relaunch: boolean) {
+  const root = await directory();
+  const target = join(root, "Grimoire.app");
+  const staging = join(root, ".grimoire-update-relaunch");
+  const candidate = join(staging, "payload/Grimoire.app");
+  await bundle(target, "0.1.2");
+  await bundle(candidate, "0.1.3");
+  await mkdir(join(root, "profile/updates"), { recursive: true });
+  const original = await stat(target);
+  return {
+    root: staging,
+    target,
+    candidate,
+    backup: join(staging, "previous.app"),
+    version: "0.1.3",
+    resultFile: join(root, "profile/updates/result.json"),
+    parentPid: 2147483647,
+    device: original.dev,
+    inode: original.ino,
+    digest: await treeDigest(candidate),
+    relaunch,
+  };
+}
+
+it("relaunches only the replaced bundle after publishing a successful installation", async () => {
+  const plan = await pendingPlan(true);
+  const launch = vi.fn(async (target: string) => {
+    expect(target).toBe(plan.target);
+    expect(
+      await readFile(join(target, "Contents/Info.plist"), "utf8"),
+    ).toContain("0.1.3");
+    expect(JSON.parse(await readFile(plan.resultFile, "utf8")).status).toBe(
+      "installed",
+    );
+  });
+  await run(plan, launch);
+  expect(launch).toHaveBeenCalledOnce();
+});
+
+it("keeps a deferred installation closed and never relaunches a failed replacement", async () => {
+  const plan = await pendingPlan(false);
+  const launch = vi.fn();
+  await run(plan, launch);
+  expect(launch).not.toHaveBeenCalled();
+  const invalid = await pendingPlan(true);
+  await writeFile(join(invalid.candidate, "changed"), "changed");
+  await expect(run(invalid, launch)).rejects.toThrow(
+    "changed after validation",
+  );
+  expect(launch).not.toHaveBeenCalled();
+});
+
+it("keeps an installed update successful if reopening fails", async () => {
+  const plan = await pendingPlan(true);
+  await run(plan, async () => {
+    throw new Error("launch failed");
+  });
+  expect(JSON.parse(await readFile(plan.resultFile, "utf8"))).toMatchObject({
+    status: "installed",
+    relaunchError: "launch failed",
+  });
+  expect(
+    await readFile(join(plan.target, "Contents/Info.plist"), "utf8"),
+  ).toContain("0.1.3");
+});
 // Only central-directory metadata is needed for these preflight rejection fixtures.
 function unsafeZip(
   entries: Array<{ name: string; type?: number; size?: number }>,
@@ -267,10 +334,36 @@ macTest(
     ).toEqual([]);
   },
 );
-macTest(
-  "waits for the real Electron host to exit, replaces locally, then cleans its backup on next launch",
-  async () => {
-    const { root, archive, checksum } = await installation();
+macTest.each([false, true])(
+  "waits for Electron to exit, replaces locally, and honors relaunch intent (%s)",
+  async (relaunch) => {
+    const { root, archive } = await installation();
+    const launchMarker = join(root, "relaunched.txt");
+    if (relaunch) {
+      const source = join(root, "app.c");
+      await writeFile(
+        source,
+        `#include <stdio.h>\n#include <stdlib.h>\nint main(void) { FILE *f = fopen(${JSON.stringify(launchMarker)}, "w"); if (!f) return 1; fputs(getenv("ELECTRON_RUN_AS_NODE") ? "node-mode" : "relaunched", f); fclose(f); return 0; }\n`,
+      );
+      const candidate = join(root, "source/Grimoire.app");
+      await execute("/usr/bin/clang", [
+        source,
+        "-o",
+        join(candidate, "Contents/MacOS/Grimoire"),
+      ]);
+      await rm(archive);
+      await execute("/usr/bin/ditto", [
+        "-c",
+        "-k",
+        "--sequesterRsrc",
+        "--keepParent",
+        candidate,
+        archive,
+      ]);
+    }
+    const checksum = createHash("sha512")
+      .update(await readFile(archive))
+      .digest("base64");
     const runner = join(root, "host.cjs");
     const module = resolve(
       "apps/grimoire-desktop/src/updates/macos-update.cjs",
@@ -280,7 +373,7 @@ macTest(
       `
     const {createLocalMacInstaller} = require(${JSON.stringify(module)});
     const app = {getAppPath:()=>${JSON.stringify(join(root, "Grimoire.app/Contents/Resources/app.asar"))},getPath:()=>${JSON.stringify(join(root, "profile"))},getVersion:()=>"0.1.2"};
-    (async()=>{const installer=createLocalMacInstaller({app});await installer.prepare(${JSON.stringify(archive)},"0.1.3",${JSON.stringify(checksum)});await installer.installOnQuit();process.stdout.write("ARMED\\n");process.stdin.once("data",()=>process.exit(0));process.stdin.resume();})().catch(e=>{console.error(e);process.exit(1)});
+    (async()=>{const installer=createLocalMacInstaller({app});await installer.prepare(${JSON.stringify(archive)},"0.1.3",${JSON.stringify(checksum)});await installer.installOnQuit({relaunch:${relaunch}});process.stdout.write("ARMED\\n");process.stdin.once("data",()=>process.exit(0));process.stdin.resume();})().catch(e=>{console.error(e);process.exit(1)});
   `,
     );
     const electron = require("../apps/grimoire-desktop/node_modules/electron");
@@ -313,6 +406,7 @@ macTest(
       expect(
         await readFile(join(target, "Contents/Info.plist"), "utf8"),
       ).toContain("0.1.2");
+      await expect(stat(launchMarker)).rejects.toThrow();
       host.stdin.write("quit");
       const resultFile = join(root, "profile/updates/result.json");
       await vi.waitFor(
@@ -326,6 +420,17 @@ macTest(
         await readFile(join(target, "Contents/Info.plist"), "utf8"),
       ).toContain("0.1.3");
       const result = JSON.parse(await readFile(resultFile, "utf8"));
+      const plan = JSON.parse(
+        await readFile(join(result.root, "update.json"), "utf8"),
+      );
+      expect(plan.relaunch).toBe(relaunch);
+      if (relaunch)
+        await vi.waitFor(
+          async () =>
+            expect(await readFile(launchMarker, "utf8")).toBe("relaunched"),
+          { timeout: 10000 },
+        );
+      else await expect(stat(launchMarker)).rejects.toThrow();
       expect(
         await readFile(
           join(result.root, "previous.app/Contents/Info.plist"),

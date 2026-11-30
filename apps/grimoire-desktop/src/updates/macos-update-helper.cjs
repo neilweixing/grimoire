@@ -3,6 +3,9 @@ const fs = require("node:fs/promises");
 const { createReadStream } = require("node:fs");
 const { createHash, randomUUID } = require("node:crypto");
 const { join, dirname } = require("node:path");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
+const execute = promisify(execFile);
 
 async function treeDigest(root) {
   const hash = createHash("sha256");
@@ -26,6 +29,7 @@ async function validate(plan) {
   if (
     !Number.isInteger(plan.parentPid) ||
     plan.parentPid <= 1 ||
+    (plan.relaunch !== undefined && typeof plan.relaunch !== "boolean") ||
     !plan.target.endsWith(".app") ||
     dirname(plan.root) !== dirname(plan.target) ||
     !plan.root.startsWith(join(dirname(plan.target), ".grimoire-update-")) ||
@@ -61,7 +65,15 @@ async function replaceBundle(plan, rename = fs.rename) {
   }
 }
 
-async function run(plan) {
+async function launchUpdatedApp(target) {
+  await execute("/usr/bin/open", ["-n", target], {
+    // The helper runs Electron as Node; the replacement must launch normally.
+    env: { PATH: "/usr/bin:/bin" },
+    timeout: 15000,
+  });
+}
+
+async function run(plan, launch = launchUpdatedApp) {
   await validate(plan);
   process.stdout.write("READY\n");
   const deadline = Date.now() + 5 * 60 * 1000;
@@ -77,12 +89,24 @@ async function run(plan) {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   await replaceBundle(plan);
-  await writeResult(plan.resultFile, {
+  const result = {
     status: "installed",
     version: plan.version,
     root: plan.root,
     target: plan.target,
-  });
+  };
+  await writeResult(plan.resultFile, result);
+  if (plan.relaunch === true) {
+    try {
+      await launch(plan.target);
+    } catch (error) {
+      // Replacement has succeeded. A launch failure must not report a failed update.
+      await writeResult(plan.resultFile, {
+        ...result,
+        relaunchError: error.message,
+      });
+    }
+  }
 }
 
 if (require.main === module) {
@@ -115,4 +139,4 @@ async function writeResult(file, result) {
     await fs.rm(temp, { force: true });
   }
 }
-module.exports = { treeDigest, replaceBundle, validate, writeResult };
+module.exports = { treeDigest, replaceBundle, validate, writeResult, run };

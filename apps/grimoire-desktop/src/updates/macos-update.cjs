@@ -206,8 +206,13 @@ function createLocalMacInstaller({
     }
   }
 
-  async function installOnQuit() {
+  async function installOnQuit({ relaunch = false } = {}) {
     if (!pending || armed) return;
+    await fs.writeFile(
+      join(pending.root, "update.json"),
+      JSON.stringify({ ...pending, relaunch }),
+      { mode: 0o600 },
+    );
     const child = await new Promise((resolvePromise, reject) => {
       const child = spawn(
         process.execPath,
@@ -271,6 +276,10 @@ function createLocalMacInstaller({
         log(`Local update failed: ${result.error}`);
         return result;
       }
+      if (result.relaunchError)
+        log(
+          `Update installed but automatic restart failed: ${result.relaunchError}`,
+        );
       // Keep the old bundle until the replacement has actually started.
       if (
         result.version === app.getVersion() &&
