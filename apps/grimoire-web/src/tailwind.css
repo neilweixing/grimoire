@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Noto+Sans+SC:wght@400;450;500;550;600;650;700&display=swap");
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
@@ -6,6 +5,11 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
+  --font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC",
+    "WenQuanYi Micro Hei", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Color Emoji";
   --color-ink: var(--ink);
   --color-text: var(--text);
   --color-muted: var(--muted);
@@ -22,7 +26,7 @@
 
 @layer base {
   :root {
-    @apply [color-scheme:light] [font-family:"DM_Sans",_"Noto_Sans_SC",_sans-serif] text-ink bg-canvas [font-synthesis:none] font-normal;
+    @apply [color-scheme:light] font-sans text-ink bg-canvas [font-synthesis:none] font-normal;
     --grimoire-mark: url("/grimoire-mark.svg");
     --ink: #3f3b36;
     --text: #77716a;
@@ -41,7 +45,8 @@
     --font-size-code: 13px;
     --font-mono:
       ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
-      monospace;
+      "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
+      "Noto Sans CJK SC", "WenQuanYi Micro Hei", monospace;
     --menu-radius: 10px;
     --menu-shadow: 0 8px 28px #40383018;
     --menu-row-radius: 6px;
