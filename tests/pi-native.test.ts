@@ -23,11 +23,15 @@ let server: Server;
 let offeredTools: string[];
 let titleRequests: number;
 let titleResponse: string;
+let toolRounds: number;
+let repeatApprovals: boolean;
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "grimoire-native-"));
   offeredTools = [];
   titleRequests = 0;
   titleResponse = '{"title":"Create a small file"}';
+  toolRounds = 1;
+  repeatApprovals = false;
   server = createServer(async (request, response) => {
     let payload = "";
     for await (const chunk of request) payload += chunk;
@@ -53,7 +57,12 @@ beforeEach(async () => {
     offeredTools = body.tools.map(
       (tool: { function: { name: string } }) => tool.function.name,
     );
-    const toolResult = body.messages.at(-1).role === "tool";
+    const toolResult =
+      toolRounds === 1
+        ? body.messages.at(-1).role === "tool"
+        : body.messages.filter(
+            (message: { role: string }) => message.role === "tool",
+          ).length >= toolRounds;
     const text = JSON.stringify(
       body.messages.findLast(
         (message: { role: string }) => message.role === "user",
@@ -88,11 +97,15 @@ beforeEach(async () => {
                   id: crypto.randomUUID(),
                   type: "function",
                   function: {
-                    name: "write",
-                    arguments: JSON.stringify({
-                      path: join(directory, path),
-                      content: "Approved code",
-                    }),
+                    name: toolRounds > 1 && !repeatApprovals ? "read" : "write",
+                    arguments: JSON.stringify(
+                      toolRounds > 1 && !repeatApprovals
+                        ? { path: "source.txt" }
+                        : {
+                            path: join(directory, path),
+                            content: "Approved code",
+                          },
+                    ),
                   },
                 },
               ],
@@ -169,6 +182,85 @@ async function waitFor<T>(
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
 }
+it("finishes a native run beyond twenty model turns without a forced cancellation", async () => {
+  toolRounds = 24;
+  mkdirSync(join(directory, "workspace"), { recursive: true });
+  writeFileSync(
+    join(directory, "workspace", "source.txt"),
+    "Long task fixture",
+  );
+  const supervisor = await service.supervisor();
+  const { metadata } = await supervisor.createThread({ title: "Long task" });
+  await supervisor.sendMessage(metadata.id, { content: "Read all steps" });
+  const completed = await waitFor(
+    () => supervisor.getThread(metadata.id),
+    (value) => value.metadata.status !== "running",
+  );
+  expect(completed.messages.at(-1)).toMatchObject({
+    role: "assistant",
+    stopReason: "stop",
+    content: [{ type: "text", text: "Finished." }],
+  });
+  expect(service.getMetrics(metadata.id)[0]).toMatchObject({
+    modelCalls: 25,
+    toolCalls: 24,
+  });
+});
+
+it("keeps a long run alive beyond ten minutes and still allows stopping during approval", async () => {
+  toolRounds = 4;
+  repeatApprovals = true;
+  const supervisor = await service.supervisor();
+  const { metadata } = await supervisor.createThread({
+    title: "Approval wait",
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await supervisor.sendMessage(metadata.id, {
+      content: "write approved.txt",
+    });
+    let previousRequest: string | undefined;
+    for (let step = 0; step < 3; step++) {
+      await vi.waitFor(async () => {
+        const pending = await supervisor.getThread(metadata.id);
+        expect(pending.hostUiRequests).toHaveLength(1);
+        expect(pending.hostUiRequests![0]!.id).not.toBe(previousRequest);
+      });
+      // Each approval stays within its own five-minute expiry while the run exceeds ten minutes.
+      await vi.advanceTimersByTimeAsync(240_000);
+      const pending = await supervisor.getThread(metadata.id);
+      expect(pending.metadata.status).toBe("running");
+      expect(
+        (await supervisor.listThreads()).find(
+          (thread) => thread.id === metadata.id,
+        )?.status,
+      ).toBe("running");
+      expect(pending.hostUiRequests).toHaveLength(1);
+      if (step < 2) {
+        previousRequest = pending.hostUiRequests![0]!.id;
+        await supervisor.respondToHostUiRequest(metadata.id, {
+          requestId: previousRequest,
+          confirmed: true,
+        });
+      }
+    }
+    await supervisor.cancelRun(metadata.id);
+    const cancelled = await supervisor.getThread(metadata.id);
+    expect(cancelled.metadata.status).not.toBe("running");
+    expect(
+      (await supervisor.listThreads()).find(
+        (thread) => thread.id === metadata.id,
+      )?.status,
+    ).not.toBe("running");
+    expect(cancelled.hostUiRequests ?? []).toEqual([]);
+    expect(readFileSync(join(directory, "approved.txt"), "utf8")).toBe(
+      "Approved code",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("uses native tools, persists sessions, and records real usage after one-time approval", async () => {
   const supervisor = await service.supervisor();
   const { metadata } = await supervisor.createThread({
