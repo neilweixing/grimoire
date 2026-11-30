@@ -33,7 +33,7 @@ Essential text must remain readable: check normal text against a 4.5:1 contrast 
 
 ## 2. Typography across modules
 
-Use one application font stack: `"DM Sans", "Noto Sans SC", sans-serif`, with usable system fallbacks. These are the existing product families. Avoid changing the typeface per module, adding a heading-only display font, or downloading an unofficial ChatGPT-branded font. Preserve useful rendering when a web font is unavailable.
+Use the shared system sans-serif stack from `tailwind.css` for interface and conversation text: `system-ui`, platform UI fonts, and local Chinese sans-serif fallbacks for macOS, Windows, and Linux. Do not download fonts at runtime or introduce per-module typefaces. Keep code in the separate system monospace stack, with local Chinese sans-serif fallbacks before generic `monospace` to avoid serif Chinese fallback on Windows. Actual glyphs may differ between operating systems; keep font sizes, weights, and role hierarchy consistent.
 
 Sizes are CSS pixels at normal browser zoom. Use weights supported by the font; ordinary content is 400, labels/actions may be 500, and headings may be 600. Do not bold whole settings pages or selected chat text to compensate for a missing layout hierarchy.
 

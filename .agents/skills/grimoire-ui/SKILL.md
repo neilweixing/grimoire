@@ -35,6 +35,8 @@ Inspect the owning component and a matching shared component before editing. Exi
 
 When a touched component differs from the baseline, align the affected component family within the requested scope. Preserve established exceptions such as message-bubble shape, compact composer controls, the update action, and the desktop title bar. An explicit user instruction takes precedence; update the relevant shared rule and this guide when the user intentionally changes the design system.
 
+Use the shared local system font stacks in `tailwind.css`: sans-serif for interface and conversation text, monospace for code, with Chinese sans-serif fallbacks in both. Do not add online font imports or per-component font families.
+
 ## Text color hierarchy
 
 Choose text color by its role in the user's task, rather than its location or component type. Use the primary `--ink` token for content users need to read, identify, or choose (body text, names, titles, and ordinary action labels). Use secondary `--text` for useful supporting context, and subdued `--muted` for nonessential metadata and auxiliary icons. Elements with the same role and importance share a token across modules; do not fade an ordinary item merely because it is nested, repeated, or unselected. Distinguish hover and selection primarily through the existing background, outline, or indicator, keeping text readable and at a stable weight. Reserve accent and semantic colors for their established action/status meanings. Use theme tokens in both appearances, preserve readable contrast, and never substitute disabled styling for ordinary supporting information.
