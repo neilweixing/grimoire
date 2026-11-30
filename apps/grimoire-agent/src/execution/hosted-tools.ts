@@ -1,5 +1,6 @@
 import { access, lstat, readdir } from "node:fs/promises";
 import { Type } from "typebox";
+import { askUserTool } from "./ask-user.js";
 import {
   createReadToolDefinition,
   createWriteToolDefinition,
@@ -51,6 +52,7 @@ export function createHostedTools({
     return executor;
   };
   const definitions: HostedTool[] = [
+    askUserTool,
     createReadToolDefinition(workspace, {
       autoResizeImages: false,
       operations: {

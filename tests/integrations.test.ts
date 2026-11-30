@@ -17,6 +17,8 @@ import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { IntegrationStore } from "../apps/grimoire-agent/src/integrations/integrations";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 import { createApp } from "../apps/grimoire-agent/src/app";
+import { findUserQuestion } from "../packages/grimoire-core/src/user-questions";
+import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 
 let directory: string, service: PiService, server: Server, store: SettingsStore;
 let actions: { name: string; args: Record<string, unknown> }[];
@@ -187,6 +189,80 @@ it("denies mutating MCP tools in read-only mode, including nested codemode calls
   const done = await run(metadata.id);
   expect(JSON.stringify(done.messages)).toContain("Permission denied");
   expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
+});
+it("keeps questions directly callable with options when codemode is enabled", async () => {
+  configure("codemode");
+  const supervisor = await service.supervisor();
+  const { metadata } = await supervisor.createThread();
+  const question = {
+    question: "Which scope?",
+    options: ["Small change", "Full refactor"],
+  };
+  actions = [
+    {
+      name: "codemode",
+      args: {
+        code: 'text(ALL_TOOLS.some(tool => tool.name === "ask_user"));',
+      },
+    },
+    { name: "ask_user", args: question },
+  ];
+  await supervisor.sendMessage(metadata.id, {
+    content: "Ask before proceeding",
+  });
+  const pending = await until(
+    () => supervisor.getThread(metadata.id),
+    (snapshot) => Boolean(snapshot.hostUiRequests?.length),
+  );
+  try {
+    const request = pending.hostUiRequests![0];
+    expect(findUserQuestion(pending.messages, request.toolCallId)).toEqual(
+      question,
+    );
+    const routes = piRoutes(() => service);
+    const respond = (value: string) =>
+      routes.request(`/threads/${metadata.id}/host-ui`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ response: { requestId: request.id, value } }),
+      });
+    expect((await respond(" \n ")).status).toBe(400);
+    expect((await respond("Small change\n\nKeep the API")).status).toBe(204);
+    const done = await until(
+      () => supervisor.getThread(metadata.id),
+      (snapshot) => snapshot.metadata.status !== "running",
+    );
+    const results = done.messages.filter(
+      (message) => message.role === "toolResult",
+    );
+    expect(
+      results.find((result) => result.toolName === "codemode"),
+    ).toMatchObject({
+      isError: false,
+      content: expect.arrayContaining([{ type: "text", text: "false" }]),
+    });
+    expect(
+      results.find((result) => result.toolName === "ask_user"),
+    ).toMatchObject({
+      isError: false,
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            status: "answered",
+            answer: "Small change\n\nKeep the API",
+          }),
+        },
+      ],
+    });
+    expect(done.hostUiRequests ?? []).toEqual([]);
+    expect(JSON.stringify(done.messages.at(-1))).toContain("Fixture complete.");
+    expect(requests[0].tools.map((tool: any) => tool.function.name)).toEqual(
+      expect.arrayContaining(["ask_user", "codemode"]),
+    );
+  } finally {
+    await supervisor.cancelRun(metadata.id);
+  }
 });
 it("loads native Skills, permits their references, and expands /skill commands without exposing raw XML in tool calls", async () => {
   const skillDir = join(service.workspace, ".pi", "skills", "fixture-skill");

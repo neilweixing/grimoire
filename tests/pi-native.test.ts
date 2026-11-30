@@ -16,6 +16,10 @@ import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 import { activityDurations } from "../apps/grimoire-web/src/chat/activity-timing";
+import {
+  findUserQuestion,
+  type AskUserInput,
+} from "../packages/grimoire-core/src/user-questions";
 
 let directory: string;
 let service: PiService;
@@ -28,6 +32,11 @@ let toolRounds: number;
 let repeatApprovals: boolean;
 let firstReplyGate: Promise<void> | undefined;
 let titleReplyGate: Promise<void> | undefined;
+let questionInput:
+  (Omit<AskUserInput, "options"> & { options?: string[] | null }) | undefined;
+let offeredQuestion: unknown;
+let malformedQuestionOptions: boolean;
+let generationRequests: number;
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "grimoire-native-"));
   offeredTools = [];
@@ -37,6 +46,10 @@ beforeEach(async () => {
   repeatApprovals = false;
   firstReplyGate = undefined;
   titleReplyGate = undefined;
+  questionInput = undefined;
+  offeredQuestion = undefined;
+  malformedQuestionOptions = false;
+  generationRequests = 0;
   server = createServer(async (request, response) => {
     let payload = "";
     for await (const chunk of request) payload += chunk;
@@ -63,6 +76,11 @@ beforeEach(async () => {
     offeredTools = body.tools.map(
       (tool: { function: { name: string } }) => tool.function.name,
     );
+    offeredQuestion = body.tools.find(
+      (tool: { function: { name: string } }) =>
+        tool.function.name === "ask_user",
+    );
+    generationRequests++;
     if (firstReplyGate) {
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       response.write(
@@ -102,7 +120,12 @@ beforeEach(async () => {
       {
         index: 0,
         delta: toolResult
-          ? { role: "assistant", content: "Finished." }
+          ? {
+              role: "assistant",
+              content: questionInput
+                ? body.messages.at(-1).content
+                : "Finished.",
+            }
           : {
               role: "assistant",
               tool_calls: [
@@ -111,14 +134,28 @@ beforeEach(async () => {
                   id: crypto.randomUUID(),
                   type: "function",
                   function: {
-                    name: toolRounds > 1 && !repeatApprovals ? "read" : "write",
+                    name: questionInput
+                      ? "ask_user"
+                      : toolRounds > 1 && !repeatApprovals
+                        ? "read"
+                        : "write",
                     arguments: JSON.stringify(
-                      toolRounds > 1 && !repeatApprovals
-                        ? { path: "source.txt" }
-                        : {
-                            path: join(directory, path),
-                            content: "Approved code",
-                          },
+                      (questionInput &&
+                      malformedQuestionOptions &&
+                      !body.messages.some(
+                        (message: { role: string }) => message.role === "tool",
+                      )
+                        ? {
+                            ...questionInput,
+                            options: JSON.stringify(questionInput.options),
+                          }
+                        : questionInput) ??
+                        (toolRounds > 1 && !repeatApprovals
+                          ? { path: "source.txt" }
+                          : {
+                              path: join(directory, path),
+                              content: "Approved code",
+                            }),
                     ),
                   },
                 },
@@ -288,6 +325,7 @@ it("uses native tools, persists sessions, and records real usage after one-time 
   );
   expect(existsSync(join(directory, "approved.txt"))).toBe(false);
   expect(offeredTools.sort()).toEqual([
+    "ask_user",
     "bash",
     "edit",
     "inspect_dataset",
@@ -361,6 +399,223 @@ it("denies writes in read-only mode without asking for approval", async () => {
   expect(completed.hostUiRequests ?? []).toEqual([]);
   expect(JSON.stringify(completed.messages)).toContain("Permission denied");
   expect(existsSync(join(directory, "deny.txt"))).toBe(false);
+});
+it.each([
+  {
+    mode: "read-only" as const,
+    options: undefined,
+    answer: "Use a dedicated branch",
+  },
+  {
+    mode: "workspace" as const,
+    options: null,
+    answer: "Use the strict model's free-text answer",
+  },
+  {
+    mode: "workspace" as const,
+    options: ["Small change", "Full refactor"],
+    answer: "Small change",
+  },
+  {
+    mode: "workspace" as const,
+    options: ["Small change", "Full refactor"],
+    answer: "Another approach\nwith details",
+  },
+])(
+  "resumes the native run with the user's answer in $mode mode ($answer)",
+  async ({ mode, options, answer }) => {
+    questionInput = {
+      question: "How should I proceed?",
+      ...(options !== undefined ? { options } : {}),
+    };
+    if (options === null)
+      settings.save(
+        {
+          name: "Strict fixture",
+          kind: "openai-compatible",
+          model: "gpt-4.1",
+          baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+          apiKey: "fixture-key",
+        },
+        "fixture",
+      );
+    const supervisor = await service.supervisor();
+    const { metadata } = await supervisor.createThread();
+    service.policy.setMode(metadata.id, mode);
+    await supervisor.sendMessage(metadata.id, {
+      content: "Ask before proceeding",
+    });
+    const pending = await waitFor(
+      () => supervisor.getThread(metadata.id),
+      (value) => Boolean(value.hostUiRequests?.length),
+    );
+    const request = pending.hostUiRequests![0];
+    expect(request).toMatchObject({
+      kind: "input",
+      title: questionInput.question,
+    });
+    const call = pending.messages
+      .flatMap((message) =>
+        message.role === "assistant" && Array.isArray(message.content)
+          ? message.content
+          : [],
+      )
+      .find((part) => part.type === "toolCall" && part.name === "ask_user");
+    expect(call).toMatchObject({
+      id: request.toolCallId,
+      arguments: questionInput,
+    });
+    expect(findUserQuestion(pending.messages, request.toolCallId)).toEqual({
+      question: questionInput.question,
+      ...(options ? { options } : {}),
+    });
+    if (options === null)
+      expect(offeredQuestion).toMatchObject({
+        function: {
+          strict: true,
+          parameters: { required: ["question", "options"] },
+        },
+      });
+    expect(pending.metadata.status).toBe("running");
+    expect(
+      pending.messages.some((message) => message.role === "toolResult"),
+    ).toBe(false);
+    const routes = piRoutes(() => service);
+    const respond = (value: string, id = metadata.id) =>
+      routes.request(`/threads/${id}/host-ui`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ response: { requestId: request.id, value } }),
+      });
+    expect((await respond(" \n ")).status).toBe(400);
+    const other = await supervisor.createThread();
+    expect((await respond(answer, other.metadata.id)).status).toBe(409);
+    expect(
+      (await supervisor.getThread(metadata.id)).hostUiRequests,
+    ).toHaveLength(1);
+    expect((await respond(answer)).status).toBe(204);
+    expect((await respond(answer)).status).toBe(409);
+    const completed = await waitFor(
+      () => supervisor.getThread(metadata.id),
+      (value) => value.metadata.status !== "running",
+    );
+    expect(completed.hostUiRequests ?? []).toEqual([]);
+    const result = JSON.stringify({ status: "answered", answer });
+    expect(
+      completed.messages.find((message) => message.role === "toolResult"),
+    ).toMatchObject({
+      isError: false,
+      content: [{ type: "text", text: result }],
+    });
+    expect(completed.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      content: [{ type: "text", text: result }],
+    });
+    expect(service.getMetrics(metadata.id)[0]).toMatchObject({
+      modelCalls: 2,
+      toolCalls: 1,
+    });
+  },
+);
+
+it("rejects stringified options before Pi coerces them and lets the model retry with a real array", async () => {
+  questionInput = {
+    question: "Which improvement?",
+    options: ["Performance", "Accessibility", "Maintainability"],
+  };
+  malformedQuestionOptions = true;
+  toolRounds = 2;
+  const supervisor = await service.supervisor();
+  const { metadata } = await supervisor.createThread();
+  await supervisor.sendMessage(metadata.id, {
+    content: "Ask for the improvement direction",
+  });
+  const pending = await waitFor(
+    () => supervisor.getThread(metadata.id),
+    (value) => Boolean(value.hostUiRequests?.length),
+  );
+  const errors = pending.messages.filter(
+    (message) => message.role === "toolResult" && message.isError,
+  );
+  expect(errors).toHaveLength(1);
+  expect(JSON.stringify(errors)).toContain("options");
+  const request = pending.hostUiRequests![0];
+  expect(request.kind).toBe("input");
+  const call = pending.messages
+    .flatMap((message) =>
+      message.role === "assistant" && Array.isArray(message.content)
+        ? message.content
+        : [],
+    )
+    .find((part) => part.type === "toolCall" && part.id === request.toolCallId);
+  expect(call).toMatchObject({ arguments: questionInput });
+  await supervisor.respondToHostUiRequest(metadata.id, {
+    requestId: request.id,
+    value: "Accessibility",
+  });
+  const completed = await waitFor(
+    () => supervisor.getThread(metadata.id),
+    (value) => value.metadata.status !== "running",
+  );
+  expect(JSON.stringify(completed.messages.at(-1))).toContain("Accessibility");
+});
+
+it("dismisses a question without fabricating an answer and stops a later question independently", async () => {
+  questionInput = { question: "Which folder?", options: ["src", "tests"] };
+  const supervisor = await service.supervisor();
+  const first = await supervisor.createThread();
+  await supervisor.sendMessage(first.metadata.id, { content: "Ask me" });
+  const pending = await waitFor(
+    () => supervisor.getThread(first.metadata.id),
+    (value) => Boolean(value.hostUiRequests?.length),
+  );
+  await supervisor.respondToHostUiRequest(first.metadata.id, {
+    requestId: pending.hostUiRequests![0].id,
+    dismissed: true,
+  });
+  const completed = await waitFor(
+    () => supervisor.getThread(first.metadata.id),
+    (value) => value.metadata.status !== "running",
+  );
+  expect(
+    completed.messages.find((message) => message.role === "toolResult"),
+  ).toMatchObject({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ status: "dismissed", answer: null }),
+      },
+    ],
+  });
+  const second = await supervisor.createThread();
+  await supervisor.sendMessage(second.metadata.id, { content: "Ask again" });
+  const waiting = await waitFor(
+    () => supervisor.getThread(second.metadata.id),
+    (value) => Boolean(value.hostUiRequests?.length),
+  );
+  const requestsBeforeStop = generationRequests;
+  await supervisor.cancelRun(second.metadata.id);
+  const stopped = await supervisor.getThread(second.metadata.id);
+  expect(stopped.hostUiRequests ?? []).toEqual([]);
+  expect(stopped.metadata.status).not.toBe("running");
+  expect(
+    (
+      await piRoutes(() => service).request(
+        `/threads/${second.metadata.id}/host-ui`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            response: {
+              requestId: waiting.hostUiRequests![0].id,
+              value: "src",
+            },
+          }),
+        },
+      )
+    ).status,
+  ).toBe(409);
+  expect(generationRequests).toBe(requestsBeforeStop);
 });
 it("cancels native approval without applying changes and keeps new chats isolated", async () => {
   const supervisor = await service.supervisor();
