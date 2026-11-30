@@ -149,9 +149,7 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
       .object({ title: z.string().trim().min(1).max(200) })
       .strict()
       .parse(await c.req.json());
-    await (
-      await service(c).supervisor()
-    ).renameThread(c.req.param("id"), title);
+    await service(c).renameThread(c.req.param("id"), title);
     return c.body(null, 204);
   });
   app.delete("/threads/:id", async (c) => {

@@ -25,6 +25,8 @@ let titleRequests: number;
 let titleResponse: string;
 let toolRounds: number;
 let repeatApprovals: boolean;
+let firstReplyGate: Promise<void> | undefined;
+let titleReplyGate: Promise<void> | undefined;
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "grimoire-native-"));
   offeredTools = [];
@@ -32,12 +34,15 @@ beforeEach(async () => {
   titleResponse = '{"title":"Create a small file"}';
   toolRounds = 1;
   repeatApprovals = false;
+  firstReplyGate = undefined;
+  titleReplyGate = undefined;
   server = createServer(async (request, response) => {
     let payload = "";
     for await (const chunk of request) payload += chunk;
     const body = JSON.parse(payload);
     if (!body.tools?.length) {
       titleRequests++;
+      if (titleReplyGate) await titleReplyGate;
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       const chunk = {
         id: "title-fixture",
@@ -57,6 +62,13 @@ beforeEach(async () => {
     offeredTools = body.tools.map(
       (tool: { function: { name: string } }) => tool.function.name,
     );
+    if (firstReplyGate) {
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      response.write(
+        `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 1, model: "test-model", choices: [{ index: 0, delta: { role: "assistant", reasoning_content: "Hidden fixture reasoning" }, finish_reason: null }] })}\n\n`,
+      );
+      await firstReplyGate;
+    }
     const toolResult =
       toolRounds === 1
         ? body.messages.at(-1).role === "tool"
@@ -79,7 +91,8 @@ beforeEach(async () => {
       created: 1,
       model: "test-model",
     };
-    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    if (!response.headersSent)
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
     const send = (choices: unknown[], usage?: unknown) =>
       response.write(
         `data: ${JSON.stringify({ ...chunk, choices, ...(usage ? { usage } : {}) })}\n\n`,
@@ -503,6 +516,55 @@ it("imports old browser histories idempotently into native sessions", async () =
     "assistant",
   ]);
 });
+it("defers the title model request until the first visible assistant response", async () => {
+  let release = () => {};
+  firstReplyGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  await supervisor.sendMessage(thread.metadata.id, {
+    content: "write deny.txt",
+  });
+  await waitFor(
+    async () => offeredTools.length,
+    (count) => count > 0,
+  );
+  const title = service.generateTitle(thread.metadata.id);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    expect(titleRequests).toBe(0);
+  } finally {
+    release();
+  }
+  expect(await title).toBe("Create a small file");
+  expect(titleRequests).toBe(1);
+});
+
+it("skips the deferred title request when cancelled before any visible response", async () => {
+  let release = () => {};
+  firstReplyGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  try {
+    await supervisor.sendMessage(thread.metadata.id, {
+      content: "write deny.txt",
+    });
+    await waitFor(
+      async () => offeredTools.length,
+      (count) => count > 0,
+    );
+    const title = service.generateTitle(thread.metadata.id);
+    await supervisor.cancelRun(thread.metadata.id);
+    expect(await title).toBe("New chat");
+    expect(titleRequests).toBe(0);
+  } finally {
+    release();
+  }
+});
+
 it("generates a concise title from the first query with no tools, once per chat", async () => {
   const supervisor = await service.supervisor();
   const thread = await supervisor.createThread();
@@ -536,7 +598,7 @@ it("generates a concise title from the first query with no tools, once per chat"
   expect(titleRequests).toBe(1);
 });
 
-it("retains a generic placeholder after invalid title output and retries instead of using a query prefix", async () => {
+it("retains a generic placeholder after invalid title output and retries only after cooldown", async () => {
   const supervisor = await service.supervisor();
   const thread = await supervisor.createThread();
   service.policy.setMode(thread.metadata.id, "read-only");
@@ -553,10 +615,194 @@ it("retains a generic placeholder after invalid title output and retries instead
     (await supervisor.getThread(thread.metadata.id)).metadata.title,
   ).not.toBe("write deny.txt");
   titleResponse = '{"title":"Create a small file"}';
-  expect(await service.generateTitle(thread.metadata.id)).toBe(
-    "Create a small file",
+  expect(await service.generateTitle(thread.metadata.id)).toBe("New chat");
+  expect(titleRequests).toBe(1);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 60_001);
+  try {
+    expect(await service.generateTitle(thread.metadata.id)).toBe(
+      "Create a small file",
+    );
+    expect(titleRequests).toBe(2);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("preserves a manual placeholder title while automatic generation is in flight and after restart", async () => {
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  service.policy.setMode(thread.metadata.id, "read-only");
+  await supervisor.sendMessage(thread.metadata.id, {
+    content: "write deny.txt",
+  });
+  await waitFor(
+    () => supervisor.getThread(thread.metadata.id),
+    (v) => v.metadata.status !== "running",
   );
-  expect(titleRequests).toBe(2);
+  let release = () => {};
+  titleReplyGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = service.generateTitle(thread.metadata.id);
+  try {
+    await waitFor(
+      async () => titleRequests,
+      (n) => n === 1,
+    );
+    const response = await piRoutes(() => service).request(
+      `/threads/${thread.metadata.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "New chat" }),
+      },
+    );
+    expect(response.status).toBe(204);
+  } finally {
+    release();
+  }
+  expect(await pending).toBe("New chat");
+  expect((await supervisor.getThread(thread.metadata.id)).metadata.title).toBe(
+    "New chat",
+  );
+  await service.dispose();
+  service = new PiService(settings, {
+    globalSkillRoot: join(directory, "home-agents"),
+    dataDir: join(directory, "pi"),
+    workspace: join(directory, "workspace"),
+  });
+  expect(await service.generateTitle(thread.metadata.id)).toBe("New chat");
+  expect(titleRequests).toBe(1);
+});
+
+it("serializes a manual rename with an automatic title write already in progress", async () => {
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  service.policy.setMode(thread.metadata.id, "read-only");
+  await supervisor.sendMessage(thread.metadata.id, {
+    content: "write deny.txt",
+  });
+  await waitFor(
+    () => supervisor.getThread(thread.metadata.id),
+    (v) => v.metadata.status !== "running",
+  );
+  let release = () => {};
+  let entered = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const writing = new Promise<void>((r) => {
+    entered = r;
+  });
+  const original = supervisor.renameThread.bind(supervisor);
+  const rename = vi
+    .spyOn(supervisor, "renameThread")
+    .mockImplementationOnce(async (id, title) => {
+      entered();
+      await gate;
+      await original(id, title);
+    });
+  try {
+    const automatic = service.generateTitle(thread.metadata.id);
+    await writing;
+    const manual = service.renameThread(thread.metadata.id, "New chat");
+    release();
+    await Promise.all([automatic, manual]);
+    expect(
+      (await supervisor.getThread(thread.metadata.id)).metadata.title,
+    ).toBe("New chat");
+    expect(await service.generateTitle(thread.metadata.id)).toBe("New chat");
+    expect(titleRequests).toBe(1);
+  } finally {
+    release();
+    rename.mockRestore();
+  }
+});
+
+it("does not recreate a deleted chat or title metadata after a late model response", async () => {
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  service.policy.setMode(thread.metadata.id, "read-only");
+  await supervisor.sendMessage(thread.metadata.id, {
+    content: "write deny.txt",
+  });
+  await waitFor(
+    () => supervisor.getThread(thread.metadata.id),
+    (v) => v.metadata.status !== "running",
+  );
+  let release = () => {};
+  titleReplyGate = new Promise<void>((r) => {
+    release = r;
+  });
+  const pending = service.generateTitle(thread.metadata.id);
+  try {
+    await waitFor(
+      async () => titleRequests,
+      (n) => n === 1,
+    );
+    await service.deleteThread(thread.metadata.id);
+  } finally {
+    release();
+  }
+  await pending;
+  expect(
+    (await supervisor.listThreads()).some((t) => t.id === thread.metadata.id),
+  ).toBe(false);
+  expect(
+    existsSync(join(directory, "pi", "titles", `${thread.metadata.id}.json`)),
+  ).toBe(false);
+});
+
+it("persists the title retry limit and stores safe failure diagnostics", async () => {
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  service.policy.setMode(thread.metadata.id, "read-only");
+  await supervisor.sendMessage(thread.metadata.id, {
+    content: "write deny.txt",
+  });
+  await waitFor(
+    () => supervisor.getThread(thread.metadata.id),
+    (v) => v.metadata.status !== "running",
+  );
+  titleResponse = "private invalid output";
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    await service.generateTitle(thread.metadata.id);
+    await service.generateTitle(thread.metadata.id);
+    expect(titleRequests).toBe(1);
+    clock.mockReturnValue(now + 60_001);
+    await service.generateTitle(thread.metadata.id);
+    expect(titleRequests).toBe(2);
+    await service.dispose();
+    service = new PiService(settings, {
+      globalSkillRoot: join(directory, "home-agents"),
+      dataDir: join(directory, "pi"),
+      workspace: join(directory, "workspace"),
+    });
+    clock.mockReturnValue(now + 120_002);
+    await service.generateTitle(thread.metadata.id);
+    expect(titleRequests).toBe(2);
+    const metadata = readFileSync(
+      join(directory, "pi", "titles", `${thread.metadata.id}.json`),
+      "utf8",
+    );
+    expect(JSON.parse(metadata)).toMatchObject({
+      source: "default",
+      attempts: 2,
+      lastAttempt: {
+        outcome: "failed",
+        reason: "invalid_output",
+        thinkingReturned: false,
+        durationMs: expect.any(Number),
+      },
+    });
+    expect(metadata).not.toContain(titleResponse);
+    expect(metadata).not.toContain("fixture-key");
+  } finally {
+    clock.mockRestore();
+  }
 });
 it("cancels pending approvals before cascading project deletion and preserves source files", async () => {
   const registry = new WorkspaceRegistry(

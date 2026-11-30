@@ -86,15 +86,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
           `/pi/threads/${threadId}/title`,
           { method: "POST" },
         )
-          .then(async (result) => {
-            const current = runtimeRef.current;
-            if (!current || !result.title) return;
-            const item = Object.entries(
-              current.threads.getState().threadItems,
-            ).find(([, value]) => value.remoteId === threadId);
-            if (item)
-              await current.threads.getItemById(item[0]).rename(result.title);
-          })
+          .then(() => runtimeRef.current?.threads.reload())
           .catch(() => {});
       },
       listThreads: async (input) => {

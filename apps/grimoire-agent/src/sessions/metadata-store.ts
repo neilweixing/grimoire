@@ -2,11 +2,22 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import type { RunMetrics } from "@grimoire/core";
+import type { TitleDiagnostics } from "./titles.js";
+
+export type SessionTitleState = {
+  title: string;
+  source: "default" | "generated" | "custom";
+  revision: number;
+  attempts: number;
+  attemptedAt?: number;
+  lastAttempt?: TitleDiagnostics;
+};
 
 /** Application metadata stored beside native Pi transcripts. */
 export class SessionMetadataStore {
@@ -62,20 +73,27 @@ export class SessionMetadataStore {
     );
   }
 
-  titleGenerated(id: string): boolean {
+  titleState(id: string): SessionTitleState | undefined {
     const path = join(this.dataDir, "titles", `${id}.json`);
-    return (
-      existsSync(path) &&
-      JSON.parse(readFileSync(path, "utf8")).generated === true
-    );
+    if (!existsSync(path)) return undefined;
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    // Earlier versions stored only a title and a generated flag.
+    return {
+      title: saved.title,
+      source: saved.source ?? (saved.generated ? "generated" : "default"),
+      revision: saved.revision ?? 0,
+      attempts: saved.attempts ?? 0,
+      ...(saved.attemptedAt !== undefined
+        ? { attemptedAt: saved.attemptedAt }
+        : {}),
+      ...(saved.lastAttempt ? { lastAttempt: saved.lastAttempt } : {}),
+    };
   }
 
-  recordTitle(id: string, title: string, generated: boolean) {
-    writeFileSync(
-      join(this.dataDir, "titles", `${id}.json`),
-      JSON.stringify({ title, generated }),
-      { mode: 0o600 },
-    );
+  recordTitle(id: string, state: SessionTitleState) {
+    const path = join(this.dataDir, "titles", `${id}.json`);
+    writeFileSync(`${path}.tmp`, JSON.stringify(state), { mode: 0o600 });
+    renameSync(`${path}.tmp`, path);
   }
 
   forget(id: string) {

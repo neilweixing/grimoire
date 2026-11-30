@@ -1,6 +1,19 @@
-import { modelThinkingLevels, providerRuntime } from "../providers/agent.js";
+import { providerRuntime } from "../providers/agent.js";
 import type { StoredProvider } from "../providers/settings.js";
 import { normalizeContext } from "@earendil-works/pi-ai";
+
+export type TitleDiagnostics = {
+  outcome: "generated" | "failed" | "cancelled";
+  reason?:
+    | "provider_unavailable"
+    | "request_failed"
+    | "timeout"
+    | "invalid_output"
+    | "empty_title";
+  durationMs: number;
+  thinkingReturned: boolean | null;
+};
+export type TitleGenerationResult = TitleDiagnostics & { title: string };
 
 export function queryTitle(query: string) {
   return query.replace(/\s+/g, " ").trim().slice(0, 48) || "New chat";
@@ -21,14 +34,42 @@ export async function generateQueryTitle(
   provider: StoredProvider | undefined,
   query: string,
   signal?: AbortSignal,
-) {
+): Promise<TitleGenerationResult> {
   const fallback = provisionalTitle(query);
-  if (!provider) return fallback;
+  const started = performance.now();
+  let thinkingReturned: boolean | null = null;
+  const result = (
+    title: string,
+    outcome: TitleDiagnostics["outcome"],
+    reason?: TitleDiagnostics["reason"],
+  ): TitleGenerationResult => ({
+    title,
+    outcome,
+    ...(reason ? { reason } : {}),
+    durationMs: Math.max(0, performance.now() - started),
+    thinkingReturned,
+  });
+  if (!provider) return result(fallback, "failed", "provider_unavailable");
+  const requestSignal = AbortSignal.any([
+    AbortSignal.timeout(25_000),
+    ...(signal ? [signal] : []),
+  ]);
+  const failure = (
+    reason: TitleDiagnostics["reason"],
+  ): TitleGenerationResult =>
+    requestSignal.aborted && requestSignal.reason?.name !== "TimeoutError"
+      ? result(fallback, "cancelled")
+      : result(
+          fallback,
+          "failed",
+          requestSignal.reason?.name === "TimeoutError" ? "timeout" : reason,
+        );
+  let parsing = false;
   try {
     const { model, streamFn } = providerRuntime(provider);
     const timestamp = Date.now();
     const stream = streamFn(
-      { ...model, reasoning: modelThinkingLevels(provider).length > 1 },
+      model,
       normalizeContext({
         messages: [
           {
@@ -50,28 +91,35 @@ export async function generateQueryTitle(
         ],
       }),
       {
-        signal: AbortSignal.any([
-          AbortSignal.timeout(25_000),
-          ...(signal ? [signal] : []),
-        ]),
+        signal: requestSignal,
         timeoutMs: 20_000,
+        // Do not inherit the chat's effort; compatible servers may still think.
+        reasoning: undefined,
         maxTokens: 512,
         maxRetries: 0,
       },
     );
     const response = await stream.result();
+    thinkingReturned = response.content.some(
+      (part) => part.type === "thinking" && Boolean(part.thinking.trim()),
+    );
     if (response.stopReason === "error" || response.stopReason === "aborted")
-      return fallback;
+      return failure(
+        /timed?\s*out|timeout/i.test(response.errorMessage ?? "")
+          ? "timeout"
+          : "request_failed",
+      );
     const text = response.content
       .filter((part) => part.type === "text")
       .map((part) => part.text)
       .join("")
       .trim();
+    parsing = true;
     const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
-    return typeof parsed.title === "string" && parsed.title.trim()
-      ? queryTitle(parsed.title)
-      : fallback;
+    return parsed && typeof parsed.title === "string" && parsed.title.trim()
+      ? result(queryTitle(parsed.title), "generated")
+      : result(fallback, "failed", "empty_title");
   } catch {
-    return fallback;
+    return failure(parsing ? "invalid_output" : "request_failed");
   }
 }
