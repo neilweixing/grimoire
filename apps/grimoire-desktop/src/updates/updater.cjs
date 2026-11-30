@@ -62,6 +62,7 @@ function createDesktopUpdater({
   let downloadedFile;
   let pendingMacDownload;
   let preparation;
+  let restartAfterInstall = false;
   let startupTimer;
   let interval;
   const listeners = [];
@@ -81,6 +82,8 @@ function createDesktopUpdater({
   };
   const failure = (error) => {
     updater.autoInstallOnAppQuit = false;
+    updater.autoRunAppAfterInstall = false;
+    restartAfterInstall = false;
     log(`Update failed: ${String(error)}`);
     if (state.phase === "installing" && capability !== "macos-local")
       onInstallFailure();
@@ -207,6 +210,8 @@ function createDesktopUpdater({
       throw new Error("Check for an available update before downloading.");
     // A user-requested download opts into installing on the next normal quit.
     updater.autoInstallOnAppQuit = capability === "automatic";
+    updater.autoRunAppAfterInstall = false;
+    restartAfterInstall = false;
     preparation = undefined;
     publish({ phase: "downloading", percent: 0, error: null });
     downloadPromise = Promise.resolve()
@@ -236,13 +241,15 @@ function createDesktopUpdater({
         )
           throw new Error("No installable update is ready.");
         if (localInstaller) {
+          restartAfterInstall = true;
           app.quit();
           return snapshot();
         }
         publish({ phase: "installing", error: null });
         try {
           await beforeInstall();
-          updater.quitAndInstall(false, false);
+          updater.autoRunAppAfterInstall = true;
+          updater.quitAndInstall(false, true);
         } catch (error) {
           failure(error);
         }
@@ -275,7 +282,7 @@ function createDesktopUpdater({
       if (!localInstaller || state.phase !== "downloaded") return;
       publish({ phase: "installing", error: null });
       try {
-        await localInstaller.installOnQuit();
+        await localInstaller.installOnQuit({ relaunch: restartAfterInstall });
       } catch (error) {
         failure(error);
         throw error;

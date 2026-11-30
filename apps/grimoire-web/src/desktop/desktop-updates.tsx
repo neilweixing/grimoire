@@ -120,8 +120,10 @@ function DownloadedDialog({
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     ref.current?.showModal();
+    cancelRef.current?.focus();
   }, []);
   return (
     <dialog
@@ -160,6 +162,7 @@ function DownloadedDialog({
         )}
         <footer>
           <button
+            ref={cancelRef}
             type="button"
             className="project-cancel"
             autoFocus
@@ -168,7 +171,7 @@ function DownloadedDialog({
             {t("updateLater")}
           </button>
           <button type="button" className="primary-button" onClick={onConfirm}>
-            {t(automatic ? "quitAndUpdate" : "openUpdateInstaller")}
+            {t(automatic ? "restartAndUpdate" : "openUpdateInstaller")}
           </button>
         </footer>
       </div>
