@@ -114,6 +114,25 @@ export class InputSources {
     );
   }
 
+  originalQueue(
+    threadId: string,
+    cleared: { steering: string[]; followUp: string[] },
+  ) {
+    const sources = [...(this.pending.get(threadId) ?? [])];
+    const restore = (texts: string[], mode: "steer" | "followUp") =>
+      texts.map((text) => {
+        const index = sources.findIndex(
+          (source) =>
+            source.mode === mode && matchesInputEcho(text, source.processed),
+        );
+        return index < 0 ? text : sources.splice(index, 1)[0]!.original;
+      });
+    return {
+      steering: restore(cleared.steering, "steer"),
+      followUp: restore(cleared.followUp, "followUp"),
+    };
+  }
+
   clear(threadId: string) {
     this.pending.delete(threadId);
   }

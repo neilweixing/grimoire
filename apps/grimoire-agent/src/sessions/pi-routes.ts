@@ -175,6 +175,11 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
   app.post("/threads/:id/queue/clear", async (c) =>
     c.json(await (await service(c).supervisor()).clearQueue(c.req.param("id"))),
   );
+  app.post("/threads/:id/queue/insert", async (c) =>
+    c.json(
+      await (await service(c).supervisor()).insertQueue(c.req.param("id")),
+    ),
+  );
   app.post("/threads/:id/model", async (c) => {
     const { provider, modelId } = z
       .object({

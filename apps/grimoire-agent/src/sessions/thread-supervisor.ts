@@ -4,7 +4,7 @@ import type {
   PiSendMessageInput,
   PiThreadSnapshot,
 } from "@assistant-ui/react-pi";
-import type { ThinkingLevel } from "@grimoire/core";
+import type { QueueInsertResult, ThinkingLevel } from "@grimoire/core";
 import type { InputSources } from "./input-sources.js";
 
 type Options = ConstructorParameters<typeof PiThreadSupervisor>[0];
@@ -13,12 +13,18 @@ type Subscription = {
   options?: { includeSnapshot?: boolean };
   unsubscribe: () => void;
 };
+type WaitingSend = { input: PiSendMessageInput };
 type ThreadHost = {
   native: PiThreadSupervisor;
   offset: number;
   sequence: number;
   subscriptions: Set<Subscription>;
   reloading?: Promise<void>;
+  activeTools: Set<string>;
+  stopObserving?: () => void;
+  queueAction?: Promise<unknown>;
+  queueRevision: number;
+  waitingSends: Set<WaitingSend>;
 };
 
 /** Keep Pi's execution loop intact; scope native hosts so idle reloads never stop another chat. */
@@ -41,6 +47,9 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         offset: 0,
         sequence: 0,
         subscriptions: new Set(),
+        activeTools: new Set(),
+        queueRevision: 0,
+        waitingSends: new Set<WaitingSend>(),
       };
       this.hosts.set(threadId, host);
     }
@@ -101,6 +110,9 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         offset: 0,
         sequence: snapshot.seq ?? 0,
         subscriptions: new Set<Subscription>(),
+        activeTools: new Set<string>(),
+        queueRevision: 0,
+        waitingSends: new Set<WaitingSend>(),
       };
       this.hosts.set(snapshot.metadata.id, host);
       return this.snapshot(snapshot.metadata.id, host, snapshot);
@@ -143,16 +155,103 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     if (native !== host.native) return this.getThread(threadId);
     return this.snapshot(threadId, host, snapshot);
   }
-  override async sendMessage(threadId: string, input: PiSendMessageInput) {
+  private mutateQueue<T>(
+    threadId: string,
+    action: (host: ThreadHost) => Promise<T>,
+  ): Promise<T> {
     const host = this.host(threadId);
+    const task = (host.queueAction ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => action(host));
+    host.queueAction = task;
+    return task.finally(() => {
+      if (host.queueAction === task) host.queueAction = undefined;
+    });
+  }
+  private observeTools(threadId: string, host: ThreadHost) {
+    if (host.stopObserving) return;
+    host.stopObserving = host.native.subscribe(
+      threadId,
+      (event) => {
+        if (event.type === "tool_execution_start")
+          host.activeTools.add(event.toolCallId);
+        else if (event.type === "tool_execution_end")
+          host.activeTools.delete(event.toolCallId);
+        else if (event.type === "agent_end") host.activeTools.clear();
+      },
+      { includeSnapshot: false },
+    );
+  }
+  private async sendInput(
+    threadId: string,
+    host: ThreadHost,
+    input: PiSendMessageInput,
+    original = input.content,
+    revision = host.queueRevision,
+    beforeSend?: () => void,
+  ) {
     if (host.reloading) await host.reloading;
-    await this.sources.send(threadId, input.content, () =>
+    if (revision !== host.queueRevision) return false;
+    this.observeTools(threadId, host);
+    beforeSend?.();
+    await this.sources.send(threadId, original, () =>
       host.native.sendMessage(threadId, input),
     );
     this.sources.reconcile(
       threadId,
       (await host.native.getThread(threadId)).metadata.queuedMessages ?? [],
     );
+    return true;
+  }
+  override async sendMessage(threadId: string, input: PiSendMessageInput) {
+    const host = this.host(threadId);
+    const revision = host.queueRevision;
+    const waiting = { input };
+    host.waitingSends.add(waiting);
+    try {
+      await this.mutateQueue(threadId, (host) =>
+        this.sendInput(threadId, host, input, input.content, revision, () =>
+          host.waitingSends.delete(waiting),
+        ),
+      );
+    } finally {
+      host.waitingSends.delete(waiting);
+    }
+  }
+  async insertQueue(threadId: string): Promise<QueueInsertResult> {
+    return this.mutateQueue(threadId, async (host) => {
+      if (host.reloading) await host.reloading;
+      const revision = host.queueRevision;
+      const snapshot = await host.native.getThread(threadId);
+      const cleared = await host.native.clearQueue(threadId);
+      const original = this.sources.originalQueue(threadId, cleared);
+      this.sources.clear(threadId);
+      const content = [...cleared.steering, ...cleared.followUp].join("\n\n");
+      if (!content) return { status: "empty" };
+      try {
+        if (revision !== host.queueRevision)
+          return { status: "failed", recovered: original };
+        const interrupt =
+          cleared.followUp.length > 0 &&
+          snapshot.metadata.status === "running" &&
+          host.activeTools.size === 0;
+        // No await between the tool check and abort: an executing tool must never be cancelled here.
+        if (interrupt) await host.native.cancelRun(threadId);
+        if (revision !== host.queueRevision)
+          return { status: "failed", recovered: original };
+        const sent = await this.sendInput(
+          threadId,
+          host,
+          { content, streamingBehavior: "steer" },
+          [...original.steering, ...original.followUp].join("\n\n"),
+          revision,
+        );
+        if (!sent) return { status: "failed", recovered: original };
+        return { status: interrupt ? "interrupted" : "queued" };
+      } catch {
+        return { status: "failed", recovered: original };
+      }
+    });
   }
   override subscribe(
     threadId: string,
@@ -179,6 +278,9 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         Math.max(host.sequence, host.offset + (snapshot.seq ?? 0)) + 1;
       this.checkpoint(threadId);
       for (const subscription of host.subscriptions) subscription.unsubscribe();
+      host.stopObserving?.();
+      host.stopObserving = undefined;
+      host.activeTools.clear();
       await host.native.dispose();
       host.native = new PiThreadSupervisor(this.hostOptions);
       host.offset = offset;
@@ -203,12 +305,28 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     }
   }
   override async cancelRun(threadId: string) {
-    await this.hosts.get(threadId)?.native.cancelRun(threadId);
+    const host = this.hosts.get(threadId);
+    if (!host) return;
+    host.queueRevision++;
+    host.waitingSends.clear();
+    await host.native.cancelRun(threadId);
   }
   override async clearQueue(threadId: string) {
-    const cleared = await this.host(threadId).native.clearQueue(threadId);
+    const host = this.host(threadId);
+    host.queueRevision++;
+    const waiting = [...host.waitingSends];
+    host.waitingSends.clear();
+    const cleared = await host.native.clearQueue(threadId);
+    const original = this.sources.originalQueue(threadId, cleared);
     this.sources.clear(threadId);
-    return cleared;
+    for (const { input } of waiting) {
+      const lane =
+        input.streamingBehavior === "steer"
+          ? original.steering
+          : original.followUp;
+      lane.push(input.content);
+    }
+    return original;
   }
   override async setModel(
     threadId: string,
@@ -253,6 +371,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   override async deleteThread(threadId: string) {
     const host = this.host(threadId);
     await host.native.deleteThread(threadId);
+    host.stopObserving?.();
     await host.native.dispose();
     for (const subscription of host.subscriptions) subscription.unsubscribe();
     this.hosts.delete(threadId);
@@ -268,6 +387,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   override async dispose() {
     for (const host of this.hosts.values()) {
       if (host.reloading) await host.reloading.catch(() => {});
+      if (host.queueAction) await host.queueAction.catch(() => {});
+      host.stopObserving?.();
       for (const subscription of host.subscriptions) subscription.unsubscribe();
       await host.native.dispose();
     }

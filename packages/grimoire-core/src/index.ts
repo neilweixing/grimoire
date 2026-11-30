@@ -8,3 +8,4 @@ export * from "./attachments.js";
 export * from "./metrics.js";
 export * from "./workspaces.js";
 export * from "./input-source.js";
+export * from "./queue.js";
