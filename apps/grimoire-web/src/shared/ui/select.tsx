@@ -198,7 +198,7 @@ export function Select({
   };
   return (
     <div
-      className={`select-control ${className}`}
+      className={`select-control w-full min-w-0 relative ${className}`}
       ref={root}
       onKeyDown={keyboard}
     >
@@ -206,7 +206,9 @@ export function Select({
         type="button"
         id={id}
         ref={trigger}
-        className="select-trigger"
+        className={
+          "select-trigger flex items-center justify-between gap-[12px] w-full min-h-[36px] pt-[8px] pr-[10px] pb-[8px] pl-[10px] [border:1px_solid_var(--border)] rounded-[7px] bg-surface text-ink text-left [font-family:inherit] text-[12px] [font-weight:inherit] [font-style:inherit] leading-[inherit] cursor-pointer [transition:border-color_120ms,_box-shadow_120ms] [&_>_span]:min-w-0 [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap [&_>_svg]:shrink-0 [&_>_svg]:text-muted [&_>_svg]:[transition:transform_120ms] [&:hover:not(:disabled)]:border-accent-border [&:focus-visible]:border-accent [&:focus-visible]:[outline:none] [&:focus-visible]:[box-shadow:0_0_0_2px_var(--theme-focus,_#a65f4312)] [&[aria-expanded=true]]:border-accent [&[aria-expanded=true]]:[outline:none] [&[aria-expanded=true]]:[box-shadow:0_0_0_2px_var(--theme-focus,_#a65f4312)] [&:disabled]:opacity-[0.45] [&:disabled]:cursor-not-allowed"
+        }
         role="combobox"
         aria-label={label}
         aria-expanded={open}
@@ -216,15 +218,28 @@ export function Select({
         title={selected?.label || value}
         onClick={() => (open ? setOpen(false) : show())}
       >
-        <span className={!value ? "select-placeholder" : ""}>
+        <span className={!value ? "select-placeholder text-muted" : ""}>
           {selected?.label || value || placeholder || t("selectOption")}
         </span>
-        <ChevronDown size={14} className={open ? "chevron-open" : ""} />
+        <ChevronDown
+          size={14}
+          className={open ? "chevron-open [transform:rotate(180deg)]" : ""}
+        />
       </button>
       {open && (
-        <div ref={popup} popover="manual" className="select-popup">
+        <div
+          ref={popup}
+          popover="manual"
+          className={
+            "select-popup fixed [inset:auto] mt-0 mr-0 mb-0 ml-0 overflow-hidden text-ink [font-family:inherit] text-[12px] [font-weight:inherit] [font-style:inherit] leading-[inherit] pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] [&:popover-open]:flex [&:popover-open]:flex-col [&::backdrop]:bg-transparent [&_.select-search_input]:w-full [&_.select-search_input]:min-w-0 [&_.select-search_input]:pt-[4px] [&_.select-search_input]:pr-0 [&_.select-search_input]:pb-[4px] [&_.select-search_input]:pl-0 [&_.select-search_input]:[border:0] [&_.select-search_input]:rounded-none [&_.select-search_input]:bg-transparent [&_.select-search_input]:text-ink [&_.select-search_input]:[font-family:inherit] [&_.select-search_input]:[font-size:inherit] [&_.select-search_input]:[font-weight:inherit] [&_.select-search_input]:[font-style:inherit] [&_.select-search_input]:leading-[inherit] [&_.select-search_input]:[outline:none] [&_.select-search_input]:[box-shadow:none]"
+          }
+        >
           {searchable && (
-            <div className="select-search">
+            <div
+              className={
+                "select-search flex items-center shrink-0 gap-[8px] pt-[6px] pr-[8px] pb-[10px] pl-[8px] mb-[4px] [border-bottom:1px_solid_var(--border)] text-muted [&_>_svg]:shrink-0"
+              }
+            >
               <Search size={14} />
               <input
                 ref={search}
@@ -247,7 +262,9 @@ export function Select({
           <div
             id={`${uid}-list`}
             ref={list}
-            className="select-options"
+            className={
+              "select-options overflow-auto overscroll-contain min-h-0 [outline:none]"
+            }
             role="listbox"
             tabIndex={searchable ? -1 : 0}
             aria-label={label}
@@ -265,15 +282,25 @@ export function Select({
                 aria-selected={option.value === value}
                 aria-disabled={option.disabled || undefined}
                 disabled={option.disabled}
-                className={`select-option ${active === index ? "is-highlighted" : ""}`}
+                className={`select-option flex items-center gap-[12px] w-full min-h-[34px] pt-[8px] pr-[10px] pb-[8px] pl-[10px] [border:0] bg-transparent text-ink text-left [font-family:inherit] text-[12px] [font-weight:inherit] [font-style:inherit] leading-[inherit] cursor-pointer rounded-[var(--menu-row-radius)] [&_>_span]:flex-1 [&_>_span]:min-w-0 [&_>_svg]:shrink-0 [&_>_svg]:text-accent [&.is-highlighted:not(:disabled)]:bg-accent-soft [&[aria-selected=true]]:bg-accent-soft [&:focus-visible]:[outline:1px_solid_var(--accent)] [&:focus-visible]:[outline-offset:-2px] [&:disabled]:opacity-[0.45] [&:disabled]:cursor-not-allowed ${active === index ? "is-highlighted" : ""}`}
                 onPointerMove={() => setActive(index)}
                 onClick={() => choose(option)}
                 title={option.label}
               >
                 <span>
-                  <span className="select-option-label">{option.label}</span>
+                  <span
+                    className={
+                      "select-option-label block overflow-hidden text-ellipsis whitespace-nowrap"
+                    }
+                  >
+                    {option.label}
+                  </span>
                   {option.description && (
-                    <span className="select-option-description">
+                    <span
+                      className={
+                        "select-option-description block overflow-hidden text-ellipsis whitespace-nowrap mt-[3px] text-[11px] text-text"
+                      }
+                    >
                       {option.description}
                     </span>
                   )}
@@ -282,7 +309,11 @@ export function Select({
               </button>
             ))}
             {!choices.length && (
-              <p className="select-empty">
+              <p
+                className={
+                  "select-empty mt-0 mr-0 mb-0 ml-0 pt-[12px] pr-[10px] pb-[12px] pl-[10px] text-text text-[12px]"
+                }
+              >
                 {allowCustom ? t("enterOrSelectModel") : t("noMatchingOptions")}
               </p>
             )}

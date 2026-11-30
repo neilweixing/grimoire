@@ -2,7 +2,7 @@
 
 This is the baseline for new and modified Grimoire UI. It translates the user's preference for ChatGPT-like readability and hierarchy into concrete project choices. These values are not presented as ChatGPT's measured or official specification.
 
-Current implementation lives in `apps/grimoire-web/src/styles.css`. Some legacy selectors still use smaller fonts or isolated dimensions. Apply the baselines to the component family being changed; do not claim that this reference alone updates the application, and do not broaden a focused task into an unsolicited redesign.
+Component styling lives in Tailwind utilities in the owning TSX files. `apps/grimoire-web/src/tailwind.css` contains theme tokens, browser defaults, shared scrollbars, and keyframes; it deliberately omits Tailwind Preflight to preserve native-control behavior. Some components retain smaller fonts or isolated dimensions. Apply the baselines to the component family being changed; do not claim that this reference alone updates the application, and do not broaden a focused task into an unsolicited redesign.
 
 ## 1. Color roles
 
@@ -13,8 +13,8 @@ Keep the existing light, warm theme. Use its CSS custom properties rather than n
 | `--canvas`        | `#fcfaf7`     | Main application background                        |
 | `--surface`       | `#fffdf9`     | Fields, dropdowns, dialogs, and raised content     |
 | `--sidebar`       | `#f3eee7`     | Sidebar and settings navigation                    |
-| `--ink`           | `#403830`     | Main content, titles, and important labels         |
-| `--text`          | `#6c5c4e`     | Interface labels and ordinary secondary content    |
+| `--ink`           | `#3f3b36`     | Main content, titles, and important labels         |
+| `--text`          | `#77716a`     | Interface labels and ordinary secondary content    |
 | `--muted`         | `#8b7c6e`     | Nonessential metadata and subdued icons            |
 | `--border`        | `#e7dfd5`     | Dividers and control outlines                      |
 | `--accent`        | `#a65f43`     | Primary actions and enabled switches               |
@@ -22,6 +22,8 @@ Keep the existing light, warm theme. Use its CSS custom properties rather than n
 | `--accent-border` | `#d8b9a6`     | Interactive hover outlines                         |
 
 The light appearance retains the warm values above. The dark appearance is inspired by [Atom One Dark](https://github.com/atom/one-dark-syntax/blob/master/styles/colors.less): canvas `#282c34`, sidebar/code `#21252b`, raised surface `#2c313a`, body text `#abb2bf`, and accent `#61afef`. Keep semantic roles for borders, hover, code, user bubbles, errors, warnings, on-accent text, focus, and overlays. Legacy light colors keep explicit fallbacks. Do not invert the page or inject theme styles into embedded websites.
+
+Apply the hierarchy by information role across components: names, titles, ordinary action labels, selectable options, field labels, and entered values use `text-ink`; useful descriptions, help, and confirmation consequences use `text-text`; timestamps, versions, placeholders, and auxiliary icons use `text-muted`. Keep normal text color stable between selected and unselected tabs/options, using backgrounds and indicators for selection. Preserve semantic error/warning text and primary-action contrast. Do not replace ordinary labels with legacy per-component color literals.
 
 Use the same role on every page: a settings panel must not invent a whiter background, a different brown for its labels, or a new accent. Use surface/background contrast and spacing for hierarchy; avoid a card around every group. Shadows belong to actual floating or modal layers.
 
@@ -49,11 +51,15 @@ Sizes are CSS pixels at normal browser zoom. Use weights supported by the font; 
 | Supporting text                         | 12 / 18                 | 400     | Helpful hints, secondary paths, secondary model IDs     |
 | Compact telemetry                       | 12 / 16                 | 400     | Token/speed/context metrics and short metadata          |
 
+Recent chat rows use 32px content height (6px vertical padding around the 20px line), 1px top/bottom margins, and a 30px delete target. Preserve the 13px sidebar font and single-line ellipsis. Recent rows show a background on hover or visible keyboard focus only; current-chat selection is highlighted only under its project. Both lists share a trailing action slot: running chats show a subdued 13px spinner (one rotation every 2 seconds), replaced by Delete on row hover or visible keyboard focus. Keep Delete visible on touch devices and respect reduced motion. Current-chat execution follows the native runtime immediately; other chats refresh from server thread metadata. Each expanded project initially renders its five most recently updated chats; Show all mounts the remaining cached metadata rows on demand and Show fewer restores the five-row preview. Keep expansion independent per project, omit the toggle at five or fewer chats, and never fetch message bodies for sidebar previews.
+
 The user selected a denser desktop balance after reviewing the running app: sidebar labels are 13px and conversation/composer text is 14px, replacing the earlier 16px reading baseline. Reuse `--font-size-sidebar`, `--font-size-conversation`, `--line-height-conversation`, `--font-size-code`, and `--font-mono` for these roles. These are Grimoire choices, not official ChatGPT pixel values.
+
+Project names and chat titles in both sidebar lists share the New chat / Plugins primary `--ink` text color, including hover and selected states. Section headings and auxiliary controls (loading, delete, disclosure, and folder icons) remain subdued.
 
 Equivalent navigation items share their size: Projects and Recent must not shrink below New chat or Settings. Input values and dropdown choices use the same role size. Supporting paths can be smaller than the name they qualify, but actions and required field labels are not footnotes. Avoid adding new 9–11px interface text.
 
-Prefer role-based shared classes or semantic custom properties when consolidating these sizes. If a needed typography token does not exist in `styles.css`, define it centrally before referencing it. Do not invent unresolved `var(...)` names, add a new global `html` font size that scales unrelated controls, or copy a legacy 10px label into a new form.
+Prefer shared components and Tailwind theme tokens when consolidating these sizes. If a needed typography token does not exist in `tailwind.css`, define it centrally before referencing it. Do not invent unresolved `var(...)` names, add a new global `html` font size that scales unrelated controls, or copy a legacy 10px label into a new form.
 
 ### Conversation typography and Markdown
 
@@ -82,7 +88,7 @@ Use `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", m
 
 ### Tool execution details
 
-Keep the activity trace collapsed by default, with the answer outside it. Completed trace summaries use text and a disclosure chevron without a leading success icon. Show a leading state icon only while running, awaiting approval, or reporting an error. Individual calls also start collapsed. A shell summary shows a terminal icon, the actual command in 13px monospace, and a disclosure chevron. Other tool summaries show the operation and a meaningful path, URL, or query; Skill reads retain their localized label. Truncate the summary on one line while preserving the full value in the expanded details. Do not add a native title containing a full multiline command or output.
+Show one activity trace per run with brief progress descriptions and compact groups of consecutive tool calls. Do not render provider reasoning or reasoning disclosures. Keep progress in the main conversation flow rather than a nested scroll area. Group summaries show the latest call as a human-readable action and short target, with accurate running/completed/waiting/failed state and the full shell command after the action label, truncated on one line with the complete value available on expansion; cap collapsed summary rows at 440px and let them shrink with the container; expansion reveals all calls in the group with their parameters and output. Only the latest record shimmers while the run is active; older groups and settled runs remain static. An earlier failed call must not disable the latest successful call's shimmer during an active run. Tool summaries use the conversation font at 13px/20px, weight 400, and the secondary text color. Use a narrow neutral moving highlight controlled by `--activity-shimmer` rather than the accent color; tool metadata must remain less prominent than prose. The bottom row shows the currently executing action and its meaningful target, with Tailwind background-gradient text animation without text masks. Do not duplicate pending calls in completed groups. While waiting for the model, shimmer only the latest tool-record description. Progress prose and final-answer Markdown remain normal, sharp text without shimmer, text masks, or decorative animation. Do not duplicate the description in a footer or substitute a brand name or operation counts. Before the first visible response or tool call, show only a localized Thinking status with the shared subdued shimmer. Remove it when visible content, a tool call, cancellation, or an error arrives; do not fabricate a tool step. Do not add dots, skeleton bars, or additional placeholder prose. Approval waiting and failures retain explicit state text and no running animation. Respect reduced motion. Collapse the trace when the run settles, preserving the final answer and subsequent manual expansion. Hide the activity heading during execution and keep its contents open. Once the run settles, collapse the trace behind a localized elapsed-time disclosure computed from persisted native assistant timestamps and durations; use Execution history when timing is unavailable. Show a run-level warning only for an incomplete run, never solely because a tool failed during an otherwise completed run. Keep individual failures in expanded records. Preserve group and per-call expansion by tool-call identity when current calls complete and merge into history groups. Completed trace headers have no leading success icon. Expanded shell summaries show the actual command in 13px monospace; other calls retain meaningful targets and localized Skill labels. Truncate long summaries without putting full commands or output in native title tooltips.
 
 Use one warm surface panel for each expanded call: a 12px / 18px tool header, readable input, output, and a 12px / 18px state aligned at the bottom right. Shell input starts with `$ ` and output remains plain text rather than a JSON-quoted string. Other tools show readable parameters and formatted JSON when the value is structured. Present parameters and results as one continuous content area without separate Input/Output headings. Render all output as text, never executable HTML.
 
@@ -110,7 +116,7 @@ Use `min-width: 0` in shrinking flex/grid content. Sidebar names and trigger val
 
 ### Scrollbars
 
-Use the application-wide scrollbar rules from `styles.css`: thin native scrollbars, an 8px WebKit fallback, transparent tracks/corners, rounded warm thumbs, and stronger thumb color when the scroll container is hovered or focused. Reuse `--scrollbar-size`, `--scrollbar-thumb`, and `--scrollbar-thumb-hover`; the higher-contrast preference uses the existing text palette.
+Use the application-wide scrollbar rules from `tailwind.css`: thin native scrollbars, an 8px WebKit fallback, transparent tracks/corners, rounded warm thumbs, and stronger thumb color when the scroll container is hovered or focused. Reuse `--scrollbar-size`, `--scrollbar-thumb`, and `--scrollbar-thumb-hover`; the higher-contrast preference uses the existing text palette.
 
 Keep this treatment consistent in the sidebar, chat viewport, settings, dropdown lists, and code/output panels. Do not give each area its own scrollbar color, hide scrolling with `scrollbar-width: none`, or change scrollbar width on hover. Style existing overflow; do not force `overflow: scroll` or add empty-draft composer scrollbars to make the style visible.
 

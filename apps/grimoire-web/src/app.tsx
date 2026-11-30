@@ -7,7 +7,6 @@ import {
   PanelLeftOpen,
   SquarePen,
   Settings2,
-  Trash2,
 } from "lucide-react";
 import { DEMO_PROVIDER_ID, type ProviderSettings } from "@grimoire/core";
 import { api } from "./shared/api/api";
@@ -17,6 +16,7 @@ import { SettingsFooter, UpdateButton } from "./desktop/desktop-updates";
 import { Plugins } from "./integrations/plugins";
 import { ChatThread, GrimoireMark } from "./chat/thread";
 import { useGrimoireChat } from "./chat/use-chat";
+import { ChatRowAction } from "./workspaces/chat-row-action";
 import { ConfirmDialog } from "./shared/ui/confirm-dialog";
 import { BrowserDrawer, BrowserTopbar } from "./browser/browser-drawer";
 import { WorkspaceContext } from "./workspaces/context";
@@ -97,10 +97,20 @@ export function App() {
   if (!workspace && loaded) return <EmptyProjects onAdded={added} />;
   if (!workspace)
     return (
-      <div className="workspace-loading" role="status">
+      <div
+        className={
+          "workspace-loading flex items-center justify-center gap-[16px] min-h-[100dvh] text-muted text-[13px]"
+        }
+        role="status"
+      >
         {error || t("connecting")}
         {error && (
-          <button className="text-button" onClick={() => void load()}>
+          <button
+            className={
+              "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+            }
+            onClick={() => void load()}
+          >
             {t("retryConnection")}
           </button>
         )}
@@ -179,34 +189,50 @@ function WorkspaceApp({
   );
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.allSettled(
-      workspaces.map(async (entry) => {
-        const threads = await workspaceApi<
-          Array<{ id: string; title?: string; updatedAt?: string }>
-        >(entry.id, "/pi/threads", { signal: controller.signal });
-        return threads.map((thread) => ({
-          id: thread.id,
-          title: thread.title || "",
-          updatedAt: thread.updatedAt,
-          workspaceId: entry.id,
-        }));
-      }),
-    ).then((results) => {
-      if (controller.signal.aborted) return;
-      setCatalogError(results.some((result) => result.status === "rejected"));
-      setCatalog((previous) => {
-        const next = [...previous];
-        for (const [index, result] of results.entries())
-          if (result.status === "fulfilled") {
-            for (let i = next.length - 1; i >= 0; i--)
-              if (next[i]!.workspaceId === workspaces[index]!.id)
-                next.splice(i, 1);
-            next.push(...result.value);
-          }
-        return next;
+    const loadCatalog = () =>
+      Promise.allSettled(
+        workspaces.map(async (entry) => {
+          const threads = await workspaceApi<
+            Array<{
+              id: string;
+              title?: string;
+              updatedAt?: string;
+              status?: string;
+            }>
+          >(entry.id, "/pi/threads", { signal: controller.signal });
+          return threads.map((thread) => ({
+            id: thread.id,
+            title: thread.title || "",
+            updatedAt: thread.updatedAt,
+            running: thread.status === "running",
+            workspaceId: entry.id,
+          }));
+        }),
+      ).then((results) => {
+        if (controller.signal.aborted) return;
+        setCatalogError(results.some((result) => result.status === "rejected"));
+        setCatalog((previous) => {
+          const next = [...previous];
+          for (const [index, result] of results.entries())
+            if (result.status === "fulfilled") {
+              for (let i = next.length - 1; i >= 0; i--)
+                if (next[i]!.workspaceId === workspaces[index]!.id)
+                  next.splice(i, 1);
+              next.push(...result.value);
+            }
+          return next;
+        });
       });
-    });
-    return () => controller.abort();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      await loadCatalog();
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 3000);
+    };
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [workspaces, workspace.id, chatVersion, catalogRevision]);
   const allChats: WorkspaceChat[] = [
     ...catalog.filter(
@@ -218,6 +244,14 @@ function WorkspaceApp({
       id: conversation.remoteId,
       title: conversation.title,
       workspaceId: workspace.id,
+      running:
+        conversation.remoteId === chat.currentRemoteId
+          ? chat.isRunning
+          : catalog.find(
+              (entry) =>
+                entry.workspaceId === workspace.id &&
+                entry.id === conversation.remoteId,
+            )?.running,
       updatedAt:
         catalog.find((entry) => entry.id === conversation.remoteId)
           ?.updatedAt ?? new Date().toISOString(),
@@ -299,7 +333,7 @@ function WorkspaceApp({
   return (
     <AssistantRuntimeProvider runtime={chat.runtime}>
       <div
-        className={`app-shell ${sidebarOpen ? "sidebar-open" : "sidebar-closed"}`}
+        className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
       >
         {!sidebarOpen && (
           <SidebarRail
@@ -311,17 +345,27 @@ function WorkspaceApp({
         )}
         {sidebarOpen && (
           <button
-            className="sidebar-overlay"
+            className={"sidebar-overlay hidden"}
             aria-label={t("chat")}
             onClick={() => setSidebarOpen(false)}
           />
         )}
-        <aside className="sidebar">
-          <div className="brand">
+        <aside
+          className={
+            "sidebar flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
+          }
+        >
+          <div
+            className={
+              "brand [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none flex items-center gap-[10px] pt-0 pr-[8px] pb-[27px] pl-[8px] [&_strong]:flex [&_strong]:items-center [&_strong]:whitespace-nowrap [&_strong]:text-[23px] [&_strong]:[font-weight:650] [&_strong]:[letter-spacing:-0.8px] [&_strong_span]:text-[8px] [&_strong_span]:[font-weight:450] [&_strong_span]:[letter-spacing:1px] [&_strong_span]:[border-left:1px_solid_var(--theme-border,_#dbd0c6)] [&_strong_span]:pl-[9px] [&_strong_span]:ml-[9px] [&_strong_span]:[color:var(--theme-muted,_#968372)] [@media_(max-width:_1000px)]:[&_strong_span]:hidden"
+            }
+          >
             <GrimoireMark small />
             <strong>Grimoire</strong>
             <button
-              className="icon-button collapse-sidebar"
+              className={
+                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] collapse-sidebar [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:inline-flex [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:z-[20] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:mt-0 [html[data-desktop=macos]_&]:mr-0 [html[data-desktop=macos]_&]:mb-0 [html[data-desktop=macos]_&]:ml-0 ml-auto"
+              }
               aria-label={t("collapseSidebar")}
               title={t("collapseSidebar")}
               onClick={() => setSidebarOpen(false)}
@@ -329,12 +373,17 @@ function WorkspaceApp({
               <PanelLeftClose size={17} />
             </button>
           </div>
-          <button className="new-chat-button" onClick={createChat}>
+          <button
+            className={
+              "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
+            }
+            onClick={createChat}
+          >
             <SquarePen size={16} />
             {t("newChat")}
           </button>
           <button
-            className={`new-chat-button plugins-button ${pluginsOpen ? "selected" : ""}`}
+            className={`new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft ${pluginsOpen ? "selected" : ""}`}
             onClick={() => setPluginsOpen(true)}
           >
             <Puzzle size={16} />
@@ -358,23 +407,32 @@ function WorkspaceApp({
             onToggle={toggleRecent}
           />
           {catalogError && (
-            <p className="sidebar-load-error" role="status">
+            <p
+              className={
+                "sidebar-load-error text-muted text-[10px] mt-0 mr-[10px] mb-[8px] ml-[10px]"
+              }
+              role="status"
+            >
               {t("projectChatsLoadFailed")}
             </p>
           )}
           <nav
             id="sidebar-recent-list"
-            className="chat-list"
+            className={
+              "chat-list flex-1 overflow-y-auto min-h-0 [&[hidden]]:hidden"
+            }
             hidden={recentCollapsed}
             aria-label={t("chats")}
           >
             {recent.map((conversation) => (
               <div
                 key={conversation.id}
-                className={`chat-item ${conversation.workspaceId === workspace.id && conversation.id === chat.currentRemoteId ? "selected" : ""}`}
+                className="chat-item group/chat-row flex rounded-[6px] mt-[1px] mr-0 mb-[1px] ml-0 text-ink hover:bg-accent-soft [&:has(:focus-visible)]:bg-accent-soft"
               >
                 <button
-                  className="chat-select"
+                  className={
+                    "chat-select flex items-center gap-[9px] flex-1 min-w-0 pt-[6px] pr-[10px] pb-[6px] pl-[10px] bg-transparent text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_svg]:shrink-0 [&_span]:whitespace-nowrap [&_span]:overflow-hidden [&_span]:text-ellipsis"
+                  }
                   onClick={() => {
                     onOpenChat(conversation.workspaceId, conversation.id);
                     if (window.innerWidth < 760) setSidebarOpen(false);
@@ -382,35 +440,47 @@ function WorkspaceApp({
                 >
                   <span>{conversation.title || t("newChat")}</span>
                 </button>
-                <button
-                  type="button"
-                  className="chat-delete icon-button"
-                  aria-label={`${t("deleteChat")}: ${conversation.title || t("newChat")}`}
-                  title={t("deleteChat")}
-                  onClick={() => requestDeleteChat(conversation)}
-                >
-                  <Trash2 size={13} />
-                </button>
+                <ChatRowAction
+                  running={conversation.running}
+                  title={conversation.title || t("newChat")}
+                  onDelete={() => requestDeleteChat(conversation)}
+                />
               </div>
             ))}
           </nav>
           <SettingsFooter onSettings={() => setSettingsSection("general")} />
         </aside>
-        <main className="main-panel">
+        <main
+          className={
+            "main-panel flex flex-col flex-1 min-w-0 [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
+          }
+        >
           <BrowserTopbar
             open={browserOpen}
             onToggle={() => setBrowserOpen((current) => !current)}
           />
           {chat.storageError && (
-            <div className="top-notice" role="alert">
+            <div
+              className={
+                "top-notice flex gap-[15px] items-center pt-[10px] pr-[33px] pb-[10px] pl-[33px] [background:var(--theme-warning-soft,_#f7f0e5)] [color:var(--theme-warning,_#a18c68)] text-[11px] [@media_(max-width:_759px)]:pt-[9px] [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-[9px] [@media_(max-width:_759px)]:pl-[17px]"
+              }
+              role="alert"
+            >
               {chat.storageError}
             </div>
           )}
           {connection === "error" && (
-            <div className="top-notice" role="alert">
+            <div
+              className={
+                "top-notice flex gap-[15px] items-center pt-[10px] pr-[33px] pb-[10px] pl-[33px] [background:var(--theme-warning-soft,_#f7f0e5)] [color:var(--theme-warning,_#a18c68)] text-[11px] [@media_(max-width:_759px)]:pt-[9px] [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-[9px] [@media_(max-width:_759px)]:pl-[17px]"
+              }
+              role="alert"
+            >
               {t("providerLoadFailed")}
               <button
-                className="text-button"
+                className={
+                  "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                }
                 onClick={() => void loadSettings()}
               >
                 {t("retryConnection")}
@@ -515,10 +585,17 @@ function SidebarRail({
 }) {
   const { t } = useI18n();
   return (
-    <aside className="sidebar-rail" aria-label={t("sidebarActions")}>
+    <aside
+      className={
+        "sidebar-rail flex flex-col items-center gap-[10px] w-[64px] shrink-0 pt-[23px] pr-[8px] pb-[15px] pl-[8px] bg-sidebar [border-right:1px_solid_var(--border)] [&_.icon-button]:w-[40px] [&_.icon-button]:h-[40px] [&_.icon-button]:rounded-[9px] [&_.rail-settings]:mt-auto [html[data-desktop=macos]_&]:pt-[52px] [html[data-desktop=macos]_&]:w-[var(--desktop-rail-width)] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:fixed [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:inline-flex [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:top-[6px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:left-[84px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:z-[20] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:w-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:h-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mt-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mr-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mb-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:ml-0 [html[data-desktop=macos]_&_.rail-brand_.grimoire-mark]:inline-flex [html[data-desktop=macos]_&_.rail-brand_.rail-expand-icon]:hidden"
+      }
+      aria-label={t("sidebarActions")}
+    >
       <button
         type="button"
-        className="icon-button desktop-sidebar-toggle"
+        className={
+          "icon-button items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] desktop-sidebar-toggle hidden"
+        }
         aria-label={t("expandSidebar")}
         title={t("expandSidebar")}
         onClick={onExpand}
@@ -527,7 +604,9 @@ function SidebarRail({
       </button>
       <button
         type="button"
-        className="icon-button rail-brand"
+        className={
+          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] rail-brand mb-[19px] [&_.rail-expand-icon]:hidden [&:hover_.grimoire-mark]:hidden [&:focus-visible_.grimoire-mark]:hidden [&:hover_.rail-expand-icon]:block [&:focus-visible_.rail-expand-icon]:block"
+        }
         aria-label={t("expandSidebar")}
         title={t("expandSidebar")}
         onClick={onExpand}
@@ -537,7 +616,9 @@ function SidebarRail({
       </button>
       <button
         type="button"
-        className="icon-button"
+        className={
+          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+        }
         aria-label={t("newChat")}
         title={t("newChat")}
         onClick={onNewChat}
@@ -547,7 +628,9 @@ function SidebarRail({
       {onPlugins && (
         <button
           type="button"
-          className="icon-button"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+          }
           aria-label={t("plugins")}
           title={t("plugins")}
           onClick={onPlugins}
@@ -557,18 +640,26 @@ function SidebarRail({
       )}
       <button
         type="button"
-        className="icon-button"
+        className={
+          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+        }
         aria-label={t("projects")}
         title={t("projects")}
         onClick={onExpand}
       >
         <Folder size={19} />
       </button>
-      <div className="rail-footer">
+      <div
+        className={
+          "rail-footer mt-auto flex flex-col gap-[6px] [&_.icon-button]:relative [&_.update-available:hover]:[background:var(--theme-update-hover,_#783f2d)]"
+        }
+      >
         <UpdateButton compact />
         <button
           type="button"
-          className="icon-button rail-settings"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] rail-settings"
+          }
           aria-label={t("settings")}
           title={t("settings")}
           onClick={onSettings}
@@ -607,7 +698,7 @@ function EmptyProjects({
   };
   return (
     <div
-      className={`app-shell ${sidebarOpen ? "sidebar-open" : "sidebar-closed"}`}
+      className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
     >
       {!sidebarOpen && (
         <SidebarRail
@@ -619,17 +710,27 @@ function EmptyProjects({
       )}
       {sidebarOpen && (
         <button
-          className="sidebar-overlay"
+          className={"sidebar-overlay hidden"}
           aria-label={t("chat")}
           onClick={() => setSidebarOpen(false)}
         />
       )}
-      <aside className="sidebar">
-        <div className="brand">
+      <aside
+        className={
+          "sidebar flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
+        }
+      >
+        <div
+          className={
+            "brand [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none flex items-center gap-[10px] pt-0 pr-[8px] pb-[27px] pl-[8px] [&_strong]:flex [&_strong]:items-center [&_strong]:whitespace-nowrap [&_strong]:text-[23px] [&_strong]:[font-weight:650] [&_strong]:[letter-spacing:-0.8px] [&_strong_span]:text-[8px] [&_strong_span]:[font-weight:450] [&_strong_span]:[letter-spacing:1px] [&_strong_span]:[border-left:1px_solid_var(--theme-border,_#dbd0c6)] [&_strong_span]:pl-[9px] [&_strong_span]:ml-[9px] [&_strong_span]:[color:var(--theme-muted,_#968372)] [@media_(max-width:_1000px)]:[&_strong_span]:hidden"
+          }
+        >
           <GrimoireMark small />
           <strong>Grimoire</strong>
           <button
-            className="icon-button collapse-sidebar"
+            className={
+              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] collapse-sidebar [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:inline-flex [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:z-[20] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:mt-0 [html[data-desktop=macos]_&]:mr-0 [html[data-desktop=macos]_&]:mb-0 [html[data-desktop=macos]_&]:ml-0 ml-auto"
+            }
             aria-label={t("collapseSidebar")}
             title={t("collapseSidebar")}
             onClick={() => setSidebarOpen(false)}
@@ -637,12 +738,19 @@ function EmptyProjects({
             <PanelLeftClose size={17} />
           </button>
         </div>
-        <button className="new-chat-button" onClick={add}>
+        <button
+          className={
+            "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
+          }
+          onClick={add}
+        >
           <SquarePen size={16} />
           {t("newChat")}
         </button>
         <button
-          className="new-chat-button plugins-button"
+          className={
+            "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft"
+          }
           onClick={() => setPluginsOpen(true)}
         >
           <Puzzle size={16} />
@@ -668,7 +776,11 @@ function EmptyProjects({
         />
         <SettingsFooter onSettings={() => setSettingsOpen(true)} />
       </aside>
-      <main className="main-panel">
+      <main
+        className={
+          "main-panel flex flex-col flex-1 min-w-0 [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
+        }
+      >
         <BrowserTopbar
           open={browserOpen}
           onToggle={() => setBrowserOpen((current) => !current)}
@@ -676,10 +788,19 @@ function EmptyProjects({
         {pluginsOpen ? (
           <Plugins />
         ) : (
-          <div className="empty-projects">
+          <div
+            className={
+              "empty-projects mt-auto mr-auto mb-auto ml-auto flex flex-col items-center gap-[17px] text-center pt-[30px] pr-[30px] pb-[30px] pl-[30px] [&_h1]:mt-[8px] [&_h1]:mr-0 [&_h1]:mb-0 [&_h1]:ml-0 [&_h1]:font-medium [&_h1]:text-[26px] [&_h1]:text-ink [&_p]:mt-0 [&_p]:mr-0 [&_p]:mb-[10px] [&_p]:ml-0 [&_p]:text-muted [&_p]:text-[13px]"
+            }
+          >
             <h1>{t("noProjects")}</h1>
 
-            <button className="workspace-add-confirm" onClick={add}>
+            <button
+              className={
+                "workspace-add-confirm flex justify-center items-center gap-[6px] pt-[10px] pr-[16px] pb-[10px] pl-[16px] rounded-[8px] bg-accent text-surface text-[12px]"
+              }
+              onClick={add}
+            >
               {t("addProject")}
             </button>
           </div>

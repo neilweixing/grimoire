@@ -117,6 +117,11 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     runtime.threads.getState,
     runtime.threads.getState,
   );
+  const isRunning = useSyncExternalStore(
+    runtime.thread.subscribe,
+    () => runtime.thread.getState().isRunning,
+    () => false,
+  );
   useEffect(() => {
     runtimeRef.current = runtime;
     return () => {
@@ -135,6 +140,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     (await runtime.threads.mainItem.initialize()).remoteId;
   return {
     runtime,
+    isRunning,
     client,
     storageError,
     currentId: list.mainThreadId,

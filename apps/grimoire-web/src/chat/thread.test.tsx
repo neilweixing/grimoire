@@ -1,0 +1,278 @@
+// @vitest-environment happy-dom
+import React, { act, useMemo } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  AssistantRuntimeProvider,
+  fromThreadMessageLike,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+} from "@assistant-ui/react";
+import { I18nProvider } from "../i18n/i18n";
+import { AssistantMessage } from "./thread";
+import { ActivityTimingProvider } from "./activity-timing";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+type Stage =
+  | "running"
+  | "waiting"
+  | "thinking"
+  | "empty"
+  | "reasoning"
+  | "answer"
+  | "error"
+  | "done"
+  | "recovering"
+  | "recovered"
+  | "interrupted";
+
+function Fixture({ stage }: { stage: Stage }) {
+  const message = useMemo(() => {
+    const status =
+      stage === "done" || stage === "recovered"
+        ? ({ type: "complete", reason: "stop" } as const)
+        : stage === "error" || stage === "interrupted"
+          ? ({
+              type: "incomplete",
+              reason: "error",
+              error: "Request failed",
+            } as const)
+          : stage === "waiting"
+            ? ({ type: "requires-action", reason: "interrupt" } as const)
+            : ({ type: "running" } as const);
+    return fromThreadMessageLike(
+      {
+        id: "run",
+        role: "assistant",
+        createdAt: new Date(10_000),
+        status,
+        content:
+          stage === "empty" || stage === "error"
+            ? []
+            : stage === "reasoning"
+              ? [{ type: "reasoning", text: "Private reasoning" }]
+              : stage === "answer"
+                ? [{ type: "text", text: "Answer" }]
+                : [
+                    {
+                      type: "tool-call",
+                      toolCallId: "read",
+                      toolName: "read",
+                      args: { path: "package.json" },
+                      result: "{}",
+                      ...(["recovering", "recovered"].includes(stage)
+                        ? { isError: true }
+                        : {}),
+                    },
+                    {
+                      type: "tool-call",
+                      toolCallId: "checks",
+                      toolName: "bash",
+                      args: { command: "pnpm typecheck" },
+                      ...([
+                        "thinking",
+                        "done",
+                        "recovering",
+                        "recovered",
+                        "interrupted",
+                      ].includes(stage)
+                        ? { result: "Checks passed" }
+                        : {}),
+                      ...(stage === "waiting"
+                        ? {
+                            approval: { id: "approval", prompt: "Run checks?" },
+                          }
+                        : {}),
+                    },
+                    ...(["done", "recovered"].includes(stage)
+                      ? [{ type: "text" as const, text: "Final summary" }]
+                      : []),
+                  ],
+      },
+      "run",
+      status,
+    );
+  }, [stage]);
+  const runtime = useExternalStoreRuntime({
+    messages: [message],
+    isRunning: true,
+    onNew: async () => {},
+  });
+  return (
+    <I18nProvider>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <ThreadPrimitive.Root>
+          <ActivityTimingProvider
+            messages={[
+              { role: "assistant", timestamp: 1000, durationMs: 1000 },
+              { role: "toolResult", timestamp: 8000 },
+              { role: "assistant", timestamp: 10_000, durationMs: 23_000 },
+            ]}
+          >
+            <ThreadPrimitive.Messages
+              components={{ AssistantMessage, UserMessage: () => null }}
+            />
+          </ActivityTimingProvider>
+        </ThreadPrimitive.Root>
+      </AssistantRuntimeProvider>
+    </I18nProvider>
+  );
+}
+
+let root: Root | undefined;
+let container: HTMLDivElement;
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  container?.remove();
+  root = undefined;
+});
+
+async function render(stage: Stage) {
+  if (!root) {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  }
+  await act(async () => root!.render(<Fixture stage={stage} />));
+}
+
+async function toggle(details: HTMLDetailsElement, open: boolean) {
+  await act(async () => {
+    details.open = open;
+    details.dispatchEvent(new Event("toggle"));
+  });
+}
+
+function commandDetails() {
+  return [...container.querySelectorAll<HTMLDetailsElement>(".tool-call")].find(
+    (element) => element.textContent?.includes("pnpm typecheck"),
+  )!;
+}
+
+describe("tool disclosure continuity", () => {
+  it("keeps the group and command details open when a completed call merges into history", async () => {
+    await render("running");
+    await toggle(container.querySelector(".activity-current")!, true);
+    await toggle(commandDetails(), true);
+    expect(commandDetails().open).toBe(true);
+
+    await render("thinking");
+
+    expect(container.querySelector(".activity-current")).toBeNull();
+    expect(
+      container.querySelector<HTMLDetailsElement>(".tool-batch")!.open,
+    ).toBe(true);
+    expect(commandDetails().open).toBe(true);
+    expect(commandDetails().textContent).toContain("Checks passed");
+  });
+
+  it("retains an explicitly closed command across approval and completion", async () => {
+    await render("running");
+    await toggle(container.querySelector(".activity-current")!, true);
+    await toggle(commandDetails(), true);
+    await render("waiting");
+    expect(commandDetails().open).toBe(true);
+    await toggle(commandDetails(), false);
+
+    await render("thinking");
+
+    expect(
+      container.querySelector<HTMLDetailsElement>(".tool-batch")!.open,
+    ).toBe(true);
+    expect(commandDetails().open).toBe(false);
+  });
+});
+
+describe("first reply feedback", () => {
+  it.each(["answer", "running", "error"] as const)(
+    "shows feedback through hidden reasoning and removes it on %s",
+    async (stage) => {
+      await render("empty");
+      expect(container.querySelector(".initial-reply-status")).not.toBeNull();
+
+      await render("reasoning");
+      expect(container.querySelector(".initial-reply-status")).not.toBeNull();
+      expect(container.textContent).not.toContain("Private reasoning");
+
+      await render(stage);
+      expect(container.querySelector(".initial-reply-status")).toBeNull();
+    },
+  );
+});
+
+describe("activity disclosure lifecycle", () => {
+  it("keeps progress accessible without a disclosure heading during execution", async () => {
+    await render("thinking");
+    const details =
+      container.querySelector<HTMLDetailsElement>(".tool-activity")!;
+    expect(details.open).toBe(true);
+    expect(details.querySelector("summary")!.hidden).toBe(true);
+    expect(container.querySelector(".tool-batch")).not.toBeNull();
+  });
+
+  it("collapses completed activity while leaving the final answer visible", async () => {
+    await render("thinking");
+    await render("done");
+    const details =
+      container.querySelector<HTMLDetailsElement>(".tool-activity")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")!.hidden).toBe(false);
+    expect(details.querySelector("summary")!.textContent).toContain(
+      "用时 32秒",
+    );
+    expect(container.querySelector(".assistant-answer")!.textContent).toContain(
+      "Final summary",
+    );
+    await toggle(details, true);
+    expect(container.querySelector(".tool-batch")).not.toBeNull();
+  });
+
+  it("does not promote a tool failure into a warning when the run completes", async () => {
+    await render("recovered");
+    const summary = container.querySelector(".tool-activity > summary")!;
+    expect(summary.querySelector(".lucide-triangle-alert")).toBeNull();
+    expect(summary.textContent).not.toContain("未完成");
+  });
+
+  it("keeps recovered calls successful without carrying the earlier failure into the latest summary", async () => {
+    await render("recovering");
+    let activity =
+      container.querySelector<HTMLDetailsElement>(".tool-activity")!;
+    let group = container.querySelector<HTMLDetailsElement>(".tool-batch")!;
+    expect(group.querySelector("summary")!.textContent).toContain("已运行命令");
+    expect(
+      group.querySelector(":scope > summary .lucide-triangle-alert"),
+    ).toBeNull();
+    await toggle(group, true);
+    const calls = group.querySelectorAll<HTMLDetailsElement>(".tool-call");
+    expect(calls[0]!.dataset.state).toBe("failed");
+    expect(calls[1]!.dataset.state).toBe("success");
+    await toggle(calls[0]!, true);
+    await toggle(calls[1]!, true);
+    expect(calls[0]!.querySelector('[role="status"]')!.textContent).toContain(
+      "中断",
+    );
+    expect(calls[1]!.querySelector('[role="status"]')!.textContent).toContain(
+      "成功",
+    );
+    expect(
+      calls[1]!.querySelector('[role="status"] .lucide-triangle-alert'),
+    ).toBeNull();
+    await render("recovered");
+    activity = container.querySelector<HTMLDetailsElement>(".tool-activity")!;
+    await toggle(activity, true);
+    group = container.querySelector<HTMLDetailsElement>(".tool-batch")!;
+    expect(
+      group.querySelector(":scope > summary .lucide-triangle-alert"),
+    ).toBeNull();
+    expect(group.querySelector('[data-state="success"]')).not.toBeNull();
+  });
+
+  it("retains an interruption warning when the run has no final summary", async () => {
+    await render("interrupted");
+    const summary = container.querySelector(".tool-activity > summary")!;
+    expect(summary.querySelector(".lucide-triangle-alert")).not.toBeNull();
+    expect(summary.textContent).toContain("未完成");
+  });
+});

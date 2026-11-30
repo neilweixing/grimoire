@@ -9,10 +9,10 @@ import {
   X,
   LoaderCircle,
   ChevronRight,
-  Trash2,
 } from "lucide-react";
 import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
+import { ProjectChatList } from "./project-chat-list";
 import { ProjectActions } from "./project-actions";
 
 export function useSectionCollapsed(section: "projects" | "recent") {
@@ -50,13 +50,15 @@ export function SidebarSectionHeader({
   const { t } = useI18n();
   return (
     <div
-      className={`sidebar-section-heading ${section === "recent" ? "recent-heading" : ""}`}
+      className={`sidebar-section-heading flex items-center justify-between pt-0 pr-[5px] pb-[7px] pl-[10px] text-muted text-[13px] [&_.icon-button]:w-[24px] [&_.icon-button]:h-[24px] [&:hover_.section-toggle]:opacity-[1] [&:hover_.section-toggle]:pointer-events-auto [&:focus-within_.section-toggle]:opacity-[1] [&:focus-within_.section-toggle]:pointer-events-auto ${section === "recent" ? "recent-heading mt-[28px]" : ""}`}
     >
-      <div className="section-heading-title">
+      <div className={"section-heading-title flex items-center gap-[3px]"}>
         <span>{t(section)}</span>
         <button
           type="button"
-          className="icon-button section-toggle"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] section-toggle opacity-0 pointer-events-none [transition:opacity_120ms_ease] [&_svg]:[transition:transform_120ms_ease] [&_.section-expanded]:[transform:rotate(90deg)] [@media_(hover:_none)]:opacity-[1] [@media_(hover:_none)]:pointer-events-auto"
+          }
           aria-expanded={!collapsed}
           aria-controls={`sidebar-${section}-list`}
           aria-label={t(
@@ -76,7 +78,11 @@ export function SidebarSectionHeader({
           />
         </button>
       </div>
-      {children && <div className="section-heading-actions">{children}</div>}
+      {children && (
+        <div className={"section-heading-actions flex items-center gap-[2px]"}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -201,7 +207,10 @@ export function WorkspacePicker({
   };
   return (
     <>
-      <section className="project-section" aria-label={t("projects")}>
+      <section
+        className={"project-section mt-[23px]"}
+        aria-label={t("projects")}
+      >
         <SidebarSectionHeader
           section="projects"
           collapsed={collapsed}
@@ -209,7 +218,9 @@ export function WorkspacePicker({
         >
           <button
             type="button"
-            className="icon-button"
+            className={
+              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+            }
             aria-label={t("addProject")}
             onClick={() => {
               setOpen(true);
@@ -223,17 +234,19 @@ export function WorkspacePicker({
         </SidebarSectionHeader>
         <nav
           id="sidebar-projects-list"
-          className="project-list"
+          className={
+            "project-list [&[hidden]]:hidden flex flex-col gap-[3px] max-h-[42vh] overflow-y-auto"
+          }
           hidden={collapsed}
           aria-label={t("selectWorkspace")}
         >
           {workspaces.map((workspace) => (
             <div key={workspace.id} className="project-folder">
               <div
-                className={`project-row ${workspace.id === current.id ? "selected" : ""}`}
+                className={`project-row flex items-center flex-nowrap w-full min-w-0 rounded-[7px] [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&:focus-within]:[background:var(--theme-hover,_#ebe4db)] [&:has([aria-haspopup=menu][aria-expanded=true])]:[background:var(--theme-hover,_#ebe4db)] [&_.project-item]:flex-1 [&_.project-item]:w-auto [&_.project-item]:min-w-0 [&_.project-item]:gap-[7px] [&_.project-item]:pr-[3px] [&_.project-item_>_span:first-of-type]:min-w-0 [&:hover_.project-actions]:opacity-[1] [&:focus-within_.project-actions]:opacity-[1] [&.selected_.project-actions]:opacity-[1] ${workspace.id === current.id ? "selected" : ""}`}
               >
                 <button
-                  className={`project-item ${workspace.id === current.id ? "selected" : ""}`}
+                  className={`project-item flex items-center gap-[10px] w-full min-h-[36px] pt-[8px] pr-[11px] pb-[8px] pl-[11px] rounded-[7px] bg-transparent text-ink text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_>_span:first-of-type]:overflow-hidden [&_>_span:first-of-type]:text-ellipsis [&_>_span:first-of-type]:whitespace-nowrap [&_>_span:first-of-type]:flex-1 [&_svg]:shrink-0 [&_svg]:text-muted ${workspace.id === current.id ? "selected" : ""}`}
                   type="button"
                   title={workspace.path}
                   aria-expanded={expanded.includes(workspace.id)}
@@ -256,7 +269,7 @@ export function WorkspacePicker({
                 >
                   <ChevronRight
                     size={11}
-                    className={`project-chevron ${expanded.includes(workspace.id) ? "project-expanded" : ""}`}
+                    className={`project-chevron ml-[-3px] [transition:transform_0.15s] [&.project-expanded]:[transform:rotate(90deg)] ${expanded.includes(workspace.id) ? "project-expanded" : ""}`}
                   />
                   {expanded.includes(workspace.id) ? (
                     <FolderOpen size={15} />
@@ -273,50 +286,26 @@ export function WorkspacePicker({
                 />
               </div>
               {expanded.includes(workspace.id) && (
-                <ul
-                  className="project-thread-list"
-                  aria-label={`${workspace.name} ${t("chats")}`}
-                >
-                  {chats
-                    .filter((chat) => chat.workspaceId === workspace.id)
-                    .map((chat) => (
-                      <li key={chat.id} className="project-thread-row">
-                        <button
-                          type="button"
-                          className={`project-thread ${workspace.id === current.id && chat.id === currentChatId ? "selected" : ""}`}
-                          title={chat.title || t("newChat")}
-                          aria-current={
-                            workspace.id === current.id &&
-                            chat.id === currentChatId
-                              ? "page"
-                              : undefined
-                          }
-                          onClick={() => onOpenChat(workspace.id, chat.id)}
-                        >
-                          <span>{chat.title || t("newChat")}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="chat-delete icon-button"
-                          aria-label={`${t("deleteChat")}: ${chat.title || t("newChat")}`}
-                          title={t("deleteChat")}
-                          onClick={() => onDeleteChat(chat)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </li>
-                    ))}
-                  {!chats.some((chat) => chat.workspaceId === workspace.id) && (
-                    <li className="project-empty">{t("noProjectChats")}</li>
+                <ProjectChatList
+                  workspace={workspace}
+                  chats={chats.filter(
+                    (chat) => chat.workspaceId === workspace.id,
                   )}
-                </ul>
+                  currentChatId={
+                    workspace.id === current.id ? currentChatId : undefined
+                  }
+                  onOpenChat={onOpenChat}
+                  onDeleteChat={onDeleteChat}
+                />
               )}
             </div>
           ))}
         </nav>
       </section>
       <dialog
-        className="project-dialog"
+        className={
+          "project-dialog [&_.folder-path-control_input]:flex-1 [&_.folder-path-control_input]:min-w-0 [&_.folder-path-control_input]:mt-0 w-[520px] max-w-[calc(100vw_-_32px)] max-h-[85dvh] pt-0 pr-0 pb-0 pl-0 overflow-y-auto [border:1px_solid_var(--border)] rounded-[18px] bg-surface text-ink [box-shadow:0_24px_80px_var(--theme-shadow,_#40383025)] [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)] [&_header]:flex [&_header]:items-center [&_header]:justify-between [&_h2]:mt-[20px] [&_h2]:mr-0 [&_h2]:mb-[8px] [&_h2]:ml-0 [&_h2]:text-ink [&_h2]:text-[22px] [&_h2]:[font-weight:550] [&_label]:block [&_label]:mt-[18px] [&_label]:text-[12px] [&_label]:text-ink [&_input]:block [&_input]:w-full [&_input]:mt-[9px] [&_input]:pt-[11px] [&_input]:pr-[12px] [&_input]:pb-[11px] [&_input]:pl-[12px] [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[8px] [&_input]:bg-canvas [&_input]:text-ink [&_input]:text-[12px] [&_.field-hint]:mt-[9px] [&_.field-hint]:mr-0 [&_.field-hint]:mb-[22px] [&_.field-hint]:ml-0 [&_footer]:flex [&_footer]:justify-end [&_footer]:gap-[9px] [&_footer]:[border-top:1px_solid_var(--border)] [&_footer]:pt-[19px]"
+        }
         ref={dialog}
         onCancel={() => setOpen(false)}
         onClose={() => setOpen(false)}
@@ -324,13 +313,23 @@ export function WorkspacePicker({
           if (event.target === dialog.current) setOpen(false);
         }}
       >
-        <div className="project-dialog-content">
+        <div
+          className={
+            "project-dialog-content pt-[26px] pr-[26px] pb-[26px] pl-[26px]"
+          }
+        >
           <header>
-            <div className="project-dialog-icon">
+            <div
+              className={
+                "project-dialog-icon grid [place-items:center] w-[44px] h-[44px] rounded-[12px] bg-accent-soft text-accent"
+              }
+            >
               <FolderPlus size={22} />
             </div>
             <button
-              className="icon-button"
+              className={
+                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+              }
               type="button"
               aria-label={t("close")}
               onClick={() => setOpen(false)}
@@ -339,7 +338,11 @@ export function WorkspacePicker({
             </button>
           </header>
           <h2>{t("addProject")}</h2>
-          <p className="project-dialog-description">
+          <p
+            className={
+              "project-dialog-description mt-0 mr-0 mb-[25px] ml-0 text-[12px] leading-[1.8] text-muted"
+            }
+          >
             {t("projectDescription")}
           </p>
           <form onSubmit={(event) => void add(event)}>
@@ -355,7 +358,11 @@ export function WorkspacePicker({
             </label>
             <label>
               {t("folderPath")}
-              <div className="folder-path-control">
+              <div
+                className={
+                  "folder-path-control flex items-center gap-[8px] mt-[9px]"
+                }
+              >
                 <input
                   aria-label={t("folderPath")}
                   value={path}
@@ -365,12 +372,17 @@ export function WorkspacePicker({
                 />
                 <button
                   type="button"
-                  className="folder-browse-button"
+                  className={
+                    "folder-browse-button inline-flex items-center justify-center gap-[6px] shrink-0 pt-[11px] pr-[13px] pb-[11px] pl-[13px] [border:1px_solid_var(--border)] rounded-[8px] bg-accent-soft text-text text-[12px]"
+                  }
                   disabled={pending || selectingFolder}
                   onClick={() => void browseFolder()}
                 >
                   {selectingFolder ? (
-                    <LoaderCircle size={15} className="spin" />
+                    <LoaderCircle
+                      size={15}
+                      className={"spin animate-grimoire-spin"}
+                    />
                   ) : (
                     <FolderOpen size={15} />
                   )}
@@ -380,24 +392,38 @@ export function WorkspacePicker({
             </label>
 
             {error && (
-              <p role="alert" className="error-banner">
+              <p
+                role="alert"
+                className={
+                  "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+                }
+              >
                 {error}
               </p>
             )}
             <footer>
               <button
                 type="button"
-                className="project-cancel"
+                className={
+                  "project-cancel pt-[10px] pr-[16px] pb-[10px] pl-[16px] [border:1px_solid_var(--border)] rounded-[8px] bg-transparent text-[12px]"
+                }
                 onClick={() => setOpen(false)}
               >
                 {t("cancel")}
               </button>
               <button
-                className="workspace-add-confirm"
+                className={
+                  "workspace-add-confirm flex justify-center items-center gap-[6px] pt-[10px] pr-[16px] pb-[10px] pl-[16px] rounded-[8px] bg-accent text-surface text-[12px]"
+                }
                 type="submit"
                 disabled={pending || selectingFolder || !path.trim()}
               >
-                {pending && <LoaderCircle size={13} className="spin" />}
+                {pending && (
+                  <LoaderCircle
+                    size={13}
+                    className={"spin animate-grimoire-spin"}
+                  />
+                )}
                 {t("addProject")}
               </button>
             </footer>

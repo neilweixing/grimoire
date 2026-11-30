@@ -20,7 +20,16 @@ it("reloads authoritative titles without sending a second rename request", async
     threadIds: ["thread"],
     threadItems: { thread: { remoteId: "thread", title: "New chat" } },
   };
+  let running = false;
+  let notify = () => {};
   const runtime = {
+    thread: {
+      subscribe: (listener: () => void) => {
+        notify = listener;
+        return () => {};
+      },
+      getState: () => ({ isRunning: running }),
+    },
     threads: {
       subscribe: () => () => {},
       getState: () => state,
@@ -57,6 +66,17 @@ it("reloads authoritative titles without sending a second rename request", async
         </I18nProvider>,
       ),
     );
+    expect(chat!.isRunning).toBe(false);
+    await act(async () => {
+      running = true;
+      notify();
+    });
+    expect(chat!.isRunning).toBe(true);
+    await act(async () => {
+      running = false;
+      notify();
+    });
+    expect(chat!.isRunning).toBe(false);
     await act(async () =>
       chat!.client.sendMessage("thread", { content: "A task" }),
     );

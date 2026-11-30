@@ -78,30 +78,54 @@ export function IntegrationSettings({
     }
   };
   return (
-    <div className="integration-settings">
-      <div className="integration-toolbar">
+    <div className={"integration-settings text-[12px]"}>
+      <div
+        className={
+          "integration-toolbar flex items-center justify-between gap-[12px] mb-[18px] text-[12px]"
+        }
+      >
         <button
-          className="text-button"
+          className={
+            "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+          }
           disabled={pending}
           onClick={() => void request("POST", undefined, true)}
         >
-          <RefreshCw size={14} className={pending ? "spin" : ""} />
+          <RefreshCw
+            size={14}
+            className={pending ? "spin animate-grimoire-spin" : ""}
+          />
           {t("reloadIntegrations")}
         </button>
       </div>
       {error && (
-        <p className="error-banner" role="alert">
+        <p
+          className={
+            "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+          }
+          role="alert"
+        >
           {error}
         </p>
       )}
       {snapshot?.pendingReloads ? (
-        <p className="form-note">{t("integrationPending")}</p>
+        <p
+          className={
+            "form-note flex items-start gap-[5px] text-[9px] text-text leading-[1.7] mt-[17px] mr-0 mb-[17px] ml-0 [&_svg]:shrink-0 [&_svg]:mt-[2px]"
+          }
+        >
+          {t("integrationPending")}
+        </p>
       ) : null}
-      {!snapshot && pending && <LoaderCircle size={18} className="spin" />}
+      {!snapshot && pending && (
+        <LoaderCircle size={18} className={"spin animate-grimoire-spin"} />
+      )}
       {section === "mcp" && snapshot && (
         <>
           <button
-            className="add-provider"
+            className={
+              "add-provider w-full flex items-center justify-center gap-[7px] bg-surface [border:1px_dashed_var(--theme-border,_#d7ccc1)] pt-[14px] pr-[14px] pb-[14px] pl-[14px] text-ink rounded-[8px] text-[11px] mt-[16px]"
+            }
             disabled={pending}
             onClick={() => edit()}
           >
@@ -109,15 +133,32 @@ export function IntegrationSettings({
             {t("addMcp")}
           </button>
           {Object.entries(snapshot.config.mcp.mcpServers).length === 0 && (
-            <p className="integration-empty">{t("noMcpServers")}</p>
+            <p
+              className={
+                "integration-empty text-center pt-[30px] pr-[10px] pb-[30px] pl-[10px] text-text text-[13px]"
+              }
+            >
+              {t("noMcpServers")}
+            </p>
           )}
           {Object.entries(snapshot.config.mcp.mcpServers).map(
             ([key, value]) => (
-              <div className="integration-card" key={key}>
-                <div className="integration-card-info">
+              <div
+                className={
+                  "integration-card flex items-center gap-[12px] pt-[16px] pr-0 pb-[16px] pl-0 [border-bottom:1px_solid_var(--border)] text-[12px] [&_>_svg]:shrink-0 [&_>_svg]:text-muted"
+                }
+                key={key}
+              >
+                <div
+                  className={
+                    "integration-card-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:[overflow-wrap:anywhere] [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-[6px] [&_p]:ml-0 [&_p]:text-text [&_p]:leading-[1.6] [&_p]:[overflow-wrap:anywhere] [&_.field-hint]:text-[10px] [&_code]:text-muted [&_code]:text-[11px]"
+                  }
+                >
                   <strong>{key}</strong>
                   <p>{String(value.url || value.command || "")}</p>
-                  <span className="field-hint">
+                  <span
+                    className={"field-hint text-[10px] text-text leading-[1.7]"}
+                  >
                     {t("discoveredTools").replace(
                       "{count}",
                       String(
@@ -131,7 +172,9 @@ export function IntegrationSettings({
                   </span>
                 </div>
                 <button
-                  className="preference-switch"
+                  className={
+                    "preference-switch shrink-0 w-[38px] h-[23px] pt-[3px] pr-[3px] pb-[3px] pl-[3px] rounded-[20px] [background:var(--theme-disabled,_#d8cdc2)] [transition:background_0.15s] [&_>_span]:block [&_>_span]:w-[17px] [&_>_span]:h-[17px] [&_>_span]:rounded-[50%] [&_>_span]:[background:var(--switch-thumb,_var(--surface))] [&_>_span]:[box-shadow:0_1px_3px_var(--theme-shadow,_#40383020)] [&_>_span]:[transition:transform_0.15s] [&.is-on]:bg-accent [&[aria-checked=true]]:bg-accent [&.is-on_>_span]:[transform:translateX(15px)] [&.is-on_>_span]:[background:var(--switch-thumb-on,_var(--surface))] [&[aria-checked=true]_>_span]:[transform:translateX(15px)] [&[aria-checked=true]_>_span]:[background:var(--switch-thumb-on,_var(--surface))]"
+                  }
                   role="switch"
                   aria-checked={value.enabled !== false}
                   aria-label={`${t("enabled")}: ${key}`}
@@ -152,7 +195,9 @@ export function IntegrationSettings({
                   <span />
                 </button>
                 <button
-                  className="icon-button"
+                  className={
+                    "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                  }
                   aria-label={`${t("edit")}: ${key}`}
                   disabled={pending}
                   onClick={() => edit(key)}
@@ -160,7 +205,9 @@ export function IntegrationSettings({
                   <Pencil size={15} />
                 </button>
                 <button
-                  className="icon-button"
+                  className={
+                    "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                  }
                   aria-label={`${t("remove")}: ${key}`}
                   disabled={pending}
                   onClick={() => {
@@ -175,7 +222,12 @@ export function IntegrationSettings({
             ),
           )}
           {editing !== null && (
-            <form className="integration-form" onSubmit={saveServer}>
+            <form
+              className={
+                "integration-form mt-[18px] mr-0 mb-[18px] ml-0 pt-[16px] pr-[16px] pb-[16px] pl-[16px] [border:1px_solid_var(--border)] rounded-[10px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:mb-[12px] [&_label]:text-[12px] [&_input]:w-full [&_input]:min-w-0 [&_input]:pt-[10px] [&_input]:pr-[12px] [&_input]:pb-[10px] [&_input]:pl-[12px] [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[8px] [&_input]:bg-surface [&_input]:text-ink [&_input]:[font-family:inherit] [&_input]:[font-size:inherit] [&_input]:[font-weight:inherit] [&_input]:[font-style:inherit] [&_input]:leading-[inherit] [&_textarea]:w-full [&_textarea]:min-w-0 [&_textarea]:pt-[10px] [&_textarea]:pr-[12px] [&_textarea]:pb-[10px] [&_textarea]:pl-[12px] [&_textarea]:[border:1px_solid_var(--border)] [&_textarea]:rounded-[8px] [&_textarea]:bg-surface [&_textarea]:text-ink [&_textarea]:[font-family:inherit] [&_textarea]:[font-size:inherit] [&_textarea]:[font-weight:inherit] [&_textarea]:[font-style:inherit] [&_textarea]:leading-[1.6] [&_textarea]:resize-y [&_.config-editor]:[font-family:ui-monospace,_monospace] [&_.config-editor]:text-[12px]"
+              }
+              onSubmit={saveServer}
+            >
               <label>
                 {t("name")}
                 <input
@@ -196,21 +248,34 @@ export function IntegrationSettings({
                 />
               </label>
 
-              <div className="form-footer">
+              <div
+                className={"form-footer flex justify-end gap-[15px] mt-[18px]"}
+              >
                 <button
-                  className="text-button"
+                  className={
+                    "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                  }
                   type="button"
                   onClick={() => setEditing(null)}
                 >
                   {t("cancel")}
                 </button>
-                <button className="primary-button" disabled={pending}>
+                <button
+                  className={
+                    "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[11px] rounded-[6px]"
+                  }
+                  disabled={pending}
+                >
                   {t("save")}
                 </button>
               </div>
             </form>
           )}
-          <details className="integration-tools">
+          <details
+            className={
+              "integration-tools mt-[22px] text-text [&_summary]:cursor-pointer [&_>_div]:mt-[12px] [&_>_div]:mr-0 [&_>_div]:mb-[12px] [&_>_div]:ml-0 [&_>_div]:text-[11px] [&_>_div]:[overflow-wrap:anywhere] [&_p]:leading-[1.6]"
+            }
+          >
             <summary>
               {t("availableIntegrationTools")} · {snapshot.tools.length}
             </summary>
@@ -225,22 +290,46 @@ export function IntegrationSettings({
       {section === "skills" && snapshot && (
         <>
           {snapshot.skills.length === 0 && (
-            <p className="integration-empty">{t("noSkills")}</p>
+            <p
+              className={
+                "integration-empty text-center pt-[30px] pr-[10px] pb-[30px] pl-[10px] text-text text-[13px]"
+              }
+            >
+              {t("noSkills")}
+            </p>
           )}
           {snapshot.skills.map((skill) => (
-            <div key={skill.name} className="integration-card">
+            <div
+              key={skill.name}
+              className={
+                "integration-card flex items-center gap-[12px] pt-[16px] pr-0 pb-[16px] pl-0 [border-bottom:1px_solid_var(--border)] text-[12px] [&_>_svg]:shrink-0 [&_>_svg]:text-muted"
+              }
+            >
               <BookOpen size={17} />
-              <div className="integration-card-info">
+              <div
+                className={
+                  "integration-card-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:[overflow-wrap:anywhere] [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-[6px] [&_p]:ml-0 [&_p]:text-text [&_p]:leading-[1.6] [&_p]:[overflow-wrap:anywhere] [&_.field-hint]:text-[10px] [&_code]:text-muted [&_code]:text-[11px]"
+                }
+              >
                 <strong>{skill.name}</strong>
-                <p className="field-hint" title={skill.filePath}>
+                <p
+                  className={"field-hint text-[10px] text-text leading-[1.7]"}
+                  title={skill.filePath}
+                >
                   {skill.filePath}
                 </p>
                 {!skill.modelInvocable && (
-                  <span className="field-hint">{t("skillExplicitOnly")}</span>
+                  <span
+                    className={"field-hint text-[10px] text-text leading-[1.7]"}
+                  >
+                    {t("skillExplicitOnly")}
+                  </span>
                 )}
               </div>
               <button
-                className="preference-switch"
+                className={
+                  "preference-switch shrink-0 w-[38px] h-[23px] pt-[3px] pr-[3px] pb-[3px] pl-[3px] rounded-[20px] [background:var(--theme-disabled,_#d8cdc2)] [transition:background_0.15s] [&_>_span]:block [&_>_span]:w-[17px] [&_>_span]:h-[17px] [&_>_span]:rounded-[50%] [&_>_span]:[background:var(--switch-thumb,_var(--surface))] [&_>_span]:[box-shadow:0_1px_3px_var(--theme-shadow,_#40383020)] [&_>_span]:[transition:transform_0.15s] [&.is-on]:bg-accent [&[aria-checked=true]]:bg-accent [&.is-on_>_span]:[transform:translateX(15px)] [&.is-on_>_span]:[background:var(--switch-thumb-on,_var(--surface))] [&[aria-checked=true]_>_span]:[transform:translateX(15px)] [&[aria-checked=true]_>_span]:[background:var(--switch-thumb-on,_var(--surface))]"
+                }
                 role="switch"
                 aria-label={`${t("enabled")}: ${skill.name}`}
                 aria-checked={skill.enabled}
@@ -263,7 +352,12 @@ export function IntegrationSettings({
         </>
       )}
       {snapshot?.diagnostics.map((issue, index) => (
-        <p className="error-banner" key={index}>
+        <p
+          className={
+            "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+          }
+          key={index}
+        >
           {issue.message}
         </p>
       ))}

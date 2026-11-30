@@ -42,12 +42,19 @@ export function BrowserTopbar({
 }) {
   const { t } = useI18n();
   return (
-    <header className="topbar">
-      <div className="topbar-drag" aria-hidden="true" />
+    <header
+      className={
+        "topbar [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none h-[48px] shrink-0 flex items-center justify-between [border-bottom:1px_solid_var(--theme-border,_#f2ece7)] pt-0 pr-[20px] pb-0 pl-[20px] gap-[10px] [@media_(max-width:_1000px)]:pt-0 [@media_(max-width:_1000px)]:pr-[23px] [@media_(max-width:_1000px)]:pb-0 [@media_(max-width:_1000px)]:pl-[23px] [@media_(max-width:_759px)]:h-[48px] [@media_(max-width:_759px)]:pt-0 [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-0 [@media_(max-width:_759px)]:pl-[17px]"
+      }
+    >
+      <div
+        className={"topbar-drag flex-1 [align-self:stretch] min-w-0"}
+        aria-hidden="true"
+      />
       {!open && (
         <button
           type="button"
-          className={`icon-button browser-toggle ${open ? "active" : ""}`}
+          className={`icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] browser-toggle [&.active]:bg-accent-soft [&.active]:text-accent ${open ? "active" : ""}`}
           onClick={onToggle}
           aria-label={t(open ? "closeBrowser" : "openBrowser")}
           title={t(open ? "closeBrowser" : "openBrowser")}
@@ -231,12 +238,14 @@ export function BrowserDrawer({
     <aside
       ref={panel}
       style={{ width }}
-      className={`browser-drawer ${resizing ? "is-resizing" : ""}`}
+      className={`browser-drawer relative flex flex-col shrink-0 w-[min(48vw,_700px)] min-w-[280px] h-full bg-surface [border-left:1px_solid_var(--border)] overflow-hidden [@media_(max-width:_759px)]:absolute [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:right-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[24] [@media_(max-width:_759px)]:w-[min(700px,_calc(100%_-_72px))] [@media_(max-width:_759px)]:min-w-0 [@media_(max-width:_759px)]:[box-shadow:-12px_0_40px_var(--theme-shadow,_#4038300d)] [@media_(max-width:_759px)]:[html[data-desktop=macos]_&]:max-w-[calc(100%_-_144px)] [&.is-resizing_.browser-resize-handle]:[background:var(--theme-focus,_#a65f4320)] [&.is-resizing]:select-none [&.is-resizing_iframe]:pointer-events-none ${resizing ? "is-resizing" : ""}`}
       id="browser-drawer"
       aria-label={t("builtInBrowser")}
     >
       <div
-        className="browser-resize-handle"
+        className={
+          "browser-resize-handle absolute top-0 bottom-0 left-0 w-[8px] z-[3] cursor-col-resize [touch-action:none] [-webkit-app-region:no-drag] [&:hover]:[background:var(--theme-focus,_#a65f4320)] [&:focus-visible]:[background:var(--theme-focus,_#a65f4320)]"
+        }
         role="separator"
         aria-label={t("resizeBrowser")}
         aria-orientation="vertical"
@@ -273,14 +282,25 @@ export function BrowserDrawer({
           );
         }}
       />
-      <div className="browser-tabbar">
-        <div className="browser-tab" title={state.title || t("newBrowserTab")}>
+      <div
+        className={
+          "browser-tabbar flex items-center gap-[5px] h-[48px] min-h-[48px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] [border-bottom:1px_solid_var(--border)]"
+        }
+      >
+        <div
+          className={
+            "browser-tab flex items-center gap-[8px] min-w-0 max-w-[260px] h-[34px] pt-0 pr-[9px] pb-0 pl-[9px] rounded-[8px] text-ink bg-sidebar text-[12px] [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap [&_>_svg]:shrink-0 [&_.icon-button]:w-[22px] [&_.icon-button]:h-[22px] [&_.icon-button]:ml-[4px]"
+          }
+          title={state.title || t("newBrowserTab")}
+        >
           <Globe size={14} />
           <span>{state.title || t("newBrowserTab")}</span>
           {state.url && (
             <button
               type="button"
-              className="icon-button"
+              className={
+                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+              }
               aria-label={t("closeBrowserTab")}
               onClick={() => void command("clear")}
             >
@@ -290,7 +310,9 @@ export function BrowserDrawer({
         </div>
         <button
           type="button"
-          className="icon-button"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+          }
           title={t("newBrowserTab")}
           aria-label={t("newBrowserTab")}
           onClick={() => void command("clear")}
@@ -299,7 +321,9 @@ export function BrowserDrawer({
         </button>
         <button
           type="button"
-          className="icon-button browser-drawer-close"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] browser-drawer-close ml-auto"
+          }
           title={t("closeBrowser")}
           aria-label={t("closeBrowser")}
           onClick={onClose}
@@ -308,10 +332,16 @@ export function BrowserDrawer({
         </button>
       </div>
       {state.url && (
-        <div className="browser-navigation">
+        <div
+          className={
+            "browser-navigation flex items-center gap-[3px] min-h-[46px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] [border-bottom:1px_solid_var(--border)] [&_>_.icon-button]:w-[26px] [&_>_.icon-button]:h-[30px] [&_form]:flex [&_form]:items-center [&_form]:flex-1 [&_form]:min-w-0 [&_form]:h-[32px] [&_form]:pl-[10px] [&_form]:rounded-[8px] [&_form]:bg-sidebar [&_input]:flex-1 [&_input]:w-0 [&_input]:min-w-0 [&_input]:[border:0] [&_input]:[outline:none] [&_input]:text-ink [&_input]:bg-transparent [&_input]:text-[12px] [&_input:focus-visible]:[outline:none]"
+          }
+        >
           <button
             type="button"
-            className="icon-button"
+            className={
+              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+            }
             aria-label={t("browserBack")}
             title={t("browserBack")}
             disabled={!state.canGoBack}
@@ -321,7 +351,9 @@ export function BrowserDrawer({
           </button>
           <button
             type="button"
-            className="icon-button"
+            className={
+              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+            }
             aria-label={t("browserForward")}
             title={t("browserForward")}
             disabled={!state.canGoForward}
@@ -331,13 +363,18 @@ export function BrowserDrawer({
           </button>
           <button
             type="button"
-            className="icon-button"
+            className={
+              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+            }
             aria-label={t("browserReload")}
             title={t("browserReload")}
             onClick={() => void command("reload")}
           >
             {state.loading ? (
-              <LoaderCircle size={15} className="spin" />
+              <LoaderCircle
+                size={15}
+                className={"spin animate-grimoire-spin"}
+              />
             ) : (
               <RotateCw size={15} />
             )}
@@ -353,7 +390,9 @@ export function BrowserDrawer({
             />
             <button
               type="submit"
-              className="icon-button"
+              className={
+                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+              }
               aria-label={t("openUrl")}
             >
               <ArrowUpRight size={15} />
@@ -362,18 +401,34 @@ export function BrowserDrawer({
         </div>
       )}
       {inputError && (
-        <p className="browser-input-error" role="alert">
+        <p
+          className={
+            "browser-input-error mt-0 mr-0 mb-0 ml-0 pt-[10px] pr-[15px] pb-[10px] pl-[15px] [color:var(--theme-danger,_#a05f45)] text-[12px]"
+          }
+          role="alert"
+        >
           {t("invalidBrowserUrl")}
         </p>
       )}
-      <div ref={viewport} className="browser-viewport">
+      <div
+        ref={viewport}
+        className={
+          "browser-viewport relative flex-1 min-h-0 ml-[8px] [&_>_iframe]:w-full [&_>_iframe]:h-full [&_>_iframe]:[border:0] [&_>_iframe]:[background:var(--theme-panel,_white)]"
+        }
+      >
         {!state.url ? (
-          <div className="browser-new-tab">
-            <div className="browser-home-mark">
+          <div
+            className={
+              "browser-new-tab flex flex-col items-center gap-[20px] pt-[clamp(100px,_20vh,_210px)] pr-[28px] pb-[32px] pl-[28px] [&_>_p]:mt-0 [&_>_p]:mr-0 [&_>_p]:mb-0 [&_>_p]:ml-0 [&_>_p]:text-muted [&_>_p]:text-[11px]"
+            }
+          >
+            <div className={"browser-home-mark text-accent opacity-[0.7]"}>
               <Globe size={30} strokeWidth={1.3} />
             </div>
             <form
-              className="browser-search"
+              className={
+                "browser-search [&_input]:flex-1 [&_input]:w-0 [&_input]:min-w-0 [&_input]:[border:0] [&_input]:[outline:none] [&_input]:text-ink [&_input]:bg-transparent [&_input]:text-[13px] [&_input:focus-visible]:[outline:none] flex items-center gap-[12px] w-full max-w-[540px] min-h-[48px] pt-[5px] pr-[9px] pb-[5px] pl-[17px] [border:1px_solid_var(--border)] rounded-[26px] text-muted bg-sidebar [&:focus-within]:border-accent-border [&:focus-within]:[box-shadow:0_0_0_3px_var(--theme-focus,_#a65f4308)] [&_input::placeholder]:text-muted"
+              }
               onSubmit={(event) => void navigate(event)}
             >
               <Search size={18} />
@@ -391,7 +446,9 @@ export function BrowserDrawer({
               />
               <button
                 type="submit"
-                className="icon-button"
+                className={
+                  "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                }
                 aria-label={t("openUrl")}
                 disabled={!address.trim()}
               >
@@ -400,7 +457,11 @@ export function BrowserDrawer({
             </form>
           </div>
         ) : state.error ? (
-          <div className="browser-page-error">
+          <div
+            className={
+              "browser-page-error flex flex-col items-center justify-center gap-[15px] h-full pt-[24px] pr-[24px] pb-[24px] pl-[24px] text-text text-center text-[13px]"
+            }
+          >
             <Globe size={28} />
             <p>
               {t(
@@ -412,7 +473,9 @@ export function BrowserDrawer({
             {state.errorCode && <code>{state.errorCode}</code>}
             <button
               type="button"
-              className="text-button"
+              className={
+                "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+              }
               onClick={() => void command("reload")}
             >
               {t("browserReload")}

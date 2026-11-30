@@ -2,16 +2,62 @@ import { describe, expect, it } from "vitest";
 import {
   formatToolOutput,
   presentToolInput,
+  toolActivityKind,
+  summarizeToolActivity,
 } from "../apps/grimoire-web/src/chat/tool-presentation";
 
 describe("tool presentation", () => {
-  it("shows shell commands as terminal input without JSON quoting", () => {
-    expect(presentToolInput("bash", { command: "printf 'hello\\n'" })).toEqual({
-      shell: true,
-      summary: "printf 'hello\\n'",
-      input: "$ printf 'hello\\n'",
-    });
+  it("keeps commands intact while shortening file targets and removing URL credentials", () => {
+    expect(
+      summarizeToolActivity("bash", { command: "long script with arguments" }),
+    ).toEqual({ kind: "command", target: "long script with arguments" });
+    expect(
+      summarizeToolActivity("read", { path: "/project/src/file.ts" }),
+    ).toEqual({ kind: "read", target: "file.ts" });
+    expect(
+      summarizeToolActivity("edit", { path: "C:\\project\\src\\file.ts" }),
+    ).toEqual({ kind: "edit", target: "file.ts" });
+    expect(
+      summarizeToolActivity("read", {
+        path: "/project/.agents/skills/review/SKILL.md",
+      }),
+    ).toEqual({ kind: "skill", target: "review" });
+    expect(
+      summarizeToolActivity("browser_navigate", {
+        url: "https://user:password@example.com/path?key=secret",
+      }),
+    ).toEqual({ kind: "browser", target: "example.com/path" });
   });
+  it("preserves the full command in activity descriptions, including pipelines and Windows commands", () => {
+    const command = "git status && git branch --show-current && ls";
+    expect(summarizeToolActivity("bash", { command }).target).toBe(command);
+    const windows = "Get-ChildItem | Select-Object Name";
+    expect(
+      summarizeToolActivity("powershell", { command: windows }).target,
+    ).toBe(windows);
+    expect(summarizeToolActivity("bash", {})).toEqual({ kind: "command" });
+  });
+  it("groups native operations without guessing the purpose of external tools", () => {
+    expect(["bash", "shell", "powershell"].map(toolActivityKind)).toEqual([
+      "command",
+      "command",
+      "command",
+    ]);
+    expect(toolActivityKind("read")).toBe("read");
+    expect(toolActivityKind("edit")).toBe("edit");
+    expect(toolActivityKind("browser_click")).toBe("browser");
+    expect(toolActivityKind("external_api")).toBe("tool");
+  });
+  it.each(["bash", "shell", "powershell"])(
+    "shows %s commands as terminal input without JSON quoting",
+    (name) => {
+      expect(presentToolInput(name, { command: "printf 'hello\\n'" })).toEqual({
+        shell: true,
+        summary: "printf 'hello\\n'",
+        input: "$ printf 'hello\\n'",
+      });
+    },
+  );
   it("keeps additional shell parameters available in the expanded input", () => {
     const view = presentToolInput("shell", { command: "ls", timeout: 30 });
     expect(view.summary).toBe("ls");

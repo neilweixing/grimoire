@@ -27,7 +27,6 @@ export function splitAssistantActivity(
   let waiting = false;
   let toolsRunning = false;
   let hasErrors = status.type === "incomplete";
-  let hasReasoning = false;
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index]!;
     if (part.type === "tool-call") {
@@ -38,8 +37,7 @@ export function splitAssistantActivity(
       toolsRunning ||= part.status.type === "running";
       hasErrors ||= Boolean(part.isError) || part.status.type === "incomplete";
     } else if (part.type === "reasoning") {
-      activity.push(index);
-      hasReasoning = true;
+      continue;
     } else if (
       part.type === "text" &&
       (index < lastToolIndex ||
@@ -57,22 +55,56 @@ export function splitAssistantActivity(
       : part.type !== "data";
   });
   const phase: ActivityPhase =
-    waiting || status.type === "requires-action"
-      ? "waiting"
-      : status.type !== "running"
-        ? "settled"
-        : hasAnswer
-          ? "answering"
-          : toolsRunning
-            ? "tools"
+    status.type !== "running" && status.type !== "requires-action"
+      ? "settled"
+      : waiting || status.type === "requires-action"
+        ? "waiting"
+        : toolsRunning
+          ? "tools"
+          : hasAnswer
+            ? "answering"
             : "thinking";
+  const currentTools = activity.filter((index) => {
+    const part = parts[index]!;
+    return (
+      part.type === "tool-call" &&
+      ((phase === "waiting" && part.status.type === "requires-action") ||
+        (phase === "tools" && part.status.type === "running"))
+    );
+  });
+  const shimmerTool =
+    phase === "thinking" || phase === "answering" || phase === "tools"
+      ? activity.filter((index) => parts[index]?.type === "tool-call").at(-1)
+      : undefined;
   return {
     activity,
     answer,
+    currentTools,
+    shimmerTool,
     toolCount: latestCalls.size,
-    hasReasoning,
     hasAnswer,
     hasErrors,
     phase,
   };
+}
+
+export type ActivityGroup =
+  { type: "text"; index: number } | { type: "tools"; indices: number[] };
+
+export function groupAssistantActivity(
+  parts: readonly PartState[],
+  indices: readonly number[],
+): ActivityGroup[] {
+  const groups: ActivityGroup[] = [];
+  for (const index of indices) {
+    const part = parts[index]!;
+    if (part.type === "tool-call") {
+      const previous = groups.at(-1);
+      if (previous?.type === "tools") previous.indices.push(index);
+      else groups.push({ type: "tools", indices: [index] });
+    } else if (part.type === "text" && part.text.trim()) {
+      groups.push({ type: "text", index });
+    }
+  }
+  return groups;
 }

@@ -76,11 +76,17 @@ export function ProjectActions({
   };
   return (
     <>
-      <div className="project-actions">
+      <div
+        className={
+          "project-actions flex items-center flex-none gap-[1px] pr-[5px] opacity-0 [&_.icon-button]:w-[24px] [&_.icon-button]:h-[27px] [&_.icon-button:hover]:bg-transparent [&_.icon-button:hover]:text-ink [@media_(hover:_none)]:opacity-[1]"
+        }
+      >
         <button
           ref={trigger}
           type="button"
-          className="icon-button"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+          }
           aria-label={`${t("projectActions")}: ${workspace.name}`}
           title={t("projectActions")}
           aria-haspopup="menu"
@@ -109,7 +115,9 @@ export function ProjectActions({
         </button>
         <button
           type="button"
-          className="icon-button"
+          className={
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+          }
           aria-label={`${t("newChat")}: ${workspace.name}`}
           title={t("newChat")}
           onClick={onNewChat}
@@ -121,7 +129,9 @@ export function ProjectActions({
         createPortal(
           <div
             ref={panel}
-            className="project-more-menu"
+            className={
+              "project-more-menu fixed z-[100] w-[190px] pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] [&_>_button]:flex [&_>_button]:items-center [&_>_button]:gap-[9px] [&_>_button]:w-full [&_>_button]:pt-[10px] [&_>_button]:pr-[10px] [&_>_button]:pb-[10px] [&_>_button]:pl-[10px] [&_>_button]:rounded-[var(--menu-row-radius)] [&_>_button]:bg-transparent [&_>_button]:text-left [&_>_button]:text-ink [&_>_button]:text-[12px] [&_>_button:hover]:bg-accent-soft [&_p]:text-[11px] [&_p]:mt-[8px] [&_p]:mr-[8px] [&_p]:mb-[8px] [&_p]:ml-[8px] [&_>_button.danger-menu-item]:[color:var(--theme-danger,_#a34e3a)]"
+            }
             style={menu}
             role="menu"
             aria-label={`${t("projectActions")}: ${workspace.name}`}
@@ -166,7 +176,10 @@ export function ProjectActions({
               {t("deleteProject")}
             </button>
             {error && (
-              <p className="error-text" role="alert">
+              <p
+                className={"error-text [color:var(--theme-danger,_#a05f45)]"}
+                role="alert"
+              >
                 {error}
               </p>
             )}
@@ -174,7 +187,9 @@ export function ProjectActions({
           document.body,
         )}
       <dialog
-        className="project-dialog"
+        className={
+          "project-dialog [&_.folder-path-control_input]:flex-1 [&_.folder-path-control_input]:min-w-0 [&_.folder-path-control_input]:mt-0 w-[520px] max-w-[calc(100vw_-_32px)] max-h-[85dvh] pt-0 pr-0 pb-0 pl-0 overflow-y-auto [border:1px_solid_var(--border)] rounded-[18px] bg-surface text-ink [box-shadow:0_24px_80px_var(--theme-shadow,_#40383025)] [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)] [&_header]:flex [&_header]:items-center [&_header]:justify-between [&_h2]:mt-[20px] [&_h2]:mr-0 [&_h2]:mb-[8px] [&_h2]:ml-0 [&_h2]:text-ink [&_h2]:text-[22px] [&_h2]:[font-weight:550] [&_label]:block [&_label]:mt-[18px] [&_label]:text-[12px] [&_label]:text-ink [&_input]:block [&_input]:w-full [&_input]:mt-[9px] [&_input]:pt-[11px] [&_input]:pr-[12px] [&_input]:pb-[11px] [&_input]:pl-[12px] [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[8px] [&_input]:bg-canvas [&_input]:text-ink [&_input]:text-[12px] [&_.field-hint]:mt-[9px] [&_.field-hint]:mr-0 [&_.field-hint]:mb-[22px] [&_.field-hint]:ml-0 [&_footer]:flex [&_footer]:justify-end [&_footer]:gap-[9px] [&_footer]:[border-top:1px_solid_var(--border)] [&_footer]:pt-[19px]"
+        }
         ref={dialog}
         onCancel={() => setRenaming(false)}
         onClose={() => setRenaming(false)}
@@ -182,12 +197,18 @@ export function ProjectActions({
           if (event.target === dialog.current) setRenaming(false);
         }}
       >
-        <div className="project-dialog-content">
+        <div
+          className={
+            "project-dialog-content pt-[26px] pr-[26px] pb-[26px] pl-[26px]"
+          }
+        >
           <header>
             <h2>{t("renameProject")}</h2>
             <button
               type="button"
-              className="icon-button"
+              className={
+                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+              }
               aria-label={t("close")}
               onClick={() => setRenaming(false)}
             >
@@ -205,22 +226,37 @@ export function ProjectActions({
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
-            <p className="project-folder-path">{workspace.path}</p>
+            <p
+              className={
+                "project-folder-path text-muted text-[11px] [overflow-wrap:anywhere] leading-[1.7] mt-[14px] mr-0 mb-[22px] ml-0"
+              }
+            >
+              {workspace.path}
+            </p>
             {error && (
-              <p className="error-banner" role="alert">
+              <p
+                className={
+                  "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+                }
+                role="alert"
+              >
                 {error}
               </p>
             )}
             <footer>
               <button
-                className="project-cancel"
+                className={
+                  "project-cancel pt-[10px] pr-[16px] pb-[10px] pl-[16px] [border:1px_solid_var(--border)] rounded-[8px] bg-transparent text-[12px]"
+                }
                 type="button"
                 onClick={() => setRenaming(false)}
               >
                 {t("cancel")}
               </button>
               <button
-                className="workspace-add-confirm"
+                className={
+                  "workspace-add-confirm flex justify-center items-center gap-[6px] pt-[10px] pr-[16px] pb-[10px] pl-[16px] rounded-[8px] bg-accent text-surface text-[12px]"
+                }
                 type="submit"
                 disabled={pending || !name.trim()}
               >

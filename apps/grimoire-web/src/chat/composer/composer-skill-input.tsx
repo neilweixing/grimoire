@@ -88,7 +88,7 @@ function SkillSuggestions({
   if (pending || error)
     return (
       <div
-        className={`skill-completion-status ${error ? "error-text" : ""}`}
+        className={`skill-completion-status pt-[12px] pr-[12px] pb-[12px] pl-[12px] text-muted text-[14px] leading-[20px] ${error ? "error-text [&.error-text]:text-[color:var(--theme-danger,_#a05f45)]" : ""}`}
         role="status"
       >
         {t(error ? "skillsLoadFailed" : "skillsLoading")}
@@ -107,14 +107,26 @@ function SkillSuggestions({
               item={item}
               index={index}
               tabIndex={-1}
-              className="skill-completion-item"
+              className={
+                "skill-completion-item flex items-start gap-[8px] w-full min-h-[36px] pt-[8px] pr-[12px] pb-[8px] pl-[12px] rounded-[var(--menu-row-radius)] bg-transparent text-ink text-left text-[14px] leading-[20px] [&_>_svg]:shrink-0 [&_>_svg]:mt-[2px] [&[data-highlighted]]:bg-accent-soft [&:hover]:bg-accent-soft [&:focus-visible]:[outline:1px_solid_var(--accent)] [&:focus-visible]:[outline-offset:-2px]"
+              }
               onMouseDown={(event) => event.preventDefault()}
             >
               <BookOpen size={16} />
-              <span className="menu-item-copy">
-                <span className="menu-item-label">/skill:{item.id}</span>
+              <span className={"menu-item-copy flex-1 min-w-0"}>
+                <span
+                  className={
+                    "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+                  }
+                >
+                  /skill:{item.id}
+                </span>
                 {item.description && (
-                  <span className="menu-item-description">
+                  <span
+                    className={
+                      "menu-item-description [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden [overflow-wrap:anywhere] mt-[4px] text-text text-[12px] leading-[18px]"
+                    }
+                  >
                     {item.description}
                   </span>
                 )}
@@ -122,7 +134,12 @@ function SkillSuggestions({
             </ComposerPrimitive.TriggerPopoverItem>
           ))
         ) : (
-          <div className="skill-completion-status" role="status">
+          <div
+            className={
+              "skill-completion-status pt-[12px] pr-[12px] pb-[12px] pl-[12px] text-text text-[14px] leading-[20px]"
+            }
+            role="status"
+          >
             {t(skills.length ? "noMatchingOptions" : "noAvailableSkills")}
           </div>
         )
@@ -170,14 +187,16 @@ export function ComposerSkillInput({
   }, []);
   return (
     <div
-      className={`composer-editor ${highlighted ? "has-skill-highlight" : ""}`}
+      className={`composer-editor relative ${highlighted ? "has-skill-highlight [&_>_.composer-input]:relative [&_>_.composer-input]:z-[1] [&_>_.composer-input]:[color:transparent] [&_>_.composer-input]:[caret-color:var(--ink)] [&_>_.composer-input::selection]:bg-accent-soft [&_>_.composer-input::selection]:text-ink" : ""}`}
       onCompositionStartCapture={() => setComposing(true)}
       onCompositionEndCapture={() => setComposing(false)}
       onBlurCapture={() => setComposing(false)}
     >
       {highlighted && (
         <div
-          className="composer-input-highlight"
+          className={
+            "composer-input-highlight absolute top-0 left-0 z-0 overflow-hidden pointer-events-none whitespace-pre-wrap [overflow-wrap:break-word] [font-family:inherit] text-[length:var(--font-size-conversation)] font-normal leading-[22px] text-ink [&_mark]:pt-0 [&_mark]:pr-0 [&_mark]:pb-0 [&_mark]:pl-0 [&_mark]:rounded-[4px] [&_mark]:bg-accent-soft [&_mark]:text-accent [&_mark]:[font-family:inherit] [&_mark]:[font-size:inherit] [&_mark]:[font-weight:inherit] [&_mark]:[font-style:inherit] [&_mark]:leading-[inherit]"
+          }
           ref={highlight}
           aria-hidden="true"
         >
@@ -190,7 +209,9 @@ export function ComposerSkillInput({
         ref={input}
         autoFocus
         disabled={disabled}
-        className="composer-input"
+        className={
+          "composer-input block w-full [border:0] bg-transparent resize-none [outline:none]! text-[length:var(--font-size-conversation)] leading-[22px] text-ink max-h-[168px] overflow-y-hidden pt-0 pr-0 pb-0 pl-0 [&::placeholder]:[color:var(--theme-placeholder,_#b3a598)]"
+        }
         placeholder={placeholder}
         aria-label={t("placeholder")}
         minRows={1}
@@ -209,7 +230,9 @@ export function ComposerSkillInput({
         isLoading={pending}
         ref={setPopup}
         popover="manual"
-        className="skill-autocomplete"
+        className={
+          "skill-autocomplete fixed [inset:auto] z-[100] mt-0 mr-0 mb-0 ml-0 pt-[5px] pr-[5px] pb-[5px] pl-[5px] overflow-y-auto [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface text-text [box-shadow:var(--menu-shadow)] text-[14px] leading-[20px]"
+        }
         aria-label={t("useSkill")}
       >
         <ComposerPrimitive.TriggerPopover.Directive

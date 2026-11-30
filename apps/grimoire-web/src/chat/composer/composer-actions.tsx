@@ -40,7 +40,9 @@ export function ComposerActions() {
       <Menu.Trigger asChild>
         <button
           type="button"
-          className="composer-more"
+          className={
+            "composer-more grid [place-items:center] w-[32px] h-[32px] shrink-0 pt-0 pr-0 pb-0 pl-0 [border:0] rounded-[50%] bg-transparent text-muted [&:hover]:bg-accent-soft [&:hover]:text-text [&[data-state=open]]:bg-accent-soft [&[data-state=open]]:text-text"
+          }
           aria-label={t("moreActions")}
           title={t("moreActions")}
         >
@@ -63,7 +65,13 @@ export function ComposerActions() {
       >
         <Menu.Item onSelect={() => fileButton.current?.click()}>
           <Paperclip size={16} />
-          <span className="menu-item-label">{t("addLocalFiles")}</span>
+          <span
+            className={
+              "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+            }
+          >
+            {t("addLocalFiles")}
+          </span>
         </Menu.Item>
         <Menu.Sub onOpenChange={() => setQuery("")}>
           <Menu.SubTrigger
@@ -71,7 +79,11 @@ export function ComposerActions() {
             disabled={pending || !skills.length}
           >
             <BookOpen size={16} />
-            <span className="menu-item-label">
+            <span
+              className={
+                "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+              }
+            >
               {t(
                 pending
                   ? "skillsLoading"
@@ -90,7 +102,9 @@ export function ComposerActions() {
               onChange={setQuery}
               label={t("searchOptions")}
             />
-            <div className="cascade-menu-list">
+            <div
+              className={"cascade-menu-list flex-auto min-h-0 overflow-y-auto"}
+            >
               {choices.map((skill) => (
                 <Menu.Item
                   key={skill.name}
@@ -104,10 +118,20 @@ export function ComposerActions() {
                     setOpen(false);
                   }}
                 >
-                  <span className="menu-item-copy">
-                    <span className="menu-item-label">{skill.name}</span>
+                  <span className={"menu-item-copy flex-1 min-w-0"}>
+                    <span
+                      className={
+                        "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+                      }
+                    >
+                      {skill.name}
+                    </span>
                     {skill.description && (
-                      <span className="menu-item-description">
+                      <span
+                        className={
+                          "menu-item-description [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden [overflow-wrap:anywhere] mt-[4px] text-text text-[12px] leading-[18px]"
+                        }
+                      >
                         {skill.description}
                       </span>
                     )}
@@ -121,7 +145,10 @@ export function ComposerActions() {
           </Menu.SubContent>
         </Menu.Sub>
         {error && (
-          <Menu.Label className="error-text" role="alert">
+          <Menu.Label
+            className={"error-text [color:var(--theme-danger,_#a05f45)]"}
+            role="alert"
+          >
             {t("skillsLoadFailed")}
           </Menu.Label>
         )}

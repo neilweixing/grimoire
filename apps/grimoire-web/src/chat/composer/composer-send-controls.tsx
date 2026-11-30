@@ -21,11 +21,15 @@ export function ComposerSendControls({ disabled }: { disabled: boolean }) {
       state.composer.attachments.length > 0,
   );
   return (
-    <div className="composer-send-actions">
+    <div
+      className={"composer-send-actions flex items-center shrink-0 gap-[8px]"}
+    >
       {running && hasDraft && (
         <button
           type="button"
-          className="composer-insert-button"
+          className={
+            "composer-insert-button min-h-[32px] pt-[4px] pr-[8px] pb-[4px] pl-[8px] rounded-[8px] bg-transparent text-ink text-[14px] leading-[20px] whitespace-nowrap [&:hover:not(:disabled)]:bg-accent-soft"
+          }
           disabled={disabled || !canSend}
           title={t("insertMessageHint")}
           onClick={() => aui.composer.send({ steer: true })}
@@ -36,7 +40,9 @@ export function ComposerSendControls({ disabled }: { disabled: boolean }) {
       {(!running || hasDraft) && (
         <button
           type="submit"
-          className="send-button"
+          className={
+            "send-button grid [place-items:center] bg-accent [color:var(--theme-on-accent,_#fffaf5)] w-[31px] h-[31px] rounded-[50%] [&:disabled]:[background:var(--theme-disabled,_#e9dfd5)] [&:disabled]:[color:var(--theme-muted,_#ac9d8f)] [&:disabled]:opacity-[1]"
+          }
           disabled={disabled || !canSend}
           aria-label={t(running ? "queueMessage" : "send")}
           title={t(running ? "queueMessageHint" : "send")}
@@ -46,7 +52,9 @@ export function ComposerSendControls({ disabled }: { disabled: boolean }) {
       )}
       {running && (
         <ComposerPrimitive.Cancel
-          className="send-button composer-stop-button"
+          className={
+            "send-button grid [place-items:center] w-[31px] h-[31px] rounded-[50%] [&:disabled]:[background:var(--theme-disabled,_#e9dfd5)] [&:disabled]:[color:var(--theme-muted,_#ac9d8f)] [&:disabled]:opacity-[1] composer-stop-button bg-accent-soft text-text"
+          }
           aria-label={t("stop")}
           title={t("stop")}
         >
@@ -120,15 +128,26 @@ export function ComposerQueue({
     }
   };
   return (
-    <div className="composer-queue" aria-label={t("queuedMessages")}>
-      <div className="composer-queue-heading">
+    <div
+      className={
+        "composer-queue max-h-[120px] overflow-auto mt-[-15px] mr-[-16px] mb-[12px] ml-[-16px] pt-[6px] pr-[16px] pb-[10px] pl-[16px] [border-bottom:1px_solid_var(--border)] rounded-[23px_23px_0_0] bg-sidebar text-ink text-[13px] leading-[20px] [&_ul]:list-none [&_ul]:mt-0 [&_ul]:mr-0 [&_ul]:mb-0 [&_ul]:ml-0 [&_ul]:pt-0 [&_ul]:pr-0 [&_ul]:pb-0 [&_ul]:pl-0 [&_li]:flex [&_li]:gap-[8px] [&_li]:min-w-0 [&_li_>_span:last-child]:overflow-hidden [&_li_>_span:last-child]:text-ellipsis [&_li_>_span:last-child]:whitespace-nowrap [@media_(max-width:_759px)]:mt-[-13px] [@media_(max-width:_759px)]:mr-[-13px] [@media_(max-width:_759px)]:mb-[12px] [@media_(max-width:_759px)]:ml-[-13px] [@media_(max-width:_759px)]:pl-[13px] [@media_(max-width:_759px)]:pr-[13px]"
+      }
+      aria-label={t("queuedMessages")}
+    >
+      <div
+        className={
+          "composer-queue-heading flex items-center justify-between min-h-[28px] gap-[8px] text-[12px] leading-[18px] text-muted [&_>_span_>_span]:ml-[6px] [&_.icon-button]:w-[28px] [&_.icon-button]:h-[28px]"
+        }
+      >
         <span>
           {t("queuedMessages")} <span>{count}</span>
         </span>
         {count > 0 && (
           <button
             type="button"
-            className="icon-button"
+            className={
+              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+            }
             disabled={pending}
             aria-label={t(
               count > 1 ? "editQueuedMessages" : "editQueuedMessage",
@@ -137,7 +156,10 @@ export function ComposerQueue({
             onClick={() => void edit()}
           >
             {pending ? (
-              <LoaderCircle size={14} className="spin" />
+              <LoaderCircle
+                size={14}
+                className={"spin animate-grimoire-spin"}
+              />
             ) : (
               <SquarePen size={14} />
             )}
@@ -148,7 +170,9 @@ export function ComposerQueue({
         <ul>
           {steering.map((text, index) => (
             <li key={index}>
-              <span className="queue-mode">{t("queuedSteering")}</span>
+              <span className={"queue-mode text-[12px] text-muted shrink-0"}>
+                {t("queuedSteering")}
+              </span>
               <span>{preview(text)}</span>
             </li>
           ))}
@@ -171,7 +195,10 @@ export function ComposerQueue({
         </ComposerPrimitive.Queue>
       </ul>
       {error && (
-        <p className="error-text" role="alert">
+        <p
+          className={"error-text [color:var(--theme-danger,_#a05f45)]"}
+          role="alert"
+        >
           {t("editQueueFailed")}
         </p>
       )}

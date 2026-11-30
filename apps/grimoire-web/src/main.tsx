@@ -8,7 +8,7 @@ import {
   loadUserPreferences,
   applyAppearance,
 } from "./settings/preferences";
-import "./styles.css";
+import "./tailwind.css";
 
 const initialPreferences = await loadUserPreferences();
 applyAppearance(initialPreferences.preferences.appearance);

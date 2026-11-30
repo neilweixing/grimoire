@@ -100,7 +100,9 @@ export function ConversationNavigation({
   return (
     <>
       <nav
-        className="conversation-navigation"
+        className={
+          "conversation-navigation absolute right-[8px] top-[50%] [transform:translateY(-50%)] z-[2] max-h-[70%] flex [&_button]:flex [&_button]:items-center [&_button]:justify-center [&_button]:w-[28px] [&_button]:h-[18px] [&_button]:[flex:1_1_18px] [&_button]:min-h-[8px] [&_button]:max-h-[18px] [&_button]:rounded-[6px] [&_button]:bg-transparent [&_button_>_span]:w-[10px] [&_button_>_span]:h-[2px] [&_button_>_span]:rounded-[2px] [&_button_>_span]:bg-muted [&_button_>_span]:opacity-[0.5] [&_button_>_span]:[transition:width_150ms,_opacity_150ms] [&_button:hover_>_span]:w-[16px] [&_button:hover_>_span]:opacity-[1] [&_button:focus-visible_>_span]:w-[16px] [&_button:focus-visible_>_span]:opacity-[1] [&_button[aria-current]_>_span]:w-[20px] [&_button[aria-current]_>_span]:h-[3px] [&_button[aria-current]_>_span]:opacity-[1] [&_button[aria-current]_>_span]:bg-accent"
+        }
         style={{ height: `min(70%, ${turns.length * 18 + 8}px)` }}
         aria-label={t("conversationNavigation")}
         onMouseLeave={() => setPreview(undefined)}
@@ -109,7 +111,12 @@ export function ConversationNavigation({
             setPreview(undefined);
         }}
       >
-        <div className="conversation-navigation-items" ref={rail}>
+        <div
+          className={
+            "conversation-navigation-items flex flex-col flex-1 min-h-0 max-h-full overflow-y-auto pt-[4px] pr-0 pb-[4px] pl-0"
+          }
+          ref={rail}
+        >
           {turns.map((turn, index) => (
             <button
               type="button"
@@ -155,7 +162,9 @@ export function ConversationNavigation({
       {selected && preview && (
         <div
           id="conversation-turn-preview"
-          className="conversation-turn-preview"
+          className={
+            "conversation-turn-preview absolute right-[44px] z-[3] w-[360px] max-w-[calc(100%_-_56px)] pt-[12px] pr-[16px] pb-[12px] pl-[16px] [border:1px_solid_var(--border)] rounded-[12px] bg-surface [box-shadow:var(--menu-shadow)] pointer-events-none [&_strong]:[display:-webkit-box] [&_strong]:[-webkit-box-orient:vertical] [&_strong]:overflow-hidden [&_strong]:[overflow-wrap:anywhere] [&_strong]:whitespace-pre-wrap [&_strong]:[-webkit-line-clamp:2] [&_strong]:text-[14px] [&_strong]:leading-[20px] [&_strong]:font-medium [&_strong]:text-ink [&_p]:[display:-webkit-box] [&_p]:[-webkit-box-orient:vertical] [&_p]:overflow-hidden [&_p]:[overflow-wrap:anywhere] [&_p]:whitespace-pre-wrap [&_p]:[-webkit-line-clamp:3] [&_p]:mt-[8px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:text-muted"
+          }
           role="tooltip"
           style={{ top: preview.top }}
         >

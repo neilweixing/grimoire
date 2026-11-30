@@ -91,7 +91,11 @@ export function ModelPicker({
     }
   };
   return (
-    <div className="model-picker">
+    <div
+      className={
+        "model-picker relative min-w-0 max-w-[calc(100%_-_42px)] [&_.model-selector]:max-w-full"
+      }
+    >
       <Menu.Root
         modal={false}
         open={open}
@@ -106,22 +110,40 @@ export function ModelPicker({
         <Menu.Trigger asChild>
           <button
             type="button"
-            className="model-selector"
+            className={
+              "model-selector inline-flex items-center gap-[6px] min-w-0 max-w-[320px] pt-[6px] pr-[8px] pb-[6px] pl-[8px] rounded-[7px] bg-transparent text-ink text-[11px] font-medium [&:hover]:bg-accent-soft [&_>_svg]:shrink-0 [@media_(max-width:_759px)]:max-w-[200px] [@media_(max-width:_759px)]:text-[10px] [@media_(max-width:_759px)]:pt-[6px] [@media_(max-width:_759px)]:pr-[6px] [@media_(max-width:_759px)]:pb-[6px] [@media_(max-width:_759px)]:pl-[6px]"
+            }
             aria-label={`${t("modelOptions")}: ${modelLabel}, ${levelLabels[selectedLevel]}`}
             title={active ? `${active.name} · ${modelLabel}` : modelLabel}
             disabled={busy}
           >
-            {busy && <LoaderCircle size={12} className="spin" />}
-            <span className="model-selector-label">{modelLabel}</span>
-            <span className="selected-thinking">
+            {busy && (
+              <LoaderCircle
+                size={12}
+                className={"spin animate-grimoire-spin"}
+              />
+            )}
+            <span
+              className={
+                "model-selector-label overflow-hidden text-ellipsis whitespace-nowrap"
+              }
+            >
+              {modelLabel}
+            </span>
+            <span
+              className={"selected-thinking shrink-0 text-muted font-normal"}
+            >
               {levelLabels[selectedLevel]}
             </span>
-            <ChevronDown size={12} className={open ? "chevron-open" : ""} />
+            <ChevronDown
+              size={12}
+              className={open ? "chevron-open [transform:rotate(180deg)]" : ""}
+            />
           </button>
         </Menu.Trigger>
         <Menu.Content
           ref={content}
-          className="model-menu"
+          className={"model-menu [&_.menu-current-value]:inline"}
           data-page={page}
           aria-label={
             page === "models"
@@ -149,7 +171,11 @@ export function ModelPicker({
                 }}
               >
                 <span>{t("model")}</span>
-                <span className="menu-item-label model-current-value">
+                <span
+                  className={
+                    "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap model-current-value text-text text-right"
+                  }
+                >
                   {modelLabel}
                 </span>
                 <ChevronRight size={14} />
@@ -163,8 +189,18 @@ export function ModelPicker({
                   navigate("thinking");
                 }}
               >
-                <span className="menu-item-label">{t("thinkingDepth")}</span>
-                <span className="menu-current-value">
+                <span
+                  className={
+                    "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+                  }
+                >
+                  {t("thinkingDepth")}
+                </span>
+                <span
+                  className={
+                    "menu-current-value text-text text-[12px] leading-[18px] [@media_(max-width:_560px)]:hidden"
+                  }
+                >
                   {levelLabels[selectedLevel]}
                 </span>
                 <ChevronRight size={14} />
@@ -179,16 +215,31 @@ export function ModelPicker({
                 }}
               >
                 <Settings2 size={16} />
-                <span className="menu-item-label">{t("providersTitle")}</span>
+                <span
+                  className={
+                    "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+                  }
+                >
+                  {t("providersTitle")}
+                </span>
               </Menu.Item>
             </>
           ) : (
             <>
-              <div className="cascade-menu-list">
+              <div
+                className={
+                  "cascade-menu-list flex-auto min-h-0 overflow-y-auto"
+                }
+              >
                 {page === "models" ? (
                   <>
                     {settings.providers.map((provider) => (
-                      <div className="model-provider-group" key={provider.id}>
+                      <div
+                        className={
+                          "model-provider-group [&_+_.model-provider-group]:mt-[4px]"
+                        }
+                        key={provider.id}
+                      >
                         <Menu.Label>{provider.name}</Menu.Label>
                         <Menu.RadioGroup
                           aria-label={provider.name}
@@ -211,7 +262,13 @@ export function ModelPicker({
                                 );
                               }}
                             >
-                              <span className="menu-item-label">{id}</span>
+                              <span
+                                className={
+                                  "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+                                }
+                              >
+                                {id}
+                              </span>
                             </Menu.RadioItem>
                           ))}
                         </Menu.RadioGroup>
@@ -233,7 +290,11 @@ export function ModelPicker({
                           void select(() => onThinkingLevelChange(level));
                         }}
                       >
-                        <span className="menu-item-label">
+                        <span
+                          className={
+                            "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+                          }
+                        >
                           {levelLabels[level]}
                         </span>
                       </Menu.RadioItem>
@@ -244,7 +305,10 @@ export function ModelPicker({
             </>
           )}
           {error && (
-            <Menu.Label className="error-text" role="alert">
+            <Menu.Label
+              className={"error-text [color:var(--theme-danger,_#a05f45)]"}
+              role="alert"
+            >
               {error}
             </Menu.Label>
           )}
