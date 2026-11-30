@@ -325,6 +325,11 @@ const en = {
   send: "Send message",
   stop: "Stop generating",
   insertMessage: "Insert now",
+  insertQueuedMessages: "Insert queued messages now",
+  insertQueuedMessagesHint:
+    "Interrupt the current model reply to process queued messages; running tools finish first",
+  insertQueueFailed:
+    "Could not insert queued messages. Check the queue and composer before retrying.",
   insertMessageHint: "Apply after the current model turn and tool calls finish",
   queueMessage: "Queue message",
   queueMessageHint: "Send automatically after this run finishes",
@@ -733,6 +738,10 @@ const zh: Record<TranslationKey, string> = {
   send: "发送消息",
   stop: "停止生成",
   insertMessage: "立即插入",
+  insertQueuedMessages: "立即插入排队消息",
+  insertQueuedMessagesHint:
+    "停止当前模型回复并处理排队消息；正在执行的工具会先完成",
+  insertQueueFailed: "无法立即插入排队消息，请检查队列和输入框后重试。",
   insertMessageHint: "当前模型轮次及工具调用完成后处理",
   queueMessage: "排队发送",
   queueMessageHint: "本轮结束后自动发送",
