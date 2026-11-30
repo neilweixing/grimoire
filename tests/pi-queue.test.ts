@@ -8,9 +8,15 @@ import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 
-it.each([false, true])(
-  "delivers native steering and follow-ups without reloading a running session (Skills changed: %s)",
-  async (skillChanges) => {
+it.each([
+  [false, false, false],
+  [true, false, false],
+  [false, true, false],
+  [true, true, false],
+  [false, true, true],
+])(
+  "delivers native queued messages without reloading (Skills changed: %s, promoted: %s, waiting tool: %s)",
+  async (skillChanges, promote, waitForTool) => {
     const directory = mkdtempSync(join(tmpdir(), "grimoire-queue-"));
     const workspace = join(directory, "workspace");
     mkdirSync(workspace);
@@ -59,8 +65,15 @@ it.each([false, true])(
                   id: "read-fixture",
                   type: "function",
                   function: {
-                    name: "read",
-                    arguments: JSON.stringify({ path: "source.txt" }),
+                    name: waitForTool ? "write" : "read",
+                    arguments: JSON.stringify(
+                      waitForTool
+                        ? {
+                            path: join(directory, "approval.txt"),
+                            content: "Must remain blocked",
+                          }
+                        : { path: "source.txt" },
+                    ),
                   },
                 },
               ],
@@ -118,6 +131,14 @@ it.each([false, true])(
         });
       expect((await send("Start")).status).toBe(204);
       await firstRequest;
+      if (waitForTool) {
+        release();
+        await vi.waitFor(async () =>
+          expect(
+            (await supervisor.getThread(metadata.id)).hostUiRequests,
+          ).toHaveLength(1),
+        );
+      }
       const reload = vi.spyOn(supervisor, "reloadThread");
       if (skillChanges) {
         const projectSkill = join(workspace, ".agents", "skills", "fixture");
@@ -142,16 +163,41 @@ it.each([false, true])(
       ).toBe(200);
       expect((await send(later, "followUp")).status).toBe(204);
       expect((await send(now, "steer")).status).toBe(204);
+      if (promote) {
+        const response = await app.request(
+          `/threads/${metadata.id}/queue/insert`,
+          { method: "POST" },
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          status: waitForTool ? "queued" : "interrupted",
+        });
+        if (waitForTool) {
+          const pending = await supervisor.getThread(metadata.id);
+          expect(pending.metadata.status).toBe("running");
+          expect(pending.hostUiRequests).toHaveLength(1);
+          expect(requests).toHaveLength(1);
+          await supervisor.respondToHostUiRequest(metadata.id, {
+            requestId: pending.hostUiRequests![0]!.id,
+            confirmed: false,
+          });
+        }
+        // For model-only waits, the replacement must start before the old response is released.
+        await vi.waitFor(() =>
+          expect(requests.length).toBeGreaterThanOrEqual(2),
+        );
+      } else {
+        expect(
+          (await supervisor.getThread(metadata.id)).metadata.queuedMessages
+            ?.map((item) => item.mode)
+            .sort(),
+        ).toEqual(["followUp", "steer"]);
+      }
       expect(reload).not.toHaveBeenCalled();
-      expect(
-        (await supervisor.getThread(metadata.id)).metadata.queuedMessages
-          ?.map((item) => item.mode)
-          .sort(),
-      ).toEqual(["followUp", "steer"]);
       release();
       const deadline = Date.now() + 5000;
       while (
-        requests.length < 3 ||
+        requests.length < (promote ? 2 : 3) ||
         (await supervisor.getThread(metadata.id)).metadata.status === "running"
       ) {
         if (Date.now() > deadline)
@@ -165,11 +211,12 @@ it.each([false, true])(
       );
       expect(users[0]?.join()).toContain("Start");
       expect(users[1]?.join()).toContain("Now");
-      expect(users[1]?.join()).not.toContain("Later");
-      expect(
-        requests[1]?.messages.some((message) => message.role === "tool"),
-      ).toBe(true);
-      expect(users[2]?.join()).toContain("Later");
+      if (!promote) expect(users[1]?.join()).not.toContain("Later");
+      if (!promote || waitForTool)
+        expect(
+          requests[1]?.messages.some((message) => message.role === "tool"),
+        ).toBe(true);
+      expect(users.at(-1)?.join()).toContain("Later");
       expect(
         (await supervisor.getThread(metadata.id)).metadata.queuedMessages ?? [],
       ).toHaveLength(0);
@@ -180,7 +227,9 @@ it.each([false, true])(
         usersInSession.map(
           (m) => (m as { originalText?: string }).originalText,
         ),
-      ).toEqual(["Start", now, later]);
+      ).toEqual(
+        promote ? ["Start", `${now}\n\n${later}`] : ["Start", now, later],
+      );
       expect(JSON.stringify(requests)).not.toContain("originalText");
       expect(JSON.stringify(requests)).not.toContain("Discard me");
       if (skillChanges) {
