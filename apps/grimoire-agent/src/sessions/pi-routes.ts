@@ -7,6 +7,8 @@ import {
   MAX_ATTACHMENT_BYTES,
   permissionModeSchema,
   thinkingLevelSchema,
+  findUserQuestion,
+  userAnswerSchema,
 } from "@grimoire/core";
 import type { PiHostUiResponse } from "@assistant-ui/react-pi";
 import { PiService } from "./pi-service.js";
@@ -286,6 +288,13 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
       !request.options.includes(response.value)
     )
       return c.json({ error: "Select a listed option." }, 400);
+    if (
+      request.kind === "input" &&
+      findUserQuestion(snapshot.messages, request.toolCallId) &&
+      "value" in response &&
+      !userAnswerSchema.safeParse(response.value).success
+    )
+      return c.json({ error: "Enter an answer before continuing." }, 400);
     await client.respondToHostUiRequest(
       c.req.param("id"),
       response satisfies PiHostUiResponse,
