@@ -1,3 +1,4 @@
+import { queueInsertResultSchema } from "@grimoire/core";
 import {
   createContext,
   useContext,
@@ -958,6 +959,16 @@ export function ChatThread({
                 steering={extras.queue.steering}
                 followUp={extras.queue.followUp}
                 takeBack={extras.clearQueue}
+                disabled={sendDisabled}
+                insertNow={async () =>
+                  queueInsertResultSchema.parse(
+                    await workspaceApi(
+                      workspace.id,
+                      `/pi/threads/${extras.metadata.id}/queue/insert`,
+                      { method: "POST" },
+                    ),
+                  )
+                }
               />
               <ComposerFiles />
               <ComposerSkillInput
