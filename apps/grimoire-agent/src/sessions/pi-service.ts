@@ -307,8 +307,6 @@ export class PiService {
     this.syncProviders();
     const extension = (pi: ExtensionAPI, getSkills: () => string) => {
       this.inputSources.attach(pi);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let turns = 0;
       this.sessionIntegrations.attach(
         pi,
         getSkills,
@@ -328,9 +326,6 @@ export class PiService {
             modelContextWindow(provider),
           ),
         );
-        turns = 0;
-        timer = setTimeout(() => ctx.abort(), 600_000);
-        timer.unref();
       });
       pi.on("provider_stream_event", (event, ctx) =>
         this.collectors
@@ -341,22 +336,17 @@ export class PiService {
         this.collectors
           .get(ctx.sessionManager.getSessionId())
           ?.observe(event as AgentEvent);
-        if (event.type === "turn_start" && ++turns > 20) ctx.abort();
       };
       pi.on("turn_start", (event, ctx) => observe(event, ctx));
       pi.on("message_start", (event, ctx) => observe(event, ctx));
       pi.on("message_end", (event, ctx) => observe(event, ctx));
       pi.on("tool_execution_start", (event, ctx) => observe(event, ctx));
       pi.on("agent_end", (_event, ctx) => {
-        clearTimeout(timer);
         const id = ctx.sessionManager.getSessionId();
         const collector = this.collectors.get(id);
         if (!collector) return;
         this.collectors.delete(id);
         this.metadata.appendRun(id, collector.snapshot());
-      });
-      pi.on("session_shutdown", () => {
-        clearTimeout(timer);
       });
     };
     return new GrimoireThreadSupervisor(
