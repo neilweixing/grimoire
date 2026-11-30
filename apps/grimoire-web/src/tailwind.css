@@ -51,8 +51,8 @@
     --menu-shadow: 0 8px 28px #40383018;
     --menu-row-radius: 6px;
     --scrollbar-size: 8px;
-    --scrollbar-thumb: #c7b7a7;
-    --scrollbar-thumb-hover: var(--muted);
+    --scrollbar-thumb: color-mix(in srgb, var(--ink) 12%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 20%, transparent);
   }
   :root[data-theme="dark"] {
     @apply [color-scheme:dark];
@@ -68,8 +68,6 @@
     --canvas: #282c34;
     --surface: #2c313a;
     --menu-shadow: 0 8px 28px #00000050;
-    --scrollbar-thumb: #515a69;
-    --scrollbar-thumb-hover: #727d90;
     --switch-thumb: #abb2bf;
     --switch-thumb-on: #1f2329;
     --theme-muted: #9da5b4;
@@ -101,10 +99,13 @@
     --theme-shadow: #00000040;
   }
   * {
-    @apply box-border [scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_transparent];
+    @apply box-border [scrollbar-width:thin] [scrollbar-color:transparent_transparent];
   }
-  *:hover,
-  *:focus-within {
+  *[data-scroll-active] {
+    @apply [scrollbar-color:var(--scrollbar-thumb)_transparent];
+  }
+  *[data-scroll-active]:hover,
+  *[data-scroll-active]:focus-within {
     @apply [scrollbar-color:var(--scrollbar-thumb-hover)_transparent];
   }
   ::-webkit-scrollbar {
@@ -115,16 +116,25 @@
     @apply bg-transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply [border:2px_solid_transparent] rounded-[999px] [background-color:var(--scrollbar-thumb)] bg-clip-padding;
+    @apply [border:2px_solid_transparent] rounded-[999px] bg-transparent bg-clip-padding;
   }
-  *:hover::-webkit-scrollbar-thumb,
-  *:focus-within::-webkit-scrollbar-thumb {
+  *[data-scroll-active]::-webkit-scrollbar-thumb {
+    @apply [background-color:var(--scrollbar-thumb)];
+  }
+  *[data-scroll-active]:hover::-webkit-scrollbar-thumb,
+  *[data-scroll-active]:focus-within::-webkit-scrollbar-thumb {
     @apply [background-color:var(--scrollbar-thumb-hover)];
   }
   ::-webkit-scrollbar-button {
     @apply hidden;
   }
   @media (prefers-contrast: more) {
+    * {
+      @apply [scrollbar-color:var(--scrollbar-thumb)_transparent];
+    }
+    ::-webkit-scrollbar-thumb {
+      @apply [background-color:var(--scrollbar-thumb)];
+    }
     :root {
       --scrollbar-thumb: var(--muted);
       --scrollbar-thumb-hover: var(--text);

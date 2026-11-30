@@ -116,7 +116,7 @@ Use `min-width: 0` in shrinking flex/grid content. Sidebar names and trigger val
 
 ### Scrollbars
 
-Use the application-wide scrollbar rules from `tailwind.css`: thin native scrollbars, an 8px WebKit fallback, transparent tracks/corners, rounded warm thumbs, and stronger thumb color when the scroll container is hovered or focused. Reuse `--scrollbar-size`, `--scrollbar-thumb`, and `--scrollbar-thumb-hover`; the higher-contrast preference uses the existing text palette.
+Use the application-wide scrollbar rules from `tailwind.css`: thin native scrollbars, an 8px WebKit fallback, transparent tracks/corners, rounded warm thumbs, and stronger thumb color when the scroll container is hovered or focused. Reuse `--scrollbar-size`, `--scrollbar-thumb`, and `--scrollbar-thumb-hover`; show thumbs only while scrolling and hide them after one second of inactivity, retaining scrollbar width to avoid layout shifts. Higher-contrast mode keeps thumbs visible using the existing text palette.
 
 Keep this treatment consistent in the sidebar, chat viewport, settings, dropdown lists, and code/output panels. Do not give each area its own scrollbar color, hide scrolling with `scrollbar-width: none`, or change scrollbar width on hover. Style existing overflow; do not force `overflow: scroll` or add empty-draft composer scrollbars to make the style visible.
 
