@@ -16,6 +16,7 @@ import {
   type ProviderInput,
   type ProviderSettings,
   type PublicProvider,
+  type PermissionMode,
 } from "@grimoire/core";
 import { Select } from "../shared/ui/select";
 import { api } from "../shared/api/api";
@@ -191,6 +192,39 @@ export function Settings({
                 "general-settings [border-top:1px_solid_var(--border)] pt-[24px]"
               }
             >
+              <h4
+                className={
+                  "settings-category text-[16px] leading-[24px] font-semibold text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"
+                }
+              >
+                {t("permissions")}
+              </h4>
+              <div className="preference-row flex flex-wrap items-center gap-[14px] [&_+_.preference-row]:mt-[16px] [&_>_.select-control]:w-[172px] [&_>_.select-control]:shrink-0">
+                <div className="preference-description min-w-0 flex-1">
+                  <label
+                    htmlFor="default-permission-mode"
+                    className="text-[13px] leading-[20px] font-medium text-ink"
+                  >
+                    {t("defaultPermissions")}
+                  </label>
+                </div>
+                <Select
+                  id="default-permission-mode"
+                  label={t("defaultPermissions")}
+                  value={preferences.preferences.defaultPermissionMode}
+                  disabled={!preferences.ready || preferences.pending}
+                  options={[
+                    { value: "read-only", label: t("permissionReadOnly") },
+                    { value: "workspace", label: t("permissionWorkspace") },
+                    { value: "full", label: t("permissionFull") },
+                  ]}
+                  onChange={(value) =>
+                    void preferences.update({
+                      defaultPermissionMode: value as PermissionMode,
+                    })
+                  }
+                />
+              </div>
               <h4
                 className={
                   "settings-category text-[12px] [font-weight:550] text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"

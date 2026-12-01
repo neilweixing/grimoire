@@ -20,6 +20,7 @@ import { Select } from "../shared/ui/select";
 import { Tooltip } from "../shared/ui/tooltip";
 import { ConfirmDialog } from "../shared/ui/confirm-dialog";
 import { useI18n } from "../i18n/i18n";
+import { useUserPreferences } from "../settings/preferences";
 
 export function ExecutionControls({
   ensureThread,
@@ -28,6 +29,8 @@ export function ExecutionControls({
 }) {
   const { t } = useI18n();
   const workspace = useWorkspace();
+  const { preferences } = useUserPreferences();
+  const defaultMode = preferences.defaultPermissionMode;
   const { metadata, status, refresh } = usePiRuntimeExtras();
   const [execution, setExecution] = useState<ExecutionSettings>();
   const [open, setOpen] = useState(false);
@@ -47,13 +50,14 @@ export function ExecutionControls({
       { signal: controller.signal },
     )
       .then((value) => {
-        if (!controller.signal.aborted) setExecution(value);
+        if (controller.signal.aborted) return;
+        setExecution(value);
       })
       .catch((error) => {
         if (!controller.signal.aborted) setError(error.message);
       });
     return () => controller.abort();
-  }, [metadata.id, pending, workspace.id, confirmFullAccess]);
+  }, [metadata.id, pending, workspace.id, confirmFullAccess, defaultMode]);
   useEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
@@ -74,7 +78,9 @@ export function ExecutionControls({
     workspace: t("permissionWorkspace"),
     full: t("permissionFull"),
   };
-  const mode = execution?.mode ?? "workspace";
+  const mode =
+    execution?.mode ??
+    (defaultMode === "read-only" ? "read-only" : "workspace");
   const icons = { "read-only": Eye, workspace: ShieldCheck, full: ShieldAlert };
   const ModeIcon = icons[mode];
   const select = async (mode: PermissionMode) => {

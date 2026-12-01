@@ -25,6 +25,7 @@ it("uses light and Chinese defaults without writing a file on read", () => {
     language: "zh",
     ignoreCertificateErrors: false,
     cacheCleanupDays: 7,
+    defaultPermissionMode: "workspace",
   });
   expect(existsSync(path)).toBe(false);
 });
@@ -34,6 +35,7 @@ it("persists all general preferences and reloads them in a fresh store", () => {
     language: "en",
     ignoreCertificateErrors: true,
     cacheCleanupDays: 14,
+    defaultPermissionMode: "read-only",
   };
   new UserPreferencesStore(path).update(preferences);
   expect(new UserPreferencesStore(path).get()).toEqual(preferences);
@@ -49,6 +51,7 @@ it("preserves other keys and unrelated general fields during a partial update", 
       language: "en",
       ignoreCertificateErrors: true,
       cacheCleanupDays: 14,
+      defaultPermissionMode: "read-only",
       future: { keep: true },
     }),
   );
@@ -58,6 +61,7 @@ it("preserves other keys and unrelated general fields during a partial update", 
     language: "zh",
     ignoreCertificateErrors: true,
     cacheCleanupDays: 14,
+    defaultPermissionMode: "read-only",
     future: { keep: true },
   });
 });
@@ -77,6 +81,7 @@ it("migrates legacy certificate choices without deleting the original", () => {
 it("rejects invalid settings and protects malformed files from overwrite", () => {
   const store = new UserPreferencesStore(path);
   expect(() => store.update({ appearance: "system" })).toThrow();
+  expect(() => store.update({ defaultPermissionMode: "unknown" })).toThrow();
   expect(() => store.update({ version: "1.0.0" })).toThrow();
   expect(existsSync(path)).toBe(false);
   writeFileSync(path, "invalid json");
@@ -107,6 +112,7 @@ it("serves and saves preferences through the guarded API and notifies the deskto
       language: "en",
       ignoreCertificateErrors: true,
       cacheCleanupDays: 7,
+      defaultPermissionMode: "workspace",
     });
     const rejected = await app.request("/api/preferences", {
       method: "PUT",
@@ -133,6 +139,7 @@ it("preserves all fields across concurrent partial API requests", async () => {
         { language: "en" },
         { ignoreCertificateErrors: true },
         { cacheCleanupDays: 14 },
+        { defaultPermissionMode: "full" },
       ].map((body) =>
         app.request("/api/preferences", {
           method: "PUT",
@@ -147,6 +154,7 @@ it("preserves all fields across concurrent partial API requests", async () => {
       language: "en",
       ignoreCertificateErrors: true,
       cacheCleanupDays: 14,
+      defaultPermissionMode: "full",
     });
   } finally {
     await app.dispose();
