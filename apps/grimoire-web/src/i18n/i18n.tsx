@@ -179,12 +179,11 @@ const en = {
     "Supports stdio and streamable HTTP. Server processes run outside the command sandbox. Read-only tools run directly; other calls follow the selected permission mode.",
   addMcp: "Add MCP server",
   noMcpServers: "No MCP servers configured.",
-  discoveredTools: "{count} tools discovered in open chats",
+  discoveredTools: "{count} tools discovered",
   invalidMcpConfig: "Enter a valid MCP server JSON object.",
   mcpServerConfig: "Server configuration (JSON)",
   mcpConfigHint:
     "For HTTP use url and headers. For stdio use command, args, env and cwd. Exposure supports direct, deferred, codemode and hidden.",
-  availableIntegrationTools: "Available integration tools",
   skillsHint:
     "Automatically scans project .pi/skills, .agents/skills and installed Pi packages. Use /skill:name followed by your task, or let the model select a skill.",
   skillDirectories: "Additional Skill directories",
@@ -649,12 +648,11 @@ const zh: Record<TranslationKey, string> = {
     "支持 stdio 和 Streamable HTTP。服务进程独立于命令沙箱运行；只读工具直接执行，其他调用遵循当前权限模式。",
   addMcp: "添加 MCP 服务",
   noMcpServers: "还没有配置 MCP 服务。",
-  discoveredTools: "已在打开的聊天中发现 {count} 个工具",
+  discoveredTools: "已发现 {count} 个工具",
   invalidMcpConfig: "请输入有效的 MCP 服务 JSON 对象。",
   mcpServerConfig: "服务配置（JSON）",
   mcpConfigHint:
     "HTTP 使用 url、headers；stdio 使用 command、args、env 和 cwd。exposure 支持 direct、deferred、codemode 和 hidden。",
-  availableIntegrationTools: "可用扩展工具",
   skillsHint:
     "自动扫描项目中的 .pi/skills、.agents/skills 及已安装的 Pi 插件。输入 /skill:名称 加任务即可调用，也可让模型选择技能。",
   skillDirectories: "额外 Skill 目录",
