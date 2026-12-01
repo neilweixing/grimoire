@@ -298,7 +298,7 @@ export function Select({
                   {option.description && (
                     <span
                       className={
-                        "select-option-description block overflow-hidden text-ellipsis whitespace-nowrap mt-[3px] text-[11px] text-text"
+                        "select-option-description block overflow-hidden text-ellipsis whitespace-nowrap mt-[3px] text-[12px] leading-[18px] text-text"
                       }
                     >
                       {option.description}

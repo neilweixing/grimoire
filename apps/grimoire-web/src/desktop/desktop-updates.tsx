@@ -351,7 +351,7 @@ export function AppVersion() {
   const { t } = useI18n();
   const { state } = useDesktopUpdates();
   return (
-    <div className={"settings-version text-muted text-[13px]"}>
+    <div className={"settings-version text-muted text-[12px] leading-[18px]"}>
       {t("currentVersion").replace(
         "{version}",
         state?.currentVersion || import.meta.env.VITE_APP_VERSION,

@@ -35,21 +35,26 @@ Essential text must remain readable: check normal text against a 4.5:1 contrast 
 
 Use the shared system sans-serif stack from `tailwind.css` for interface and conversation text: `system-ui`, platform UI fonts, and local Chinese sans-serif fallbacks for macOS, Windows, and Linux. Do not download fonts at runtime or introduce per-module typefaces. Keep code in the separate system monospace stack, with local Chinese sans-serif fallbacks before generic `monospace` to avoid serif Chinese fallback on Windows. Actual glyphs may differ between operating systems; keep font sizes, weights, and role hierarchy consistent.
 
+Compact Settings roles apply to every tab, including nested provider forms, MCP and Skill lists, and cache controls.
+
 Sizes are CSS pixels at normal browser zoom. Use weights supported by the font; ordinary content is 400, labels/actions may be 500, and headings may be 600. Do not bold whole settings pages or selected chat text to compensate for a missing layout hierarchy.
 
-| Role                                    | Font size / line height | Weight  | Applies to                                              |
-| --------------------------------------- | ----------------------- | ------- | ------------------------------------------------------- |
-| Page title                              | 24 / 32                 | 600     | Standalone page heading                                 |
-| Dialog or settings title                | 20 / 28                 | 600     | Modal title, settings content title                     |
-| Content section title                   | 18 / 26                 | 500–600 | A major section within a content page                   |
-| Small group heading                     | 14 / 20                 | 500–600 | General/Security groups and compact form groups         |
-| Conversation body                       | 14 / 24                 | 400     | Both assistant replies and user messages                |
-| Composer text                           | 14 / 22                 | 400     | Draft and placeholder                                   |
-| Navigation                              | 13 / 20                 | 400–500 | New chat, Projects, Recent, Settings, project/chat rows |
-| Settings rows and field labels          | 14 / 20                 | 400–500 | Labels, provider names, setting values                  |
-| Buttons, inputs, selects, and menu rows | 14 / 20                 | 400–500 | Shared application controls                             |
-| Supporting text                         | 12 / 18                 | 400     | Helpful hints, secondary paths, secondary model IDs     |
-| Compact telemetry                       | 12 / 16                 | 400     | Token/speed/context metrics and short metadata          |
+| Role                                    | Font size / line height | Weight  | Applies to                                               |
+| --------------------------------------- | ----------------------- | ------- | -------------------------------------------------------- |
+| Page title                              | 24 / 32                 | 600     | Standalone page heading                                  |
+| Dialog or settings title                | 20 / 28                 | 600     | Modal title, settings content title                      |
+| Content section title                   | 18 / 26                 | 500–600 | A major section within a content page                    |
+| Settings category heading               | 16 / 24                 | 600     | Permissions, General, Security, and Storage categories   |
+| Small group heading                     | 14 / 20                 | 500–600 | Compact form groups                                      |
+| Conversation body                       | 14 / 24                 | 400     | Both assistant replies and user messages                 |
+| Composer text                           | 14 / 22                 | 400     | Draft and placeholder                                    |
+| Navigation                              | 13 / 20                 | 400–500 | New chat, Projects, Recent, Settings, project/chat rows  |
+| Standard form labels and values         | 14 / 20                 | 400–500 | Labels, provider names, setting values                   |
+| Settings control                        | 12 / 20                 | 400     | Settings inputs, dropdowns, buttons, and choice controls |
+| Settings item label                     | 13 / 20                 | 400–500 | Labels and names in General, Providers, MCP, and Skills  |
+| Buttons, inputs, selects, and menu rows | 14 / 20                 | 400–500 | Shared application controls                              |
+| Supporting text                         | 12 / 18                 | 400     | Helpful hints, secondary paths, secondary model IDs      |
+| Compact telemetry                       | 12 / 16                 | 400     | Token/speed/context metrics and short metadata           |
 
 Recent chat rows use 32px content height (6px vertical padding around the 20px line), 1px top/bottom margins, and a 30px delete target. Preserve the 13px sidebar font and single-line ellipsis. Recent rows show a background on hover or visible keyboard focus only; current-chat selection is highlighted only under its project. Both lists share a trailing action slot: running chats show a subdued 13px spinner (one rotation every 2 seconds), replaced by Delete on row hover or visible keyboard focus. Keep Delete visible on touch devices and respect reduced motion. Current-chat execution follows the native runtime immediately; other chats refresh from server thread metadata. Each expanded project initially renders its five most recently updated chats; Show all mounts the remaining cached metadata rows on demand and Show fewer restores the five-row preview. Keep expansion independent per project, omit the toggle at five or fewer chats, and never fetch message bodies for sidebar previews.
 
@@ -121,6 +126,8 @@ Use the application-wide scrollbar rules from `tailwind.css`: thin native scroll
 Keep this treatment consistent in the sidebar, chat viewport, settings, dropdown lists, and code/output panels. Do not give each area its own scrollbar color, hide scrolling with `scrollbar-width: none`, or change scrollbar width on hover. Style existing overflow; do not force `overflow: scroll` or add empty-draft composer scrollbars to make the style visible.
 
 ### Settings row spacing
+
+Keep category headings visibly larger than the setting labels they contain: 16px / 24px semibold for categories such as Permissions, and 13px / 20px for Settings item labels such as Default approval mode. Do not invert this hierarchy by shrinking a category into a caption or enlarging a single setting label. Settings inputs, dropdown triggers and options, buttons, and choice controls share the compact 12px / 20px size. Supporting metadata and status text use 12px / 18px. Apply these roles to provider forms and cards, MCP forms, Skill lists, and desktop cache controls. Do not enlarge individual controls with row-specific overrides or shrink labels, actions, and metadata to 9–11px. Settings page titles use 20px / 28px semibold text, including at constrained widths, and settings navigation uses 13px / 20px. General settings show headings, labels, and controls without explanatory paragraphs; retain validation errors and necessary operation status feedback. Apply the same sizes in both languages and appearances.
 
 In General settings, keep 16px of vertical space between adjacent preference rows, 12px between a category heading and its first row, and 24px before the next category. Align labels and controls vertically, and align controls to a common right edge. Do not stack outlined selects edge to edge or simulate separation with a new card/background. Preserve the same rhythm when labels wrap and in both languages and appearances.
 
