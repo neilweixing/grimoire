@@ -24,6 +24,8 @@ export class RunMetricsCollector {
   private outputTokens = 0;
   private cacheReadTokens = 0;
   private cacheWriteTokens = 0;
+  private cacheInputTokens = 0;
+  private reportedCacheReadTokens = 0;
   private modelDurationMs = 0;
   private contextInputTokens: number | null = null;
 
@@ -41,7 +43,10 @@ export class RunMetricsCollector {
     const usage =
       record(data?.usage) ??
       record(record(data?.response)?.usage) ??
-      record(record(data?.message)?.usage);
+      record(record(data?.message)?.usage) ??
+      (Array.isArray(data?.choices)
+        ? record(record(data.choices[0])?.usage)
+        : undefined);
     if (!usage) return;
     this.inputReported ||=
       count(usage.input_tokens) || count(usage.prompt_tokens);
@@ -49,7 +54,6 @@ export class RunMetricsCollector {
       count(usage.output_tokens) || count(usage.completion_tokens);
     this.cacheReported ||=
       count(usage.cache_read_input_tokens) ||
-      count(usage.cache_creation_input_tokens) ||
       count(usage.prompt_cache_hit_tokens) ||
       count(usage.cached_tokens) ||
       count(record(usage.input_tokens_details)?.cached_tokens) ||
@@ -80,6 +84,11 @@ export class RunMetricsCollector {
     this.contextInputTokens = this.inputReported
       ? usage.input + usage.cacheRead + usage.cacheWrite
       : null;
+    if (this.inputReported && this.cacheReported) {
+      this.cachedCalls++;
+      this.cacheInputTokens += usage.input + usage.cacheRead + usage.cacheWrite;
+      this.reportedCacheReadTokens += usage.cacheRead;
+    }
     if (this.inputReported && this.outputReported) {
       this.reportedCalls++;
       this.inputTokens += usage.input;
@@ -88,7 +97,6 @@ export class RunMetricsCollector {
       this.cacheWriteTokens += usage.cacheWrite;
       this.totalTokens +=
         usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
-      if (this.cacheReported) this.cachedCalls++;
     }
     return true;
   }
@@ -98,6 +106,7 @@ export class RunMetricsCollector {
       model: this.model,
       providerId: this.providerId,
       modelCalls: this.modelCalls,
+      completedCalls: this.completedCalls,
       toolCalls: this.toolCalls,
       totalTokens: this.reportedCalls ? this.totalTokens : null,
       inputTokens: this.reportedCalls ? this.inputTokens : null,
@@ -110,6 +119,11 @@ export class RunMetricsCollector {
         this.completedCalls === this.modelCalls,
       cacheComplete:
         this.completedCalls > 0 && this.cachedCalls === this.modelCalls,
+      cacheUsage: {
+        calls: this.cachedCalls,
+        inputTokens: this.cacheInputTokens,
+        readTokens: this.reportedCacheReadTokens,
+      },
       modelDurationMs: this.completedCalls ? this.modelDurationMs : null,
       durationMs: Math.max(0, this.now() - this.startedAt),
       contextWindow: this.contextWindow,

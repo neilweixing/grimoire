@@ -17,20 +17,25 @@ export function observeExtensionNotifications(
     )
       return ctx;
     const extensionContext = ctx as T & ExtensionContext;
-    const ui = new Proxy(extensionContext.ui, {
-      get(target, key) {
-        if (key !== "notify") return Reflect.get(target, key);
-        return (
-          message: string,
-          type: "info" | "warning" | "error" = "info",
-        ) => {
-          report(extensionContext.sessionManager.getSessionId(), message, type);
-          target.notify(message, type);
-        };
-      },
-    });
+    const ui = () =>
+      new Proxy(extensionContext.ui, {
+        get(target, key) {
+          if (key !== "notify") return Reflect.get(target, key);
+          return (
+            message: string,
+            type: "info" | "warning" | "error" = "info",
+          ) => {
+            report(
+              extensionContext.sessionManager.getSessionId(),
+              message,
+              type,
+            );
+            target.notify(message, type);
+          };
+        },
+      });
     return new Proxy(ctx, {
-      get: (target, key) => (key === "ui" ? ui : Reflect.get(target, key)),
+      get: (target, key) => (key === "ui" ? ui() : Reflect.get(target, key)),
     });
   };
   return {

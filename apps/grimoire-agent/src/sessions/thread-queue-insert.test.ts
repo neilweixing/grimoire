@@ -3,22 +3,27 @@ import { PiThreadSupervisor } from "@assistant-ui/react-pi/node";
 import type { PiClientEvent, PiThreadSnapshot } from "@assistant-ui/react-pi";
 import { GrimoireThreadSupervisor } from "./thread-supervisor";
 import { InputSources } from "./input-sources";
+import type { ExtensionLifecycle } from "../extensions/lifecycle";
 
 const supervisors: GrimoireThreadSupervisor[] = [];
 afterEach(async () => {
   for (const supervisor of supervisors.splice(0)) await supervisor.dispose();
   vi.restoreAllMocks();
 });
-async function fixture() {
-  let listener: (event: PiClientEvent) => void = () => {};
+async function fixture(extensions: ExtensionLifecycle = {}) {
+  const listeners = new Map<string, Set<(event: PiClientEvent) => void>>();
   vi.spyOn(PiThreadSupervisor.prototype, "getThread").mockResolvedValue({
     metadata: { id: "thread", status: "running" },
     messages: [],
   } as PiThreadSnapshot);
   vi.spyOn(PiThreadSupervisor.prototype, "subscribe").mockImplementation(
-    (_id, callback) => {
-      listener = callback;
-      return () => {};
+    (id, callback) => {
+      const current = listeners.get(id) ?? new Set();
+      current.add(callback);
+      listeners.set(id, current);
+      return () => {
+        current.delete(callback);
+      };
     },
   );
   const clear = vi
@@ -35,6 +40,7 @@ async function fixture() {
     new InputSources(),
     "fixture",
     () => {},
+    extensions,
   );
   supervisors.push(supervisor);
   await supervisor.sendMessage("thread", { content: "Start" });
@@ -44,9 +50,60 @@ async function fixture() {
     send,
     clear,
     cancel,
-    emit: (event: Partial<PiClientEvent>) => listener(event as PiClientEvent),
+    emit: (event: Partial<PiClientEvent>) => {
+      for (const listener of listeners.get(event.threadId ?? "thread") ?? [])
+        listener(event as PiClientEvent);
+    },
   };
 }
+
+it("wakes cancelled settlement waits without releasing fresh input or blocking other chats", async () => {
+  const { supervisor, send, emit } = await fixture();
+  emit({ type: "agent_end" });
+  const waiting = supervisor.sendMessage("thread", {
+    content: "Cancelled input",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(send).toHaveBeenCalledOnce();
+  await supervisor.cancelRun("thread");
+  await waiting;
+  const fresh = supervisor.sendMessage("thread", { content: "New input" });
+  await supervisor.sendMessage("other-thread", {
+    content: "Independent input",
+  });
+  expect(send.mock.calls.map(([, input]) => input.content)).toEqual([
+    "Start",
+    "Independent input",
+  ]);
+  emit({ type: "agent_settled" });
+  await fresh;
+  expect(send.mock.calls.map(([, input]) => input.content)).toEqual([
+    "Start",
+    "Independent input",
+    "New input",
+  ]);
+});
+
+it("does not wait for settlement after a cold send cancelled before startup", async () => {
+  const { supervisor, send, emit } = await fixture();
+  emit({ type: "agent_end", cancelledBeforeStart: true });
+  await supervisor.sendMessage("thread", { content: "New request" });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("rechecks Stop after a settlement notification before dispatching input", async () => {
+  const { supervisor, send, emit } = await fixture();
+  emit({ type: "agent_end" });
+  const waiting = supervisor.sendMessage("thread", {
+    content: "Must not start",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  emit({ type: "agent_settled" });
+  const stopping = Promise.resolve().then(() => supervisor.cancelRun("thread"));
+  await Promise.all([waiting, stopping]);
+  expect(send).toHaveBeenCalledOnce();
+});
+
 it("interrupts a model-only wait before sending the queued correction", async () => {
   const { supervisor, send, cancel } = await fixture();
   expect(await supervisor.insertQueue("thread")).toEqual({
@@ -153,6 +210,88 @@ it("drops a send stopped before its queue action starts", async () => {
   expect(send).toHaveBeenCalledOnce();
 });
 
+it("cancels native work and invalidates waiting input even if an extension cannot save its pause", async () => {
+  const failure = new Error("Plan persistence failed");
+  const { supervisor, cancel, send } = await fixture({
+    onCancel: () => {
+      throw failure;
+    },
+  });
+  const waiting = supervisor.sendMessage("thread", {
+    content: "Must not start",
+  });
+  await expect(supervisor.cancelRun("thread")).rejects.toBe(failure);
+  await waiting;
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("keeps an explicitly cancelled custom run idle without hiding other errors", async () => {
+  const { supervisor, emit } = await fixture();
+  const events: PiClientEvent[] = [];
+  const unsubscribe = supervisor.subscribe("thread", (event) =>
+    events.push(event),
+  );
+  try {
+    await supervisor.cancelRun("thread");
+    emit({ type: "error", error: "Request aborted", seq: 1 });
+    expect(events).toEqual([]);
+    vi.mocked(PiThreadSupervisor.prototype.getThread).mockResolvedValue({
+      metadata: { id: "thread", status: "failed" },
+      lastError: "Request aborted",
+      messages: [{ role: "assistant", stopReason: "aborted" }],
+    } as PiThreadSnapshot);
+    expect(await supervisor.getThread("thread")).toMatchObject({
+      metadata: { status: "idle" },
+      lastError: undefined,
+    });
+    vi.spyOn(PiThreadSupervisor.prototype, "listThreads").mockResolvedValue([
+      { id: "thread", status: "failed" },
+    ]);
+    expect((await supervisor.listThreads())[0]?.status).toBe("idle");
+    emit({ type: "error", error: "Provider unavailable", seq: 2 });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ error: "Provider unavailable" });
+    await supervisor.sendMessage("thread", { content: "Explicit new request" });
+    emit({ type: "error", error: "Request aborted", seq: 3 });
+    expect(events).toHaveLength(2);
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("recognizes a stream termination reported by an aborted custom response", async () => {
+  const { supervisor, emit } = await fixture();
+  const events: PiClientEvent[] = [];
+  const unsubscribe = supervisor.subscribe("thread", (event) =>
+    events.push(event),
+  );
+  const error =
+    "OpenAI Responses stream ended before a terminal response event";
+  const message = {
+    role: "assistant",
+    stopReason: "aborted",
+    errorMessage: error,
+  };
+  try {
+    await supervisor.cancelRun("thread");
+    emit({ type: "message_end", message: message as never, seq: 1 });
+    emit({ type: "error", error, seq: 2 });
+    expect(events.map((event) => event.type)).toEqual(["message_end"]);
+    vi.mocked(PiThreadSupervisor.prototype.getThread).mockResolvedValue({
+      metadata: { id: "thread", status: "failed" },
+      messages: [message],
+      lastError: error,
+    } as PiThreadSnapshot);
+    expect(await supervisor.getThread("thread")).toMatchObject({
+      metadata: { status: "idle" },
+      lastError: undefined,
+    });
+  } finally {
+    unsubscribe();
+  }
+});
+
 it("takes back waiting sends once with native queue messages without dispatching them", async () => {
   const { supervisor, send, clear, cancel } = await fixture();
   let release!: () => void;
@@ -179,7 +318,7 @@ it("takes back waiting sends once with native queue messages without dispatching
       .mockResolvedValue({ steering: [], followUp: ["Native queue"] });
     expect(await supervisor.clearQueue("thread")).toEqual({
       steering: ["Urgent"],
-      followUp: ["Native queue", "/skill:fixture Original input"],
+      followUp: ["Native queue", "Earlier", "/skill:fixture Original input"],
     });
     expect(cancel).not.toHaveBeenCalled();
     clear.mockResolvedValue({ steering: [], followUp: [] });
@@ -191,7 +330,6 @@ it("takes back waiting sends once with native queue messages without dispatching
       content: "After edit",
       streamingBehavior: "followUp",
     });
-    release();
     await Promise.all([first, later, urgent, fresh]);
     expect(send.mock.calls.map(([, input]) => input.content)).toEqual([
       "Start",
@@ -201,5 +339,158 @@ it("takes back waiting sends once with native queue messages without dispatching
   } finally {
     release();
     await Promise.allSettled([first, later, urgent]);
+  }
+});
+
+it("releases stopped host preparation before accepting fresh input", async () => {
+  const { supervisor, send } = await fixture();
+  let entered = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = supervisor.sendMessage(
+    "thread",
+    { content: "Old preparing input" },
+    async () => {
+      entered = true;
+      await gate;
+    },
+  );
+  let fresh: Promise<void> | undefined;
+  try {
+    await vi.waitFor(() => expect(entered).toBe(true));
+    await supervisor.cancelRun("thread");
+    fresh = supervisor.sendMessage("thread", { content: "Fresh input" });
+    await vi.waitFor(
+      () =>
+        expect(send).toHaveBeenLastCalledWith("thread", {
+          content: "Fresh input",
+        }),
+      { timeout: 300 },
+    );
+  } finally {
+    release();
+    await Promise.allSettled([pending, fresh]);
+  }
+});
+
+it("waits for an already-started model refresh before fresh input after Stop", async () => {
+  const { supervisor, send } = await fixture();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const changing = vi
+    .spyOn(PiThreadSupervisor.prototype, "setModel")
+    .mockImplementationOnce(() => gate);
+  const pending = supervisor.sendMessage(
+    "thread",
+    { content: "Cancelled request" },
+    async (valid) => {
+      await supervisor.setModel(
+        "thread",
+        { provider: "fixture", modelId: "model-a" },
+        valid,
+      );
+    },
+  );
+  let fresh: Promise<void> | undefined;
+  try {
+    await vi.waitFor(() => expect(changing).toHaveBeenCalledOnce());
+    await supervisor.cancelRun("thread");
+    await pending;
+    fresh = supervisor.sendMessage("thread", { content: "Fresh request" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(send).toHaveBeenCalledOnce();
+    release();
+    await fresh;
+    expect(send).toHaveBeenLastCalledWith("thread", {
+      content: "Fresh request",
+    });
+  } finally {
+    release();
+    await Promise.allSettled([pending, fresh]);
+  }
+});
+
+it("serializes recovery per chat and returns each recovered lane only once", async () => {
+  const onQueueCleared = vi.fn().mockImplementationOnce(() => {
+    throw new Error("Take-back completion failed");
+  });
+  const { supervisor, send, clear } = await fixture({ onQueueCleared });
+  clear
+    .mockReset()
+    .mockResolvedValue({ steering: ["Urgent"], followUp: ["Queued"] });
+  await expect(supervisor.clearQueue("thread")).rejects.toThrow(
+    "Take-back completion failed",
+  );
+  let release!: () => void;
+  const gate = new Promise<{ steering: string[]; followUp: string[] }>(
+    (resolve) => {
+      release = () => resolve({ steering: [], followUp: [] });
+    },
+  );
+  clear
+    .mockReset()
+    .mockImplementationOnce(() => gate)
+    .mockResolvedValue({ steering: [], followUp: [] });
+  const first = supervisor.clearQueue("thread");
+  const second = supervisor.clearQueue("thread");
+  try {
+    expect(clear).toHaveBeenCalledOnce();
+    expect(await supervisor.clearQueue("other-thread")).toEqual({
+      steering: [],
+      followUp: [],
+    });
+    expect(clear).toHaveBeenCalledTimes(2);
+    release();
+    expect(await Promise.all([first, second])).toEqual([
+      { steering: ["Urgent"], followUp: ["Queued"] },
+      { steering: [], followUp: [] },
+    ]);
+    expect(send).toHaveBeenCalledOnce();
+  } finally {
+    release();
+    await Promise.allSettled([first, second]);
+  }
+});
+
+it("keeps host input recoverable when native queue retrieval fails", async () => {
+  const { supervisor, clear } = await fixture();
+  let entered = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = supervisor.sendMessage(
+    "thread",
+    { content: "Recover this waiting input" },
+    async () => {
+      entered = true;
+      await gate;
+    },
+  );
+  try {
+    await vi.waitFor(() => expect(entered).toBe(true));
+    clear
+      .mockReset()
+      .mockRejectedValueOnce(new Error("Native queue unavailable"))
+      .mockResolvedValue({ steering: [], followUp: [] });
+    await expect(supervisor.clearQueue("thread")).rejects.toThrow(
+      "Native queue unavailable",
+    );
+    await pending;
+    expect(await supervisor.clearQueue("thread")).toEqual({
+      steering: [],
+      followUp: ["Recover this waiting input"],
+    });
+    expect(await supervisor.clearQueue("thread")).toEqual({
+      steering: [],
+      followUp: [],
+    });
+  } finally {
+    release();
+    await pending;
   }
 });

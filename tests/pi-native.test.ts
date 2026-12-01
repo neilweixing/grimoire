@@ -16,6 +16,7 @@ import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 import { activityDurations } from "../apps/grimoire-web/src/chat/activity-timing";
+import { threadMetricsResponseSchema } from "../packages/grimoire-core/src/metrics";
 import {
   findUserQuestion,
   type AskUserInput,
@@ -331,6 +332,7 @@ it("uses native tools, persists sessions, and records real usage after one-time 
     "inspect_dataset",
     "ls",
     "read",
+    "update_plan",
     "write",
   ]);
   const request = pending.hostUiRequests![0];
@@ -372,6 +374,18 @@ it("uses native tools, persists sessions, and records real usage after one-time 
     totalTokens: 220,
     usageComplete: true,
     cacheReadTokens: 40,
+  });
+  const metricsResponse = threadMetricsResponseSchema.parse(
+    await (await routes.request(`/threads/${id}/metrics`)).json(),
+  );
+  expect(metricsResponse.runs[0]).toMatchObject({
+    completedCalls: 2,
+    cacheUsage: { calls: 2, readTokens: 40 },
+  });
+  expect(metricsResponse.model).toEqual({
+    providerId: "fixture",
+    modelId: "test-model",
+    contextWindow: 1000,
   });
   expect(
     readFileSync(join(directory, "pi", "audit.jsonl"), "utf8"),

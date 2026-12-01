@@ -146,6 +146,50 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
   app.get("/threads/:id", async (c) =>
     c.json(await (await service(c).supervisor()).getThread(c.req.param("id"))),
   );
+  app.get("/threads/:id/plan", async (c) => {
+    const current = service(c);
+    const id = c.req.param("id");
+    const snapshot = await (await current.supervisor()).getThread(id);
+    return c.json({
+      plan: current.extensions.planning.getPlan(
+        id,
+        snapshot.metadata.sessionFile,
+      ),
+    });
+  });
+  app.post("/threads/:id/plan/resume", async (c) => {
+    const id = c.req.param("id");
+    const current = service(c);
+    const client = await current.supervisor();
+    let unavailable = false;
+    await client.sendMessage(
+      id,
+      {
+        content: c.req.header("accept-language")?.startsWith("en")
+          ? "Continue the saved task plan from the first unfinished step."
+          : "请继续已保存的任务计划，从第一个未完成步骤开始。",
+      },
+      async (valid) => {
+        await idle(id, c);
+        if (!valid()) return false;
+        const snapshot = await client.getThread(id);
+        if (!valid()) return false;
+        const plan = current.extensions.planning.getPlan(
+          id,
+          snapshot.metadata.sessionFile,
+        );
+        if (!plan || plan.status === "completed") {
+          unavailable = true;
+          return false;
+        }
+        await current.prepareIntegrations(id, valid);
+        if (valid()) current.locale(id, c.req.header("accept-language"));
+      },
+    );
+    if (unavailable)
+      return c.json({ error: "There is no unfinished plan to resume." }, 409);
+    return c.body(null, 204);
+  });
   app.patch("/threads/:id", async (c) => {
     const { title } = z
       .object({ title: z.string().trim().min(1).max(200) })
@@ -165,9 +209,13 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
       .strict()
       .parse(await c.req.json());
     const id = c.req.param("id");
-    await service(c).prepareIntegrations(id);
-    service(c).locale(id, c.req.header("accept-language"));
-    await (await service(c).supervisor()).sendMessage(id, input);
+    const current = service(c);
+    await (
+      await current.supervisor()
+    ).sendMessage(id, input, async (valid) => {
+      await current.prepareIntegrations(id, valid);
+      if (valid()) current.locale(id, c.req.header("accept-language"));
+    });
     return c.body(null, 204);
   });
   app.post("/threads/:id/cancel", async (c) => {
@@ -228,8 +276,16 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
     return c.json(service(c).execution(c.req.param("id")));
   });
   app.get("/threads/:id/metrics", async (c) => {
-    await (await service(c).supervisor()).getThread(c.req.param("id"));
-    return c.json({ runs: service(c).getMetrics(c.req.param("id")) });
+    const current = service(c);
+    const id = c.req.param("id");
+    const snapshot = await (await current.supervisor()).getThread(id);
+    return c.json({
+      runs: current.getMetrics(id),
+      model: current.metricsModel(
+        snapshot.metadata.config?.provider,
+        snapshot.metadata.config?.modelId,
+      ),
+    });
   });
   app.post("/threads/:id/title", async (c) =>
     c.json({ title: await service(c).generateTitle(c.req.param("id")) }),

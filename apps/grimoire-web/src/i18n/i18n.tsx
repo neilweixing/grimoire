@@ -2,6 +2,26 @@ import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useUserPreferences } from "../settings/preferences";
 
 const en = {
+  taskPlan: "Task plan",
+  planActive: "In progress",
+  planPaused: "Paused",
+  planCompleted: "Completed",
+  planPause: "Pause",
+  planResume: "Continue",
+  planStepPending: "Pending",
+  planStepActive: "In progress",
+  planStepCompleted: "Completed",
+  planStepBlocked: "Blocked",
+  planStopped: "Stopped. Continue when you are ready.",
+  planRestored: "Saved progress restored. Continue when you are ready.",
+  planModelChanged:
+    "Model changed. Continue with the saved plan when you are ready.",
+  planWaiting: "Waiting for input or an unresolved prerequisite.",
+  planError: "Automatic continuation paused after an error or denied action.",
+  planNoProgress:
+    "Automatic continuation paused. Review the remaining work before continuing.",
+  planLoadFailed:
+    "Could not refresh the plan. Displayed progress may be out of date.",
   reasoningDetails: "Reasoning",
   activityDetails: "Progress",
   activityElapsed: "Took {duration}",
@@ -303,6 +323,7 @@ const en = {
   rounds: "turns",
   steps: "steps",
   cacheHit: "cache hit",
+  metricsPartial: "partial",
   context: "context",
   lastInput: "Last input",
   contextUnknown:
@@ -314,9 +335,9 @@ const en = {
   metricsTokensHint:
     "Cumulative model input and output tokens, including repeated inputs. ≥ means some requests did not report usage.",
   metricsCacheHint:
-    "Cache-read tokens divided by uncached input plus cache reads and writes. Requires explicit cache data from the provider.",
+    "Cache-read tokens divided by input tokens for requests that explicitly reported cache reads. Partial means some requests are not covered; missing data is not zero.",
   metricsContextHint:
-    "Last request input / model context window. Does not include the unsent draft.",
+    "Last request input for the selected model / its known context window. Hidden after switching models until matching usage is available. Excludes the unsent draft.",
   contextWindow: "Context window (tokens, optional)",
   contextWindowPlaceholder: "Use SDK catalog when available",
   contextWindowHint:
@@ -442,6 +463,23 @@ const en = {
 
 type TranslationKey = keyof typeof en;
 const zh: Record<TranslationKey, string> = {
+  taskPlan: "任务计划",
+  planActive: "进行中",
+  planPaused: "已暂停",
+  planCompleted: "已完成",
+  planPause: "暂停",
+  planResume: "继续",
+  planStepPending: "待执行",
+  planStepActive: "执行中",
+  planStepCompleted: "已完成",
+  planStepBlocked: "受阻",
+  planStopped: "已停止，可以在准备好后继续。",
+  planRestored: "已恢复保存的进度，点击继续后才会执行。",
+  planModelChanged: "模型已切换，可以继续执行已保存的计划。",
+  planWaiting: "正在等待补充信息或解决前置问题。",
+  planError: "执行出错或操作被拒绝，已暂停自动推进。",
+  planNoProgress: "已暂停自动推进，请检查剩余任务后继续。",
+  planLoadFailed: "无法刷新计划，当前显示的进度可能不是最新状态。",
   reasoningDetails: "思考过程",
   activityDetails: "执行进展",
   activityElapsed: "用时 {duration}",
@@ -725,6 +763,7 @@ const zh: Record<TranslationKey, string> = {
   rounds: "轮",
   steps: "步",
   cacheHit: "缓存命中",
+  metricsPartial: "部分",
   context: "上下文",
   lastInput: "上次输入",
   contextUnknown: "上下文窗口未知，可在供应商设置中补填。",
@@ -735,8 +774,9 @@ const zh: Record<TranslationKey, string> = {
   metricsTokensHint:
     "累计模型输入和输出 Token，重复输入也计入；≥ 表示部分请求未返回用量。",
   metricsCacheHint:
-    "缓存读取 Token /（未缓存输入 + 缓存读取 + 缓存写入），需要供应商明确返回缓存数据。",
-  metricsContextHint: "上次请求输入 / 模型上下文窗口，不含当前尚未发送的草稿。",
+    "仅对明确返回缓存读取数据的请求计算命中率；部分表示未覆盖全部请求，缺失数据不视为零。",
+  metricsContextHint:
+    "当前模型上次请求输入 / 已知上下文容量。换模型后等待对应请求数据，不含未发送草稿。",
   contextWindow: "上下文窗口（Token，可选）",
   contextWindowPlaceholder: "留空时使用 SDK 目录中的窗口大小",
   contextWindowHint:

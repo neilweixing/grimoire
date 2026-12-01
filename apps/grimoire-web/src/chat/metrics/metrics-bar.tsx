@@ -28,7 +28,7 @@ export function MetricsBar({ metrics }: { metrics: ConversationMetrics }) {
   const stepLabel = `${metrics.rounds} ${t("rounds")} ${steps} ${t("steps")}`;
   const speedLabel = `${metrics.tokensPerSecond === null ? "—" : number.format(metrics.tokensPerSecond)} tok/s`;
   const tokenLabel = `${total} tok`;
-  const cacheLabel = `${t("cacheHit")} ${metrics.cacheHitRate === null ? "—" : `${number.format(metrics.cacheHitRate * 100)}%`}`;
+  const cacheLabel = `${t("cacheHit")} ${metrics.cacheHitRate === null ? "-" : `${number.format(metrics.cacheHitRate * 100)}%${metrics.cacheComplete ? "" : ` (${t("metricsPartial")})`}`}`;
   const contextLabel = `${t("context")} ${metrics.contextUsedPercent === null ? "—" : `${number.format(metrics.contextUsedPercent)}%`}`;
   return (
     <div
