@@ -1,6 +1,7 @@
 import { providerRuntime } from "../providers/agent.js";
 import type { StoredProvider } from "../providers/settings.js";
 import { normalizeContext } from "@earendil-works/pi-ai";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
 export type TitleDiagnostics = {
   outcome: "generated" | "failed" | "cancelled";
@@ -34,6 +35,7 @@ export async function generateQueryTitle(
   provider: StoredProvider | undefined,
   query: string,
   signal?: AbortSignal,
+  authRuntime?: ModelRuntime,
 ): Promise<TitleGenerationResult> {
   const fallback = provisionalTitle(query);
   const started = performance.now();
@@ -66,7 +68,13 @@ export async function generateQueryTitle(
         );
   let parsing = false;
   try {
-    const { model, streamFn } = providerRuntime(provider);
+    const { model, streamFn } = providerRuntime(
+      provider,
+      "zh",
+      "off",
+      undefined,
+      authRuntime,
+    );
     const timestamp = Date.now();
     const stream = streamFn(
       model,

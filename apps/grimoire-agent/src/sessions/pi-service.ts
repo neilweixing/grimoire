@@ -132,6 +132,7 @@ export class PiService {
   private readonly titleTasks = new Map<string, Promise<string>>();
   private readonly titleWrites = new Map<string, Promise<unknown>>();
   private modelRuntime?: ModelRuntime;
+  private authRuntime?: ModelRuntime;
   private closed = false;
   private readonly titleAbort = new AbortController();
   constructor(
@@ -329,6 +330,7 @@ export class PiService {
     );
   }
   private async initialize() {
+    this.authRuntime = await this.settings.auth.runtime();
     this.modelRuntime = await ModelRuntime.create({
       modelsPath: null,
       authPath: join(this.agentDir, "auth.json"),
@@ -552,7 +554,13 @@ export class PiService {
       this.catalogs.set(entry.id, ids);
       const models = [...ids].map((id) => {
         const selected = selectProviderModel(provider, id);
-        const { model } = providerRuntime(selected);
+        const { model } = providerRuntime(
+          selected,
+          "zh",
+          "off",
+          undefined,
+          this.authRuntime,
+        );
         return {
           ...model,
           reasoning: modelThinkingLevels(selected).some(
@@ -561,7 +569,13 @@ export class PiService {
           contextWindow: modelContextWindow(selected) ?? model.contextWindow,
         };
       });
-      const { model, streamFn } = providerRuntime(provider);
+      const { model, streamFn } = providerRuntime(
+        provider,
+        "zh",
+        "off",
+        undefined,
+        this.authRuntime,
+      );
       this.modelRuntime.registerProvider(provider.id, {
         api: model.api,
         baseUrl: model.baseUrl,
@@ -808,6 +822,7 @@ export class PiService {
         ),
         query,
         this.titleAbort.signal,
+        this.authRuntime,
       );
       if (this.closed) return fallback;
       try {

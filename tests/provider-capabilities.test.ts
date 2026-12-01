@@ -73,7 +73,7 @@ describe("model capability configuration", () => {
       providerCatalog().providers.some(
         (provider) => provider.id === "openai-codex",
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("keeps Max from Pi's native model configuration", () => {

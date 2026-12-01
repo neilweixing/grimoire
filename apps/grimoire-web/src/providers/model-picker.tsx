@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import {
   DEMO_PROVIDER_ID,
+  isCodexProvider,
   thinkingLevelSchema,
   configuredModelIds,
   type ProviderSettings,
@@ -58,7 +59,11 @@ export function ModelPicker({
   const levels = thinkingLevelSchema.options.filter((level) =>
     settings.thinkingLevels?.includes(level),
   );
-  const selectedLevel = isDemo ? "off" : thinkingLevel;
+  const selectedLevel = isDemo
+    ? "off"
+    : isCodexProvider(active) && !levels.includes(thinkingLevel)
+      ? (levels[0] ?? "off")
+      : thinkingLevel;
   const busy = pending || selecting;
   const navigate = (next: ModelMenuPage) => {
     setPage(next);

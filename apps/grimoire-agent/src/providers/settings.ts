@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { ProviderAuthService } from "./provider-auth.js";
 import { defaultSettingsPath } from "../runtime-paths.js";
 import {
   DEMO_PROVIDER_ID,
@@ -20,11 +21,15 @@ type StoredSettings = {
 
 export class SettingsStore {
   private state: StoredSettings;
+  readonly auth: ProviderAuthService;
   constructor(
     private readonly filePath = process.env.GRIMOIRE_SETTINGS_FILE ||
       process.env.DATAPI_SETTINGS_FILE ||
       defaultSettingsPath,
   ) {
+    this.auth = new ProviderAuthService(
+      join(dirname(filePath), "provider-auth.json"),
+    );
     try {
       const parsed = JSON.parse(
         readFileSync(filePath, "utf8"),

@@ -1,3 +1,4 @@
+import { isCodexProvider } from "@grimoire/core";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -428,9 +429,11 @@ export function Settings({
                         }
                       >
                         <KeyRound size={11} />
-                        {provider.hasApiKey
-                          ? t("keyConfigured")
-                          : t("keyMissing")}
+                        {isCodexProvider(provider)
+                          ? t("codexSubscription")
+                          : provider.hasApiKey
+                            ? t("keyConfigured")
+                            : t("keyMissing")}
                       </span>
                     </div>
                     <div

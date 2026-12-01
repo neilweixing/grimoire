@@ -67,8 +67,24 @@ export const providerInputSchema = z
   .refine((value) => value.kind !== "native" || Boolean(value.nativeProvider), {
     message: "A native provider is required.",
     path: ["nativeProvider"],
-  });
+  })
+  .refine(
+    (value) =>
+      !(value.kind === "native" && value.nativeProvider === "openai-codex") ||
+      (!value.apiKey && !value.baseUrl),
+    {
+      message: "Codex subscriptions use native OAuth and the native endpoint.",
+      path: ["nativeProvider"],
+    },
+  );
 export type ProviderInput = z.infer<typeof providerInputSchema>;
+export function isCodexProvider(
+  provider?: Pick<ProviderInput, "kind" | "nativeProvider">,
+): boolean {
+  return (
+    provider?.kind === "native" && provider.nativeProvider === "openai-codex"
+  );
+}
 export function configuredModelIds(
   provider: Pick<ProviderInput, "model" | "models">,
 ): string[] {
@@ -98,6 +114,7 @@ export type ProviderCatalog = {
     id: string;
     name: string;
     baseUrl: string;
+    authType?: "oauth";
     models: ProviderModel[];
   }[];
 };
@@ -128,3 +145,21 @@ export const modelSelectionSchema = z.object({
   model: z.string().trim().min(1).max(200),
 });
 export const DEMO_PROVIDER_ID = "demo";
+
+export const providerLoginSchema = z
+  .object({ method: z.enum(["browser", "device_code"]) })
+  .strict();
+export const providerLoginInputSchema = z
+  .object({
+    promptId: z.string().uuid(),
+    value: z.string().trim().min(1).max(8192),
+  })
+  .strict();
+export type ProviderLogin = {
+  id: string;
+  status: "pending" | "complete" | "cancelled" | "failed";
+  url?: string;
+  deviceCode?: string;
+  promptId?: string;
+};
+export type ProviderAuthStatus = { authenticated: boolean };

@@ -1,3 +1,4 @@
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   thinkingLevelSchema,
   type ModelProbeResult,
@@ -32,6 +33,7 @@ function effortParameter(payload: unknown): string | undefined {
 export async function probeModel(
   provider: StoredProvider,
   signal?: AbortSignal,
+  authRuntime?: ModelRuntime,
 ): Promise<ModelProbeResult> {
   const known = knownModel(provider);
   const levels = known
@@ -78,6 +80,8 @@ export async function probeModel(
         },
         "en",
         level,
+        undefined,
+        authRuntime,
       );
       const stream = await streamFn(
         { ...model, maxTokens: Math.min(model.maxTokens, 2048) },

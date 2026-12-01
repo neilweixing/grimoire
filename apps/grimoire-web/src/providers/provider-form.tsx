@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
   thinkingLevelSchema,
+  isCodexProvider,
   configuredModelIds,
   type ModelCapabilities,
   type ModelProbeResult,
@@ -19,6 +20,7 @@ import {
   type PublicProvider,
   type ThinkingLevel,
 } from "@grimoire/core";
+import { CodexLogin } from "./codex-login";
 import { ConfirmDialog } from "../shared/ui/confirm-dialog";
 import { Select } from "../shared/ui/select";
 import { api } from "../shared/api/api";
@@ -63,6 +65,9 @@ export function ProviderForm({
           apiKey: "",
         },
   );
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const codex = isCodexProvider(form);
   const [editingModel, setEditingModel] = useState(provider?.model ?? "");
   const [probeConfirm, setProbeConfirm] = useState(false);
   const [probing, setProbing] = useState(false);
@@ -152,6 +157,8 @@ export function ProviderForm({
     request.current?.abort();
     setRemote([]);
     setError("");
+    setAuthenticated(false);
+    setAuthBusy(false);
     setForm(input);
     setEditingModel(input.model);
   };
@@ -243,6 +250,7 @@ export function ProviderForm({
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (codex && (!authenticated || authBusy)) return;
     void onSave(form);
   };
   const levels = override.thinkingLevels ??
@@ -251,6 +259,7 @@ export function ProviderForm({
     const next = levels.includes(level)
       ? levels.filter((item) => item !== level)
       : [...levels, level];
+    if (codex && !next.length) return;
     setOverride({ thinkingLevels: next.length ? next : ["off"] });
   };
   const numberPlaceholder = (value?: number) =>
@@ -347,10 +356,14 @@ export function ProviderForm({
                     ? [{ value: "openai", label: "OpenAI" }]
                     : catalog.map((item) => ({
                         value: item.id,
-                        label: item.name,
+                        label:
+                          item.authType === "oauth"
+                            ? t("codexSubscription")
+                            : item.name,
                       }))
                 }
                 onChange={(value) => {
+                  if (value === form.nativeProvider) return;
                   const selected = catalog.find((item) => item.id === value)!;
                   connect({
                     name: selected.name,
@@ -421,27 +434,34 @@ export function ProviderForm({
               </label>
             </>
           )}
-          <label
-            className={
-              "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
-            }
-          >
-            {t("apiKey")}
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={form.apiKey || ""}
-              required={native && !(sameConnection && provider.hasApiKey)}
-              placeholder={
-                sameConnection && provider.hasApiKey
-                  ? t("keepKey")
-                  : t("apiKey")
-              }
-              onChange={(event) =>
-                setForm({ ...form, apiKey: event.target.value })
-              }
+          {codex ? (
+            <CodexLogin
+              onAuthenticated={setAuthenticated}
+              onBusyChange={setAuthBusy}
             />
-          </label>
+          ) : (
+            <label
+              className={
+                "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
+              }
+            >
+              {t("apiKey")}
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={form.apiKey || ""}
+                required={native && !(sameConnection && provider.hasApiKey)}
+                placeholder={
+                  sameConnection && provider.hasApiKey
+                    ? t("keepKey")
+                    : t("apiKey")
+                }
+                onChange={(event) =>
+                  setForm({ ...form, apiKey: event.target.value })
+                }
+              />
+            </label>
+          )}
           <label
             className={
               "full-width [grid-column:1/-1] [@media_(max-width:_759px)]:[grid-column:auto]"
@@ -671,6 +691,7 @@ export function ProviderForm({
                   className={
                     "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink text-[12px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
                   }
+                  disabled={codex && (!authenticated || authBusy)}
                   onClick={() => setProbeConfirm(true)}
                 >
                   <FlaskConical size={14} />
@@ -690,6 +711,9 @@ export function ProviderForm({
                     <input
                       type="checkbox"
                       checked={levels.includes(level)}
+                      disabled={
+                        codex && !automatic.thinkingLevels?.includes(level)
+                      }
                       onChange={() => toggleLevel(level)}
                     />
                     {levelLabels[level]}
@@ -729,7 +753,14 @@ export function ProviderForm({
           className={
             "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[12px] rounded-[6px]"
           }
-          disabled={pending || discovering || probing || loading || !form.model}
+          disabled={
+            pending ||
+            discovering ||
+            probing ||
+            loading ||
+            !form.model ||
+            (codex && (!authenticated || authBusy))
+          }
           type="submit"
         >
           {pending && (
