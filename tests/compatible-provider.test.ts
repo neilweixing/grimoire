@@ -4,9 +4,15 @@ import { expect, it } from "vitest";
 import { createGrimoireAgent } from "../apps/grimoire-agent/src/providers/agent";
 import { RunMetricsCollector } from "../apps/grimoire-agent/src/sessions/metrics";
 
-it.each(["off", "low", "medium", "high", "native"] as const)(
-  "passes %s thinking depth through Pi's OpenAI-compatible adapter",
-  async (selection) => {
+it.each(
+  (["off", "low", "medium", "high", "native"] as const).flatMap((selection) =>
+    (["chunk", "choice"] as const).map(
+      (location) => [selection, location] as const,
+    ),
+  ),
+)(
+  "passes %s thinking depth with %s usage through Pi's OpenAI-compatible adapter",
+  async (selection, location) => {
     const native = selection === "native";
     const thinkingLevel = native ? "high" : selection;
     const model = native ? "deepseek-flash" : "test-model";
@@ -33,12 +39,19 @@ it.each(["off", "low", "medium", "high", "native"] as const)(
       response.write(
         `data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { role: "assistant", content: "Connected through Pi" }, finish_reason: null }] })}\n\n`,
       );
+      const usage = {
+        prompt_tokens: 100,
+        completion_tokens: 3,
+        total_tokens: 103,
+        prompt_tokens_details: { cached_tokens: 40 },
+      };
       response.write(
-        `data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`,
+        `data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: "stop", ...(location === "choice" ? { usage } : {}) }] })}\n\n`,
       );
-      response.write(
-        `data: ${JSON.stringify({ ...chunk, choices: [], usage: { prompt_tokens: 100, completion_tokens: 3, total_tokens: 103, prompt_tokens_details: { cached_tokens: 40 } } })}\n\n`,
-      );
+      if (location === "chunk")
+        response.write(
+          `data: ${JSON.stringify({ ...chunk, choices: [], usage })}\n\n`,
+        );
       response.end("data: [DONE]\n\n");
     });
     await new Promise<void>((resolve) =>

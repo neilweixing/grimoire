@@ -5,6 +5,7 @@ import { matchesInputEcho } from "@grimoire/core";
 
 type Source = {
   request: object;
+  accept: () => void;
   original: string;
   processed: string;
   mode?: "followUp" | "steer";
@@ -24,7 +25,11 @@ export class InputSources {
     threadId: string;
     text: string;
     request: object;
+    accept: () => void;
+    prepared?: () => void;
+    valid?: () => boolean;
   }>();
+  private readonly owners = new Map<string, ExtensionAPI>();
   private readonly pending = new Map<string, Source[]>();
   private readonly messages = new WeakMap<object, string>();
 
@@ -32,10 +37,35 @@ export class InputSources {
     threadId: string,
     text: string,
     send: () => Promise<T>,
+    valid?: () => boolean,
+    onAccepted?: () => void,
+    onPrepared?: () => void,
   ): Promise<T> {
     const request = {};
+    let accepted = false;
+    const accept = () => {
+      if (accepted) return;
+      accepted = true;
+      onAccepted?.();
+    };
     try {
-      return await this.requests.run({ threadId, text, request }, send);
+      return await this.requests.run(
+        {
+          threadId,
+          text,
+          request,
+          accept,
+          prepared: onPrepared,
+          valid: () => accepted || valid?.() !== false,
+        },
+        async () => {
+          const result = await send();
+          // Native acceptance ends this input's queue lifetime. Later automatic
+          // work can inherit ALS, but has its own host/planning authorization.
+          accept();
+          return result;
+        },
+      );
     } catch (error) {
       this.pending.set(
         threadId,
@@ -47,14 +77,23 @@ export class InputSources {
     }
   }
 
-  attach(pi: ExtensionAPI) {
+  attach(pi: ExtensionAPI, isCurrent = () => true) {
+    pi.on("session_start", (_event, ctx) => {
+      if (isCurrent()) this.owners.set(ctx.sessionManager.getSessionId(), pi);
+    });
     pi.on("input", (event, ctx) => {
+      // This host hook runs after third-party input handlers. Check before using
+      // ctx: a stopped handler may return after its native session was disposed.
+      if (!isCurrent() || this.requests.getStore()?.valid?.() === false)
+        return { action: "handled" as const };
       const id = ctx.sessionManager.getSessionId();
       const request =
         event.source === "extension" ? undefined : this.requests.getStore();
+      request?.prepared?.();
       const queue = this.pending.get(id) ?? [];
       queue.push({
         request: request?.request ?? {},
+        accept: request?.accept ?? (() => {}),
         original: request?.threadId === id ? request.text : event.text,
         processed: event.text,
         mode: event.streamingBehavior,
@@ -62,6 +101,10 @@ export class InputSources {
       this.pending.set(id, queue);
     });
     pi.on("before_agent_start", (event, ctx) => {
+      if (!isCurrent() || this.requests.getStore()?.valid?.() === false) {
+        ctx.abort();
+        return;
+      }
       if (event.messageType !== "user") return;
       const queue = this.pending.get(ctx.sessionManager.getSessionId()) ?? [];
       const request = this.requests.getStore();
@@ -76,6 +119,7 @@ export class InputSources {
       if (source) source.processed = event.prompt;
     });
     pi.on("message_start", (event, ctx) => {
+      if (!isCurrent()) return;
       if (event.message.role !== "user") return;
       const queue = this.pending.get(ctx.sessionManager.getSessionId()) ?? [];
       const text = messageText(event.message);
@@ -83,17 +127,42 @@ export class InputSources {
         .flatMap((mode) => queue.filter((entry) => entry.mode === mode))
         .find((entry) => matchesInputEcho(text, entry.processed));
       if (!source) return;
+      source.accept();
       queue.splice(queue.indexOf(source), 1);
       this.messages.set(event.message, source.original);
     });
     pi.on("message_end", (event) => {
+      if (!isCurrent()) return;
       const originalText = this.messages.get(event.message);
       if (event.message.role === "user" && originalText !== undefined)
         return { message: { ...event.message, originalText } };
     });
     pi.on("session_shutdown", (_event, ctx) => {
-      this.pending.delete(ctx.sessionManager.getSessionId());
+      const id = ctx.sessionManager.getSessionId();
+      if (this.owners.get(id) === pi) this.detach(id);
     });
+  }
+
+  detach(threadId: string) {
+    this.owners.delete(threadId);
+    this.clear(threadId);
+  }
+
+  acceptQueued(
+    threadId: string,
+    queued: { steering: readonly string[]; followUp: readonly string[] },
+  ) {
+    const request = this.requests.getStore();
+    if (request?.threadId !== threadId) return;
+    for (const source of this.pending.get(threadId) ?? []) {
+      if (source.request !== request.request) continue;
+      const texts = source.mode === "steer" ? queued.steering : queued.followUp;
+      if (
+        source.mode &&
+        texts.some((text) => matchesInputEcho(text, source.processed))
+      )
+        source.accept();
+    }
   }
 
   reconcile(

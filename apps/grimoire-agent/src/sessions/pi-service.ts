@@ -60,6 +60,7 @@ import {
 import { SkillCatalog } from "../integrations/skill-catalog.js";
 import { IntegrationStore } from "../integrations/integrations.js";
 import { AttachmentStore } from "../attachments/attachments.js";
+import { BuiltinExtensions } from "../extensions/index.js";
 
 export type PiServiceOptions = {
   dataDir?: string;
@@ -107,6 +108,7 @@ const hasVisibleReply = (message: PiAgentMessage) =>
   );
 
 export class PiService {
+  readonly extensions = new BuiltinExtensions();
   private readonly inputSources = new InputSources();
   readonly policy: PermissionPolicy;
   readonly workspace: string;
@@ -241,7 +243,8 @@ export class PiService {
     );
     this.syncProviders();
   }
-  async prepareIntegrations(threadId?: string) {
+  async prepareIntegrations(threadId?: string, valid = () => true) {
+    if (!valid()) return;
     if (this.updatingIntegrations || this.options.integrationsUpdating?.())
       throw new PolicyError(
         "Project integrations are being updated. Please retry shortly.",
@@ -250,6 +253,8 @@ export class PiService {
       const runtime = this.sessionIntegrations.runtime(threadId);
       if (runtime?.idle()) {
         const selected = await this.skills.scan();
+        if (!valid() || this.sessionIntegrations.runtime(threadId) !== runtime)
+          return;
         if (runtime.skills() !== skillSignature(selected.skills))
           this.sessionIntegrations.markForReload(threadId);
       }
@@ -260,12 +265,14 @@ export class PiService {
       this.sessionIntegrations.runtime(threadId)?.idle()
     ) {
       await (await this.supervisor()).reloadThread(threadId);
+      if (!valid()) return;
       this.syncProviders();
     }
-    if (threadId) await this.refreshThreadModel(threadId);
+    if (threadId && valid()) await this.refreshThreadModel(threadId, valid);
   }
-  private async refreshThreadModel(threadId: string) {
+  private async refreshThreadModel(threadId: string, valid = () => true) {
     const supervisor = await this.supervisor();
+    if (!valid()) return;
     this.syncProviders();
     const runtime = this.sessionIntegrations.runtime(threadId);
     if (!runtime?.idle()) return;
@@ -276,12 +283,18 @@ export class PiService {
     const previous = thinkingLevelSchema.safeParse(
       (await supervisor.getThread(threadId)).metadata.config?.thinkingLevel,
     );
-    await supervisor.setModel(threadId, {
-      provider: current.provider,
-      modelId: current.id,
-    });
+    if (!valid() || this.sessionIntegrations.runtime(threadId) !== runtime)
+      return;
+    await supervisor.setModel(
+      threadId,
+      {
+        provider: current.provider,
+        modelId: current.id,
+      },
+      valid,
+    );
     // Native Pi clamps the existing effort only when the updated model requires it.
-    if (previous.success)
+    if (previous.success && valid())
       await supervisor.setThinkingLevel(threadId, previous.data);
   }
   async changeIntegrations(action: () => Promise<void> | void) {
@@ -329,17 +342,35 @@ export class PiService {
         )(model, context, options),
     });
     this.syncProviders();
-    const extension = (pi: ExtensionAPI, getSkills: () => string) => {
-      this.inputSources.attach(pi);
+    const extension = (
+      pi: ExtensionAPI,
+      getSkills: () => string,
+      isCurrent: () => boolean,
+    ) => {
+      this.inputSources.attach(pi, isCurrent);
       this.sessionIntegrations.attach(
         pi,
         getSkills,
-        this.tools().map((tool) => tool.name),
+        [
+          ...this.tools().map((tool) => tool.name),
+          ...this.extensions.toolNames,
+        ],
+        isCurrent,
       );
-      pi.on("before_agent_start", (event, ctx) => ({
-        systemPrompt: `${event.systemPrompt}\nRespond in ${this.locales.get(ctx.sessionManager.getSessionId()) === "en" ? "English" : "Simplified Chinese"}.\nFor multi-step work, give one short progress sentence only at major phase changes or when a finding changes the plan. Group related tool calls; omit command text, per-file narration, and repeated status updates. Never reveal private reasoning. Finish with a self-contained summary of the outcome and any remaining limitations; do not repeat the progress log.`,
-      }));
+      pi.on("before_agent_start", (event, ctx) => {
+        if (!isCurrent()) {
+          ctx.abort();
+          return;
+        }
+        supervisor.abortIfCancelled(ctx.sessionManager.getSessionId(), () =>
+          ctx.abort(),
+        );
+        return {
+          systemPrompt: `${event.systemPrompt}\nRespond in ${this.locales.get(ctx.sessionManager.getSessionId()) === "en" ? "English" : "Simplified Chinese"}.\nFor multi-step work, give one short progress sentence only at major phase changes or when a finding changes the plan. Group related tool calls; omit command text, per-file narration, and repeated status updates. Never reveal private reasoning. Finish with a self-contained summary of the outcome and any remaining limitations; do not repeat the progress log.`,
+        };
+      });
       pi.on("agent_start", (_event, ctx) => {
+        if (!isCurrent()) return;
         const id = ctx.sessionManager.getSessionId();
         const provider = this.providerFor(ctx.model?.provider, ctx.model?.id);
         this.collectors.set(
@@ -351,12 +382,14 @@ export class PiService {
           ),
         );
       });
-      pi.on("provider_stream_event", (event, ctx) =>
+      pi.on("provider_stream_event", (event, ctx) => {
+        if (!isCurrent()) return;
         this.collectors
           .get(ctx.sessionManager.getSessionId())
-          ?.observeProviderEvent(event.data),
-      );
+          ?.observeProviderEvent(event.data);
+      });
       const observe = (event: AgentEvent, ctx: ExtensionContext) => {
+        if (!isCurrent()) return;
         this.collectors
           .get(ctx.sessionManager.getSessionId())
           ?.observe(event as AgentEvent);
@@ -366,6 +399,7 @@ export class PiService {
       pi.on("message_end", (event, ctx) => observe(event, ctx));
       pi.on("tool_execution_start", (event, ctx) => observe(event, ctx));
       pi.on("agent_end", (_event, ctx) => {
+        if (!isCurrent()) return;
         const id = ctx.sessionManager.getSessionId();
         const collector = this.collectors.get(id);
         if (!collector) return;
@@ -373,12 +407,16 @@ export class PiService {
         this.metadata.appendRun(id, collector.snapshot());
       });
     };
-    return new GrimoireThreadSupervisor(
+    const supervisor = new GrimoireThreadSupervisor(
       {
         workspacePath: this.workspace,
         agentDir: this.agentDir,
         modelRuntime: this.modelRuntime,
-        configureSession: async ({ cwd }) => {
+        configureSession: async (
+          { cwd, signal },
+          isHostCurrent = () => true,
+        ) => {
+          const isCurrent = () => isHostCurrent() && !signal?.aborted;
           const provider = this.settings.active();
           const settingsManager = SettingsManager.inMemory({
             ...this.integrations.nativeSettings.getGlobalSettings(),
@@ -405,20 +443,25 @@ export class PiService {
               noContextFiles: true,
               packageCommandOutput: "capture",
               extensionsOverride: (base) => {
-                this.sessionIntegrations.setResourceIssues(
-                  base.errors.map((issue) => ({
-                    path: issue.path,
-                    message: issue.error,
-                  })),
-                );
+                if (isCurrent())
+                  this.sessionIntegrations.setResourceIssues(
+                    base.errors.map((issue) => ({
+                      path: issue.path,
+                      message: issue.error,
+                    })),
+                  );
                 return observeExtensionNotifications(
                   base,
                   (id, message, type) =>
+                    isCurrent() &&
                     this.sessionIntegrations.notify(id, message, type),
                 );
               },
               skillsOverride: (base) => this.skills.selectSkills(base),
               extensionFactories: [
+                ...this.extensions.factories.map(
+                  (factory) => (pi: ExtensionAPI) => factory(pi, isCurrent),
+                ),
                 createCodemodeExtension({ mode: "on" }),
                 createToolSearchExtension(),
                 createMcpExtension({
@@ -430,8 +473,10 @@ export class PiService {
                   }),
                 }),
                 (pi) =>
-                  extension(pi, () =>
-                    skillSignature(resourceLoader.getSkills().skills),
+                  extension(
+                    pi,
+                    () => skillSignature(resourceLoader.getSkills().skills),
+                    isCurrent,
                   ),
               ],
               systemPrompt:
@@ -463,8 +508,17 @@ export class PiService {
       },
       this.inputSources,
       this.sessionIntegrations.controlCommand,
-      (id) => this.sessionIntegrations.checkpoint(id),
+      (id, checkpoint = true) => {
+        if (checkpoint) this.sessionIntegrations.checkpoint(id);
+        this.sessionIntegrations.detach(id);
+        this.inputSources.detach(id);
+        this.collectors.delete(id);
+      },
+      this.extensions,
     );
+    this.extensions.planning.continueWith = (id, start, valid) =>
+      supervisor.continueTask(id, start, valid);
+    return supervisor;
   }
   private providerFor(providerId?: string, model?: string) {
     const provider = providerId ? this.settings.get(providerId) : undefined;
@@ -547,6 +601,13 @@ export class PiService {
     const saved = this.metadata.runs(id);
     const running = this.collectors.get(id);
     return running ? [...saved, running.snapshot()] : saved;
+  }
+  metricsModel(providerId?: string, modelId?: string) {
+    return {
+      providerId: providerId ?? null,
+      modelId: modelId ?? null,
+      contextWindow: modelContextWindow(this.providerFor(providerId, modelId)),
+    };
   }
   async importConversation(conversation: Conversation): Promise<string> {
     const existing = this.imports.get(conversation.id);

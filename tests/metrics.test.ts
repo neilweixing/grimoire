@@ -119,6 +119,84 @@ describe("provider-backed run metrics", () => {
     expect(stats.contextUsedPercent).toBeNull();
   });
 
+  it("reads choice-level usage supported by Pi's compatible adapter", () => {
+    const collector = new RunMetricsCollector("model", "provider", 1000);
+    collector.observe({ type: "turn_start" });
+    collector.observeProviderEvent({
+      choices: [
+        {
+          usage: {
+            prompt_tokens: 100,
+            completion_tokens: 20,
+            prompt_tokens_details: { cached_tokens: 60 },
+          },
+        },
+      ],
+    });
+    const message = assistantMessage(demoModel);
+    message.usage = {
+      ...message.usage,
+      input: 40,
+      output: 20,
+      cacheRead: 60,
+      totalTokens: 120,
+    };
+    collector.observe({ type: "message_end", message });
+    expect(collector.snapshot()).toMatchObject({
+      totalTokens: 120,
+      usageComplete: true,
+      cacheComplete: true,
+    });
+  });
+
+  it("does not treat reported cache writes as reported cache reads", () => {
+    const collector = new RunMetricsCollector("model", "provider", 1000);
+    recordCall(collector, {
+      input_tokens: 100,
+      output_tokens: 20,
+      cache_creation_input_tokens: 60,
+    });
+    expect(collector.snapshot().cacheComplete).toBe(false);
+    expect(
+      summarizeConversation([messageWithMetrics(collector.snapshot())])
+        .cacheHitRate,
+    ).toBeNull();
+  });
+
+  it("keeps explicit cache coverage after Stop and a later successful run", () => {
+    const stopped = new RunMetricsCollector("model", "provider", 1000);
+    recordCall(stopped, usage);
+    recordCall(stopped);
+    const resumed = new RunMetricsCollector("model", "provider", 1000);
+    recordCall(resumed, usage);
+    expect(
+      summarizeConversation([
+        messageWithMetrics(stopped.snapshot()),
+        messageWithMetrics(resumed.snapshot()),
+      ]),
+    ).toMatchObject({
+      cacheHitRate: 0.6,
+      cacheComplete: false,
+      usageComplete: false,
+    });
+  });
+
+  it("marks totals partial when native history contains unrecorded calls", () => {
+    const collector = new RunMetricsCollector("model", "provider", 1000);
+    recordCall(collector, usage);
+    expect(
+      summarizeConversation([messageWithMetrics(collector.snapshot())], {
+        historyComplete: false,
+      }),
+    ).toMatchObject({
+      totalTokens: 120,
+      usageComplete: false,
+      stepsComplete: false,
+      cacheHitRate: 0.6,
+      cacheComplete: false,
+    });
+  });
+
   it("marks partial usage and hides misleading throughput after an unreported call", () => {
     const collector = new RunMetricsCollector("model", "provider", 1000);
     recordCall(collector, usage);
@@ -130,7 +208,8 @@ describe("provider-backed run metrics", () => {
       totalTokens: 120,
       usageComplete: false,
       tokensPerSecond: null,
-      cacheHitRate: null,
+      cacheHitRate: 0.6,
+      cacheComplete: false,
     });
   });
 

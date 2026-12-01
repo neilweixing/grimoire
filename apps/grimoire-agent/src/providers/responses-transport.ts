@@ -192,6 +192,21 @@ class ResponsesStreamRepair {
     if (!Object.keys(delta).length) return;
     if (!isObject(next))
       throw gatewayError("A leaked chunk has no adjacent Responses event.");
+    if ("reasoning_content" in delta) {
+      if (
+        Object.keys(delta).length !== 1 ||
+        typeof delta.reasoning_content !== "string" ||
+        next.type !== "response.reasoning_summary_text.delta" ||
+        !Number.isInteger(next.output_index) ||
+        !Number.isInteger(next.summary_index) ||
+        typeof next.delta !== "string"
+      )
+        throw gatewayError(
+          "A leaked reasoning delta has no matching summary event.",
+        );
+      // Reasoning stays in its own channel. This gateway can omit it from final items.
+      return { ...next, delta: delta.reasoning_content };
+    }
     let missing: unknown;
     if (
       next.type === "response.function_call_arguments.delta" &&

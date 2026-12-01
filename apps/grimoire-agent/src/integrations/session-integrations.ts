@@ -31,7 +31,12 @@ export class SessionIntegrations {
     private readonly policy: PermissionPolicy,
     private readonly audit: AuditLog,
   ) {}
-  attach(pi: ExtensionAPI, getSkills: () => string, toolNames: string[]) {
+  attach(
+    pi: ExtensionAPI,
+    getSkills: () => string,
+    toolNames: string[],
+    isCurrent = () => true,
+  ) {
     pi.registerCommand(this.controlCommand, {
       description: "Apply host session configuration through native Pi actions",
       handler: async (args, ctx) => {
@@ -58,6 +63,7 @@ export class SessionIntegrations {
       }
     }
     pi.on("session_start", (_event, ctx) => {
+      if (!isCurrent()) return;
       const id = ctx.sessionManager.getSessionId();
       this.integrationRuntimes.set(id, {
         api: pi,
@@ -148,9 +154,14 @@ export class SessionIntegrations {
         );
     });
     pi.on("session_shutdown", (_event, ctx) => {
-      this.integrationRuntimes.delete(ctx.sessionManager.getSessionId());
-      this.integrationIssues.delete(ctx.sessionManager.getSessionId());
+      const id = ctx.sessionManager.getSessionId();
+      if (this.integrationRuntimes.get(id)?.api === pi) this.detach(id);
     });
+  }
+  detach(id: string) {
+    this.integrationRuntimes.delete(id);
+    this.integrationIssues.delete(id);
+    this.pendingReloads.delete(id);
   }
   runtime(id: string) {
     return this.integrationRuntimes.get(id);

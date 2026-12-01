@@ -124,7 +124,7 @@ Each connection contains a configured model list and a default model. Add multip
 
 **Custom** supports OpenAI Responses, OpenAI Chat Completions, and Anthropic Messages endpoints. Use the API root, not a full `/chat/completions` URL. **Fetch models** queries the endpoint's model list and reads explicit capability metadata when supplied. Endpoints returning only IDs leave unknown capabilities unset; they are not inferred from model names. **Test reasoning levels** sends real short requests through Pi after confirmation. It tests Pi's known candidate levels regardless of the current manual subset; unknown models test Pi's seven named levels. It sends no chat history, files, or tools, disables retries, and limits requests to 15 seconds each and one minute total. The test distinguishes acceptance, parameter rejection, and inconclusive failures internally; settings show only the updated checkboxes, without a result list. Token-budget adapters use bounded test budgets and cannot prove distinct named effort levels. A successful request does not prove an endpoint honored the parameter. Accepted levels are checked in the draft automatically after the test; **Save provider** persists them. Inconclusive levels retain their previous selection. If no level is accepted, the existing selection is preserved. Pi's known defaults apply automatically; manual per-model values take priority. Testing does not add models to the configured list. Max is available when supported by Pi or explicitly configured; the application forwards it through its own typed API to Pi's native thinking-level action. Custom model IDs can be added without discovery. Local compatible services may omit an API key.
 
-Custom Responses connections use Pi's native Responses adapter with an application-owned HTTP stream adapter for gateways that leak wrapped Chat Completions records into the same SSE event. Recoverable argument and text deltas are restored in order and checked against completed items, including gateways that omit those deltas from their completed values. Ambiguous records, unrelated malformed JSON, missing completion events, and inconsistent completed values remain errors. This does not retry a partially received response or switch the connection to Chat Completions.
+Custom Responses connections use Pi's native Responses adapter with an application-owned HTTP stream adapter for gateways that leak wrapped Chat Completions records into the same SSE event. Recoverable argument and text deltas are restored in order and checked against completed items, including gateways that omit those deltas from their completed values. A leaked `reasoning_content` delta is restored only into an adjacent Responses reasoning summary event; it never becomes answer text or tool arguments, and gateways may omit it from final items. Ambiguous records, unrelated malformed JSON, missing completion events, and inconsistent completed values remain errors. This does not retry a partially received response or switch the connection to Chat Completions.
 
 Capability fields support per-model overrides and **Use automatic values**. Existing idle chats refresh their model configuration before the next submitted run, retaining history and the current thinking depth when supported; Pi clamps unsupported levels. Active runs and their queued follow-ups finish with the current model configuration. These values configure the actual Pi model and context metrics, rather than only the settings display. Reasoning-effort labels are localized; values stay English. Declaring image input does not by itself add an attachment-upload interface.
 
@@ -147,6 +147,52 @@ Each workspace is bound to one existing local folder on the Agent server. The si
 - Old browser histories are imported idempotently into the default workspace. Original browser data remains intact; other workspaces do not receive those imports.
 
 Workspace separation is an application boundary for one local user, not multi-user account isolation. Explicitly acknowledged full access allows tools to leave their workspace.
+
+## Task planning
+
+For long tasks, the agent can use the built-in `update_plan` tool to create an
+ordered plan and report step progress. The chat displays one plan card with
+pending, in-progress, completed, and blocked steps. Only the first unfinished
+step can be active; completed steps are preserved when the remaining plan changes.
+Simple questions and small changes do not require a plan.
+
+Plans belong to individual Pi sessions and persist in native session entries.
+Switching models keeps the plan and pauses automatic continuation. Restarting or
+reopening a session restores saved progress without starting work. Use Continue
+or send a new request to resume. Pause and the composer Stop action revoke pending
+continuation before cancelling the run; other chats remain independent.
+Continuation waits for all Pi settlement hooks to finish. Reloading integrations
+detaches the old extension state before replacing its host; Stop also invalidates
+requests waiting for integration preparation or host replacement, even if an
+extension cannot save its state. This includes both Continue and ordinary messages.
+Queued insertion uses the cancellation revision from when it was requested.
+Messages waiting for slow settlement hooks stay in the host queue, where they can
+be cancelled or taken back. Cancellation is checked again after native input
+hooks, before starting a model run. Archiving revokes waiting work and prevents
+dispatch until the chat is unarchived and the user submits a new request.
+Taking back queued messages also recovers input still being preprocessed by an
+extension and releases subsequent sends without stopping the current run.
+Unaccepted input waiting on authentication or startup hooks is retired with its
+native instance before fresh work is dispatched. Withdrawing that input does not
+authorize a paused plan; an already authorized plan retains automatic continuation,
+including when its previous continuation attempt was waiting in the host queue.
+If take-back fails, the running service keeps a separate recovery copy for that
+chat until a successful retry. Concurrent take-backs consume it only once, and
+the recovery copy is never submitted automatically. Repeated Stop or archive
+requests recognize the native instance already being retired and do not wait
+again for its revoked startup hooks.
+Provider connections and temporary state use instance-specific resource IDs, so
+late cleanup of a stopped native session cannot close its replacement's resources.
+Persisted chat IDs, history, model configuration, and credentials remain shared
+through Pi's native APIs.
+Automatic continuation also pauses on blocked steps, errors/denied tools, repeated lack of
+step-status progress, or its run limit. Completion reflects the agent's report
+and should be backed by the actual verification results shown in the conversation.
+
+Application-owned extensions are registered under
+[`apps/grimoire-agent/src/extensions/`](apps/grimoire-agent/src/extensions/README.md),
+with each feature in its own directory. Planning uses Pi's public extension APIs
+and native execution loop; no third-party planning package is required.
 
 ## File attachments and Skill selection
 
@@ -270,10 +316,10 @@ The status row uses Pi events and explicitly reported provider usage:
 | Steps       | Recorded model calls plus tool execution attempts                                         |
 | Output rate | Latest output tokens / model-request time, including waiting and excluding tool execution |
 | Tokens      | Cumulative input/output tokens, including repeated context input                          |
-| Cache hit   | Cache reads / uncached input plus cache reads and writes                                  |
-| Context     | Last input tokens / configured or catalog context window                                  |
+| Cache hit   | Cache reads / input tokens for requests explicitly reporting cache reads                  |
+| Context     | Last input for the selected model / its known configured or catalog context window        |
 
-Unavailable values show `—`; partial totals carry `≥`. The demo has no real token usage. Metrics are persisted separately from native Pi transcripts. Imported old chats may lack metrics. For custom model IDs, enter a documented context limit in **Settings → Providers → Model capabilities**. Overrides and discovered metadata are scoped to each model; a fallback model's internal limit is never reported as known.
+Unavailable values show `—`; unavailable cache statistics show `-`, and partial totals carry `≥`. Cache hit rates use only requests with explicit cache-read and input counts; **partial** marks incomplete coverage. Stopping a request never fabricates zero cache hits or prevents later reported cache data from being shown. Pi-normalized reasoning tokens are already included in output counts and are not added twice. The demo has no real token usage. Metrics are persisted separately from native Pi transcripts, and completeness is checked against native assistant-message counts rather than user-message/run equality, supporting automatic continuation and queued messages. Imported old chats may lack metrics. Polling is serialized and scoped to the workspace and chat; failed refreshes retain only lower-bound totals. After a model switch, context percentages stay unavailable until matching usage exists. For custom model IDs, enter a documented context limit in **Settings → Providers → Model capabilities**. Overrides and discovered metadata are scoped to each model; a fallback model's internal limit is never reported as known.
 
 ## Modules and transport
 

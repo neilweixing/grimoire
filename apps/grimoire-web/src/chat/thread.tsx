@@ -79,6 +79,7 @@ import { ComposerFiles } from "./composer/composer-attachments";
 import { ComposerSkillsProvider } from "./composer/composer-skills";
 import { ComposerSkillInput } from "./composer/composer-skill-input";
 import { ConversationNavigation } from "./conversation-navigation";
+import { PlanCard } from "./planning/plan-card";
 import {
   splitAssistantActivity,
   groupAssistantActivity,
@@ -937,6 +938,7 @@ export function ChatThread({
         }
       >
         <ApprovalRequests />
+        <PlanCard disabled={sendDisabled} />
         {unavailable && (
           <p
             className={

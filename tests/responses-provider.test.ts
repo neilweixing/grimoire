@@ -245,6 +245,138 @@ function streamResponse(raw: string) {
   );
 }
 
+it("recovers leaked reasoning only into the adjacent Responses summary event", async () => {
+  const summary = {
+    type: "response.reasoning_summary_text.delta",
+    output_index: 0,
+    item_id: "msg_1",
+    summary_index: 0,
+    delta: "after",
+  };
+  // The real gateway emits reasoning for a message item and omits it from final content.
+  const source =
+    event({
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+    }) +
+    event({ ...summary, delta: "before" }) +
+    'data: {"object":"chat.completion.ch\nunk","choices":[{"index":0,"delta":{"reasoning_content":"..."}}]}\n' +
+    event(summary) +
+    event({
+      type: "response.output_text.delta",
+      output_index: 0,
+      content_index: 0,
+      delta: "Visible answer",
+    }) +
+    event({
+      type: "response.output_item.done",
+      output_index: 0,
+      item: {
+        id: "msg_1",
+        type: "message",
+        content: [{ type: "output_text", text: "Visible answer" }],
+      },
+    }) +
+    event({ type: "response.completed", response: { status: "completed" } });
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(streamResponse(source));
+  const response = await createResponsesFetch(fetcher)(
+    "http://fixture/responses",
+  );
+  const values = (await response.text())
+    .trim()
+    .split("\n\n")
+    .map((value) => JSON.parse(value.slice(6)));
+  expect(values.filter((value) => value.type === summary.type)).toEqual([
+    { ...summary, delta: "before" },
+    { ...summary, delta: "..." },
+    summary,
+  ]);
+  expect(
+    values.find((value) => value.type === "response.output_item.done").item
+      .content,
+  ).toEqual([{ type: "output_text", text: "Visible answer" }]);
+  expect(
+    values.filter((value) => value.type === "response.output_text.delta"),
+  ).toEqual([
+    {
+      type: "response.output_text.delta",
+      output_index: 0,
+      content_index: 0,
+      delta: "Visible answer",
+    },
+  ]);
+});
+
+it.each([
+  {
+    delta: { reasoning_content: "private" },
+    next: {
+      type: "response.output_text.delta",
+      output_index: 0,
+      content_index: 0,
+      delta: "answer",
+    },
+  },
+  {
+    delta: { reasoning_content: "private" },
+    next: {
+      type: "response.function_call_arguments.delta",
+      output_index: 0,
+      delta: "{}",
+    },
+  },
+  {
+    delta: { reasoning_content: "private", content: "answer" },
+    next: {
+      type: "response.reasoning_summary_text.delta",
+      output_index: 0,
+      summary_index: 0,
+      delta: "thought",
+    },
+  },
+  {
+    delta: { reasoning_content: "private" },
+    next: {
+      type: "response.reasoning_summary_text.delta",
+      output_index: 0,
+      summary_index: "0",
+      delta: "thought",
+    },
+  },
+  {
+    delta: { reasoning_content: 42 },
+    next: {
+      type: "response.reasoning_summary_text.delta",
+      output_index: 0,
+      summary_index: 0,
+      delta: "thought",
+    },
+  },
+])(
+  "rejects ambiguous or mismatched leaked reasoning: %j",
+  async ({ delta, next }) => {
+    const raw =
+      event({
+        object: "chat.completion.chunk",
+        choices: [{ index: 0, delta }],
+      }).trimEnd() +
+      "\n" +
+      event(next);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(streamResponse(raw));
+    const response = await createResponsesFetch(fetcher)(
+      "http://fixture/responses",
+    );
+    await expect(response.text()).rejects.toThrow(
+      "incompatible mixed stream records",
+    );
+  },
+);
+
 it("preserves valid multiline JSON, CRLF framing, Unicode split across bytes, errors, and request options", async () => {
   const source =
     'event: response.output_text.delta\r\ndata: {"type":"response.output_text.delta",\r\ndata: "output_index":0,"content_index":0,"delta":"中文\\n第二行"}\r\n\r\ndata: {"type":"error","code":"test_error","message":"Upstream failed"}\r\n\r\ndata: [DONE]\r\n\r\n';
