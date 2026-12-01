@@ -572,7 +572,23 @@ async function smokeTest() {
     .executeJavaScript(`new Promise((resolve, reject) => {
     let tries = 0;
     const timer = setInterval(() => {
-      if (document.querySelector('.app-shell')) { clearInterval(timer); resolve({ title: document.title, text: document.body.innerText, nodeIntegration: typeof require !== 'undefined', desktop: document.documentElement.dataset.desktop, headerDrag: getComputedStyle(document.querySelector('.topbar')).getPropertyValue('-webkit-app-region'), buttonDrag: getComputedStyle(document.querySelector('.new-chat-button')).getPropertyValue('-webkit-app-region') }); }
+      if (document.querySelector('.app-shell')) {
+        clearInterval(timer);
+        const sidebarTitlebar = document.querySelector('.sidebar-titlebar');
+        const sidebarControl = document.querySelector('.collapse-sidebar, .desktop-sidebar-toggle');
+        const region = (element) => element && getComputedStyle(element).getPropertyValue('-webkit-app-region');
+        resolve({
+          title: document.title,
+          text: document.body.innerText,
+          nodeIntegration: typeof require !== 'undefined',
+          desktop: document.documentElement.dataset.desktop,
+          headerDrag: region(document.querySelector('.topbar')),
+          buttonDrag: region(document.querySelector('.new-chat-button')),
+          sidebarTitlebarDrag: region(sidebarTitlebar),
+          sidebarTitlebarBounds: sidebarTitlebar?.getBoundingClientRect().toJSON(),
+          sidebarControlDrag: region(sidebarControl),
+        });
+      }
       else if (++tries > 100) { clearInterval(timer); reject(new Error('React UI did not render.')); }
     }, 100);
   })`);
@@ -585,7 +601,14 @@ async function smokeTest() {
     sandbox.output?.trim() !== "grimoire-sandbox-ok" ||
     ui.nodeIntegration ||
     ui.desktop !== (process.platform === "darwin" ? "macos" : "windows") ||
-    (process.platform === "darwin" && ui.headerDrag !== "drag")
+    (process.platform === "darwin" &&
+      (ui.headerDrag !== "drag" ||
+        ui.sidebarTitlebarDrag !== "drag" ||
+        ui.sidebarTitlebarBounds?.top !== 0 ||
+        ui.sidebarTitlebarBounds?.height !== 48 ||
+        ui.sidebarTitlebarBounds?.width < 144 ||
+        ui.sidebarControlDrag !== "no-drag" ||
+        ui.buttonDrag !== "no-drag"))
   )
     throw new Error(
       `Desktop smoke test failed: ${JSON.stringify({ health, sandbox, ui })}`,
