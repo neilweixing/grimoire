@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   BookOpen,
+  ChevronRight,
   LoaderCircle,
   Pencil,
   Plus,
@@ -142,86 +143,115 @@ export function IntegrationSettings({
             </p>
           )}
           {Object.entries(snapshot.config.mcp.mcpServers).map(
-            ([key, value]) => (
-              <div
-                className={
-                  "integration-card flex items-center gap-[12px] pt-[16px] pr-0 pb-[16px] pl-0 [border-bottom:1px_solid_var(--border)] text-[12px] [&_>_svg]:shrink-0 [&_>_svg]:text-muted"
-                }
-                key={key}
-              >
+            ([key, value]) => {
+              const tools = snapshot.tools.filter((tool) =>
+                tool.name.startsWith(`mcp__${key.replace(/-/g, "_")}__`),
+              );
+              const toolCount = t("discoveredTools").replace(
+                "{count}",
+                String(tools.length),
+              );
+              return (
                 <div
                   className={
-                    "integration-card-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:text-[13px] [&_strong]:leading-[20px] [&_strong]:[overflow-wrap:anywhere] [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-[6px] [&_p]:ml-0 [&_p]:text-text [&_p]:leading-[18px] [&_p]:[overflow-wrap:anywhere] [&_.field-hint]:text-[12px] [&_code]:text-muted [&_code]:text-[12px]"
+                    "integration-card flex flex-wrap items-center gap-x-[12px] gap-y-[8px] pt-[16px] pr-0 pb-[16px] pl-0 [border-bottom:1px_solid_var(--border)] text-[12px] [&_>_svg]:shrink-0 [&_>_svg]:text-muted"
                   }
+                  key={key}
                 >
-                  <strong>{key}</strong>
-                  <p>{String(value.url || value.command || "")}</p>
-                  <span
+                  <div
                     className={
-                      "field-hint text-[12px] text-text leading-[18px]"
+                      "integration-card-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:text-[13px] [&_strong]:leading-[20px] [&_strong]:[overflow-wrap:anywhere] [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-[6px] [&_p]:ml-0 [&_p]:text-text [&_p]:leading-[18px] [&_p]:[overflow-wrap:anywhere] [&_.field-hint]:text-[12px] [&_code]:text-muted [&_code]:text-[12px]"
                     }
                   >
-                    {t("discoveredTools").replace(
-                      "{count}",
-                      String(
-                        snapshot.tools.filter((tool) =>
-                          tool.name.startsWith(
-                            `mcp__${key.replace(/-/g, "_")}__`,
-                          ),
-                        ).length,
-                      ),
-                    )}
-                  </span>
-                </div>
-                <button
-                  className={
-                    "preference-switch shrink-0 w-[38px] h-[23px] pt-[3px] pr-[3px] pb-[3px] pl-[3px] rounded-[20px] [background:var(--theme-disabled,_#d8cdc2)] [transition:background_0.15s] [&_>_span]:block [&_>_span]:w-[17px] [&_>_span]:h-[17px] [&_>_span]:rounded-[50%] [&_>_span]:[background:var(--switch-thumb,_var(--surface))] [&_>_span]:[box-shadow:0_1px_3px_var(--theme-shadow,_#40383020)] [&_>_span]:[transition:transform_0.15s] [&.is-on]:bg-accent [&[aria-checked=true]]:bg-accent [&.is-on_>_span]:[transform:translateX(15px)] [&.is-on_>_span]:[background:var(--switch-thumb-on,_var(--surface))] [&[aria-checked=true]_>_span]:[transform:translateX(15px)] [&[aria-checked=true]_>_span]:[background:var(--switch-thumb-on,_var(--surface))]"
-                  }
-                  role="switch"
-                  aria-checked={value.enabled !== false}
-                  aria-label={`${t("enabled")}: ${key}`}
-                  disabled={pending}
-                  onClick={() =>
-                    void request("PUT", {
-                      ...snapshot.config,
-                      mcp: {
-                        ...snapshot.config.mcp,
-                        mcpServers: {
-                          ...snapshot.config.mcp.mcpServers,
-                          [key]: { ...value, enabled: value.enabled === false },
+                    <strong>{key}</strong>
+                    <p>{String(value.url || value.command || "")}</p>
+                  </div>
+                  <button
+                    className={
+                      "preference-switch shrink-0 w-[38px] h-[23px] pt-[3px] pr-[3px] pb-[3px] pl-[3px] rounded-[20px] [background:var(--theme-disabled,_#d8cdc2)] [transition:background_0.15s] [&_>_span]:block [&_>_span]:w-[17px] [&_>_span]:h-[17px] [&_>_span]:rounded-[50%] [&_>_span]:[background:var(--switch-thumb,_var(--surface))] [&_>_span]:[box-shadow:0_1px_3px_var(--theme-shadow,_#40383020)] [&_>_span]:[transition:transform_0.15s] [&.is-on]:bg-accent [&[aria-checked=true]]:bg-accent [&.is-on_>_span]:[transform:translateX(15px)] [&.is-on_>_span]:[background:var(--switch-thumb-on,_var(--surface))] [&[aria-checked=true]_>_span]:[transform:translateX(15px)] [&[aria-checked=true]_>_span]:[background:var(--switch-thumb-on,_var(--surface))]"
+                    }
+                    role="switch"
+                    aria-checked={value.enabled !== false}
+                    aria-label={`${t("enabled")}: ${key}`}
+                    disabled={pending}
+                    onClick={() =>
+                      void request("PUT", {
+                        ...snapshot.config,
+                        mcp: {
+                          ...snapshot.config.mcp,
+                          mcpServers: {
+                            ...snapshot.config.mcp.mcpServers,
+                            [key]: {
+                              ...value,
+                              enabled: value.enabled === false,
+                            },
+                          },
                         },
-                      },
-                    })
-                  }
-                >
-                  <span />
-                </button>
-                <button
-                  className={
-                    "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-                  }
-                  aria-label={`${t("edit")}: ${key}`}
-                  disabled={pending}
-                  onClick={() => edit(key)}
-                >
-                  <Pencil size={15} />
-                </button>
-                <button
-                  className={
-                    "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-                  }
-                  aria-label={`${t("remove")}: ${key}`}
-                  disabled={pending}
-                  onClick={() => {
-                    const config = structuredClone(snapshot.config);
-                    delete config.mcp.mcpServers[key];
-                    void request("PUT", config);
-                  }}
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            ),
+                      })
+                    }
+                  >
+                    <span />
+                  </button>
+                  <button
+                    className={
+                      "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                    }
+                    aria-label={`${t("edit")}: ${key}`}
+                    disabled={pending}
+                    onClick={() => edit(key)}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                  <button
+                    className={
+                      "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                    }
+                    aria-label={`${t("remove")}: ${key}`}
+                    disabled={pending}
+                    onClick={() => {
+                      const config = structuredClone(snapshot.config);
+                      delete config.mcp.mcpServers[key];
+                      void request("PUT", config);
+                    }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                  {tools.length > 0 ? (
+                    <details className="integration-tools group w-full min-w-0">
+                      <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-[6px] rounded-[4px] text-[12px] leading-[20px] text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+                        <ChevronRight
+                          size={14}
+                          aria-hidden="true"
+                          className="shrink-0 text-muted group-open:rotate-90"
+                        />
+                        {toolCount}
+                      </summary>
+                      <dl className="mt-[12px] mb-0 space-y-[12px]">
+                        {tools.map((tool) => (
+                          <div
+                            key={tool.name}
+                            className="[overflow-wrap:anywhere]"
+                          >
+                            <dt className="text-[13px] leading-[20px] font-medium text-ink">
+                              {tool.name}
+                            </dt>
+                            {tool.description && (
+                              <dd className="mt-[4px] ml-0 whitespace-pre-wrap text-[12px] leading-[18px] text-text">
+                                {tool.description}
+                              </dd>
+                            )}
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
+                  ) : (
+                    <p className="m-0 w-full text-[12px] leading-[18px] text-text">
+                      {toolCount}
+                    </p>
+                  )}
+                </div>
+              );
+            },
           )}
           {editing !== null && (
             <form
@@ -273,20 +303,6 @@ export function IntegrationSettings({
               </div>
             </form>
           )}
-          <details
-            className={
-              "integration-tools mt-[22px] text-text [&_summary]:text-[13px] [&_strong]:text-[13px] [&_summary]:cursor-pointer [&_>_div]:mt-[12px] [&_>_div]:mr-0 [&_>_div]:mb-[12px] [&_>_div]:ml-0 [&_>_div]:text-[12px] [&_>_div]:[overflow-wrap:anywhere] [&_p]:leading-[18px]"
-            }
-          >
-            <summary>
-              {t("availableIntegrationTools")} · {snapshot.tools.length}
-            </summary>
-            {snapshot.tools.map((tool) => (
-              <div key={tool.name}>
-                <strong>{tool.name}</strong>
-              </div>
-            ))}
-          </details>
         </>
       )}
       {section === "skills" && snapshot && (
