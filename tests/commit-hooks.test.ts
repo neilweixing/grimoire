@@ -77,11 +77,12 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 it.each([
-  "feat(ui): 新增模型选择器",
-  "fix: 修复会话恢复失败",
-  "refactor(core)!: 统一会话配置结构\n\n旧配置必须迁移至新的 sessions 字段",
-  "build(deps): 升级 React 依赖",
-  "revert: 撤销模型选择器变更",
+  "feat(ui): Add a model picker",
+  "fix: Restore session recovery",
+  "refactor(core)!: Unify session configuration\n\nMigrate existing configuration to the new sessions field",
+  "build(deps): Upgrade React",
+  "revert: Revert the model picker change",
+  "fix(ui): Preserve Pi’s model labels\n\nKeep names such as café readable",
 ])("allows a push with a valid message: %s", (message) => {
   const oid = commit(message);
   expect(push("main").status).toBe(0);
@@ -89,18 +90,23 @@ it.each([
 });
 
 it.each([
-  "Feat(ui): 新增模型选择器",
-  "unknown: 新增模型选择器",
-  "feat(): 新增模型选择器",
-  "feat(ui):新增模型选择器",
-  "feat(ui):  新增模型选择器",
-  "feat(ui): Add a model picker",
-  "feat(ui): 新增模型选择器。",
-  "feat(ui): 新增模型选择器.",
-  "feat(ui): 新增模型选择器 ",
-  "chore: 更新代码",
-  "fix: 修复问题",
-  "refactor(core)!: 统一会话配置结构",
+  "Feat(ui): Add a model picker",
+  "unknown: Add a model picker",
+  "feat(): Add a model picker",
+  "feat(ui):Add a model picker",
+  "feat(ui):  Add a model picker",
+  "feat(ui): 新增模型选择器",
+  "feat(ui): Add 模型 picker",
+  "feat(界面): Add a model picker",
+  "feat(ui): Add a model picker\n\n新增模型选择器",
+  "feat(ui): Добавить выбор модели",
+  "feat(ui): 12345",
+  "feat(ui): Add a model picker。",
+  "feat(ui): Add a model picker.",
+  "feat(ui): Add a model picker ",
+  "chore: Update code",
+  "fix: Fix issues",
+  "refactor(core)!: Unify session configuration",
 ])("blocks a push with an invalid message: %s", (message) => {
   const previous = git("rev-parse", "refs/remotes/origin/main");
   const oid = commit(message);
@@ -113,7 +119,7 @@ it.each([
 
 it("checks earlier unpushed commits as well as HEAD", () => {
   const invalid = commit("invalid earlier message");
-  commit("fix(api): 修复会话恢复失败");
+  commit("fix(api): Restore session recovery");
   const result = push("main");
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain(invalid.slice(0, 12));
@@ -121,7 +127,7 @@ it("checks earlier unpushed commits as well as HEAD", () => {
 
 it("excludes existing remote history when pushing a new branch", () => {
   git("checkout", "-b", "feature");
-  commit("feat(ui): 新增模型选择器");
+  commit("feat(ui): Add a model picker");
   expect(push("feature").status).toBe(0);
 });
 
@@ -135,12 +141,12 @@ it("blocks a multi-ref push if any ref contains an invalid commit", () => {
   git("checkout", "-b", "feature");
   commit("invalid feature message");
   git("checkout", "main");
-  commit("fix(api): 修复会话恢复失败");
+  commit("fix(api): Restore session recovery");
   expect(push("main", "feature").status).not.toBe(0);
 });
 
 it("checks commits introduced by a forced update", () => {
-  commit("fix(api): 修复会话恢复失败");
+  commit("fix(api): Restore session recovery");
   expect(push("main").status).toBe(0);
   git("reset", "--hard", "HEAD~1");
   commit("invalid replacement message");
@@ -185,7 +191,7 @@ it("refuses to overwrite an existing hook configuration", () => {
 
 it("passes CI for valid commits without rechecking older remote history", () => {
   const before = git("rev-parse", "HEAD");
-  const after = commit("ci: 校验提交信息格式");
+  const after = commit("ci: Validate commit message format");
   expect(
     checkCi("push", { before, after, ref: "refs/heads/main" }).status,
   ).toBe(0);
@@ -193,7 +199,7 @@ it("passes CI for valid commits without rechecking older remote history", () => 
 
 it("fails CI even if the local pre-push hook was bypassed", () => {
   const before = git("rev-parse", "HEAD");
-  const after = commit("invalid message bypassing the hook");
+  const after = commit("feat: 新增设置页面");
   git("-c", "core.hooksPath=", "push", "origin", "main");
   const result = checkCi("push", { before, after, ref: "refs/heads/main" });
   expect(result.status).not.toBe(0);
@@ -203,13 +209,13 @@ it("fails CI even if the local pre-push hook was bypassed", () => {
 it("checks the full push range, even when HEAD has a valid message", () => {
   const before = git("rev-parse", "HEAD");
   const invalid = commit("invalid earlier message");
-  const after = commit("ci: 校验提交信息格式");
+  const after = commit("ci: Validate commit message format");
   const result = checkCi("push", { before, after, ref: "refs/heads/main" });
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain(invalid.slice(0, 12));
 });
 
-it.each(["feat: 新增设置页面", "invalid new branch message"])(
+it.each(["feat: Add a settings page", "invalid new branch message"])(
   "checks new-branch commits even after checkout fetched that branch: %s",
   (message) => {
     git("checkout", "-b", "feature/nested");
@@ -233,7 +239,7 @@ it.each(["feat: 新增设置页面", "invalid new branch message"])(
 it("validates PR commits without checking the synthetic merge commit", () => {
   const base = git("rev-parse", "HEAD");
   git("checkout", "-b", "feature");
-  const head = commit("feat: 新增设置页面");
+  const head = commit("feat: Add a settings page");
   git("checkout", "main");
   commit("Unrelated target branch message");
   git("merge", "--no-ff", "feature", "-m", "Merge pull request #1");
@@ -247,7 +253,7 @@ it("validates PR commits without checking the synthetic merge commit", () => {
 it("rejects invalid PR commits even if the checkout merge message is valid", () => {
   const base = git("rev-parse", "HEAD");
   const head = commit("invalid PR message");
-  commit("ci: 校验提交信息格式");
+  commit("ci: Validate commit message format");
   const result = checkCi("pull_request", {
     pull_request: { base: { sha: base }, head: { sha: head } },
   });
@@ -256,17 +262,17 @@ it("rejects invalid PR commits even if the checkout merge message is valid", () 
 });
 
 it("checks replacement commits in a force-push event", () => {
-  const before = commit("ci: 校验提交信息格式");
+  const before = commit("ci: Validate commit message format");
   git("reset", "--hard", "HEAD~1");
   const after = commit("invalid force-push message");
   expect(checkCi("push", { before, after }).status).not.toBe(0);
 });
 
 it("fetches the previous tip if a force-push left it outside local history", () => {
-  const before = commit("ci: 校验提交信息格式");
+  const before = commit("ci: Validate commit message format");
   expect(push("main:previous").status).toBe(0);
   git("checkout", "-b", "replacement", "HEAD~1");
-  const after = commit("ci: 增加服务端校验");
+  const after = commit("ci: Add server validation");
   git("update-ref", "-d", "refs/heads/main");
   git("update-ref", "-d", "refs/remotes/origin/previous");
   git("reflog", "expire", "--expire=now", "--all");
