@@ -260,13 +260,13 @@ export function ProviderForm({
   return (
     <form
       className={
-        "provider-form [border:1px_solid_var(--theme-border,_#eae0d7)] rounded-[9px] pt-[19px] pr-[19px] pb-[19px] pl-[19px] mt-[20px] [background:var(--theme-panel,_#fffcf7)]"
+        "provider-form text-[12px] leading-[20px] [border:1px_solid_var(--theme-border,_#eae0d7)] rounded-[9px] pt-[19px] pr-[19px] pb-[19px] pl-[19px] mt-[20px] [background:var(--theme-panel,_#fffcf7)]"
       }
       onSubmit={submit}
     >
       <div
         className={
-          "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-medium [&_h4]:text-[13px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
+          "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-semibold [&_h4]:text-[16px] [&_h4]:leading-[24px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
         }
       >
         <h4>{provider ? t("editProvider") : t("addProvider")}</h4>
@@ -327,7 +327,7 @@ export function ProviderForm({
         </div>
         <div
           className={
-            "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[10px] [&_label]:text-ink [&_input]:text-[11px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[11px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
+            "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:text-ink [&_input]:text-[12px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[12px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
           }
         >
           {native ? (
@@ -475,7 +475,7 @@ export function ProviderForm({
                 <button
                   type="button"
                   className={
-                    "small-button flex items-center justify-center gap-[4px] [background:var(--theme-panel,_#f4eee9)] [border:1px_solid_var(--theme-border,_#eae0d6)] rounded-[5px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] whitespace-nowrap text-[10px] text-ink [&:disabled]:opacity-[1] [&:disabled]:[color:var(--theme-muted,_#998776)] [&:disabled]:bg-transparent [&:disabled]:[border-color:transparent] [&_>_svg]:block [&_>_svg]:shrink-0"
+                    "small-button flex items-center justify-center gap-[4px] [background:var(--theme-panel,_#f4eee9)] [border:1px_solid_var(--theme-border,_#eae0d6)] rounded-[5px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] whitespace-nowrap text-[12px] text-ink [&:disabled]:opacity-[1] [&:disabled]:[color:var(--theme-muted,_#998776)] [&:disabled]:bg-transparent [&:disabled]:[border-color:transparent] [&_>_svg]:block [&_>_svg]:shrink-0"
                   }
                   disabled={!form.baseUrl}
                   onClick={() => void discover()}
@@ -502,7 +502,7 @@ export function ProviderForm({
                 <button
                   type="button"
                   className={
-                    "configured-model-name flex-1 min-w-0 text-left [border:0] bg-transparent pt-[8px] pr-0 pb-[8px] pl-0 text-[14px] text-ink [&_span]:block [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap"
+                    "configured-model-name flex-1 min-w-0 text-left [border:0] bg-transparent pt-[8px] pr-0 pb-[8px] pl-0 text-[13px] leading-[20px] text-ink [&_span]:block [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap"
                   }
                   aria-pressed={editingModel === id}
                   onClick={() => {
@@ -515,7 +515,7 @@ export function ProviderForm({
                 <button
                   type="button"
                   className={
-                    "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 configured-model-default shrink-0 text-[12px]"
+                    "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 configured-model-default shrink-0 text-[12px]"
                   }
                   aria-label={`${t("setDefaultModel")}: ${id}`}
                   aria-pressed={form.model === id}
@@ -547,14 +547,14 @@ export function ProviderForm({
           >
             <p
               className={
-                "capability-model-id [overflow-wrap:anywhere] mt-0 mr-0 mb-[8px] ml-0 text-[14px] text-text"
+                "capability-model-id [overflow-wrap:anywhere] mt-0 mr-0 mb-[8px] ml-0 text-[12px] leading-[18px] text-text"
               }
             >
               {editingModel}
             </p>
             <div
               className={
-                "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-medium [&_h4]:text-[13px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
+                "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-semibold [&_h4]:text-[16px] [&_h4]:leading-[24px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
               }
             >
               <h4>{t("modelCapabilities")}</h4>
@@ -566,7 +566,7 @@ export function ProviderForm({
                 <button
                   type="button"
                   className={
-                    "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                    "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink text-[12px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
                   }
                   onClick={() =>
                     setForm((value) => ({
@@ -584,7 +584,7 @@ export function ProviderForm({
             </div>
             <div
               className={
-                "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[10px] [&_label]:text-ink [&_input]:text-[11px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[11px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
+                "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:text-ink [&_input]:text-[12px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[12px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
               }
             >
               <label>
@@ -661,7 +661,7 @@ export function ProviderForm({
             </div>
             <fieldset
               className={
-                "reasoning-levels pt-0 pr-0 pb-0 pl-0 mt-[18px] mr-0 mb-0 ml-0 [border:0] [&_legend]:pt-0 [&_legend]:pr-0 [&_legend]:pb-0 [&_legend]:pl-0 [&_legend]:text-[14px] [&_legend]:text-ink [&_legend_>_.text-button]:ml-[8px] [&_legend_>_.text-button]:text-[12px] [&_legend_>_.text-button]:align-middle [&_legend_span]:ml-[8px] [&_legend_span]:text-[12px] [&_legend_span]:text-muted [&_>_div]:flex [&_>_div]:flex-wrap [&_>_div]:gap-[6px] [&_>_div]:mt-[10px] [&_label]:flex [&_label]:items-center [&_label]:gap-[5px] [&_label]:pt-[8px] [&_label]:pr-[12px] [&_label]:pb-[8px] [&_label]:pl-[12px] [&_label]:[border:1px_solid_var(--border)] [&_label]:rounded-[8px] [&_label]:text-[14px] [&_label]:text-ink [&_label]:cursor-pointer [&_input]:mt-0 [&_input]:mr-0 [&_input]:mb-0 [&_input]:ml-0 [&_input]:[accent-color:var(--accent)]"
+                "reasoning-levels pt-0 pr-0 pb-0 pl-0 mt-[18px] mr-0 mb-0 ml-0 [border:0] [&_legend]:pt-0 [&_legend]:pr-0 [&_legend]:pb-0 [&_legend]:pl-0 [&_legend]:text-[13px] [&_legend]:leading-[20px] [&_legend]:text-ink [&_legend_>_.text-button]:ml-[8px] [&_legend_>_.text-button]:text-[12px] [&_legend_>_.text-button]:align-middle [&_legend_span]:ml-[8px] [&_legend_span]:text-[12px] [&_legend_span]:text-muted [&_>_div]:flex [&_>_div]:flex-wrap [&_>_div]:gap-[6px] [&_>_div]:mt-[10px] [&_label]:flex [&_label]:items-center [&_label]:gap-[5px] [&_label]:pt-[8px] [&_label]:pr-[12px] [&_label]:pb-[8px] [&_label]:pl-[12px] [&_label]:[border:1px_solid_var(--border)] [&_label]:rounded-[8px] [&_label]:text-[12px] [&_label]:leading-[20px] [&_label]:text-ink [&_label]:cursor-pointer [&_input]:mt-0 [&_input]:mr-0 [&_input]:mb-0 [&_input]:ml-0 [&_input]:[accent-color:var(--accent)]"
               }
             >
               <legend>
@@ -669,7 +669,7 @@ export function ProviderForm({
                 <button
                   type="button"
                   className={
-                    "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                    "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink text-[12px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
                   }
                   onClick={() => setProbeConfirm(true)}
                 >
@@ -719,7 +719,7 @@ export function ProviderForm({
         <button
           type="button"
           className={
-            "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+            "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink text-[12px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
           }
           onClick={onCancel}
         >
@@ -727,7 +727,7 @@ export function ProviderForm({
         </button>
         <button
           className={
-            "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[11px] rounded-[6px]"
+            "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[12px] rounded-[6px]"
           }
           disabled={pending || discovering || probing || loading || !form.model}
           type="submit"

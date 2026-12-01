@@ -97,7 +97,7 @@ export function Settings({
     <dialog
       ref={dialog}
       className={
-        "settings-dialog [border:1px_solid_var(--border)] rounded-[16px] pt-0 pr-0 pb-0 pl-0 max-w-[950px] w-[calc(100%_-_64px)] max-h-[85dvh] [color:inherit] bg-surface [box-shadow:0_30px_100px_var(--theme-shadow,_#2b251f33)] overflow-hidden [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)] [@media_(max-width:_759px)]:w-[calc(100%_-_24px)] [@media_(max-width:_759px)]:max-h-[91dvh]"
+        "settings-dialog text-[12px] leading-[20px] [border:1px_solid_var(--border)] rounded-[16px] pt-0 pr-0 pb-0 pl-0 max-w-[950px] w-[calc(100%_-_64px)] max-h-[85dvh] [color:inherit] bg-surface [box-shadow:0_30px_100px_var(--theme-shadow,_#2b251f33)] overflow-hidden [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)] [@media_(max-width:_759px)]:w-[calc(100%_-_24px)] [@media_(max-width:_759px)]:max-h-[91dvh]"
       }
       aria-labelledby="settings-title"
       onCancel={onClose}
@@ -112,7 +112,7 @@ export function Settings({
       >
         <aside
           className={
-            "settings-nav w-[202px] shrink-0 bg-sidebar pt-[33px] pr-[20px] pb-[33px] pl-[20px] [&_h2]:text-[24px] [&_h2]:font-medium [&_h2]:mt-[13px] [&_h2]:mr-0 [&_h2]:mb-[31px] [&_h2]:ml-0 [&_h2]:text-ink [&_p]:text-[10px] [&_p]:text-text [&_p]:leading-[1.9] [&_p]:mt-[25px] [&_p]:mr-[5px] [&_p]:mb-[25px] [&_p]:ml-[5px] [@media_(max-width:_1000px)]:w-[165px] [@media_(max-width:_1000px)]:pt-[25px] [@media_(max-width:_1000px)]:pr-[14px] [@media_(max-width:_1000px)]:pb-[25px] [@media_(max-width:_1000px)]:pl-[14px] [@media_(max-width:_759px)]:block [@media_(max-width:_759px)]:w-full [@media_(max-width:_759px)]:pt-[14px] [@media_(max-width:_759px)]:pr-[18px] [@media_(max-width:_759px)]:pb-[14px] [@media_(max-width:_759px)]:pl-[18px] [@media_(max-width:_759px)]:[border-bottom:1px_solid_var(--border)] [@media_(max-width:_759px)]:[&_>_.eyebrow]:hidden [@media_(max-width:_759px)]:[&_>_h2]:hidden [@media_(max-width:_759px)]:[&_>_p]:hidden"
+            "settings-nav w-[202px] shrink-0 bg-sidebar pt-[33px] pr-[20px] pb-[33px] pl-[20px] [&_h2]:text-[20px] [&_h2]:leading-[28px] [&_h2]:font-semibold [&_h2]:mt-[13px] [&_h2]:mr-0 [&_h2]:mb-[31px] [&_h2]:ml-0 [&_h2]:text-ink [&_p]:text-[12px] [&_p]:text-text [&_p]:leading-[1.9] [&_p]:mt-[25px] [&_p]:mr-[5px] [&_p]:mb-[25px] [&_p]:ml-[5px] [@media_(max-width:_1000px)]:w-[165px] [@media_(max-width:_1000px)]:pt-[25px] [@media_(max-width:_1000px)]:pr-[14px] [@media_(max-width:_1000px)]:pb-[25px] [@media_(max-width:_1000px)]:pl-[14px] [@media_(max-width:_759px)]:block [@media_(max-width:_759px)]:w-full [@media_(max-width:_759px)]:pt-[14px] [@media_(max-width:_759px)]:pr-[18px] [@media_(max-width:_759px)]:pb-[14px] [@media_(max-width:_759px)]:pl-[18px] [@media_(max-width:_759px)]:[border-bottom:1px_solid_var(--border)] [@media_(max-width:_759px)]:[&_>_.eyebrow]:hidden [@media_(max-width:_759px)]:[&_>_h2]:hidden [@media_(max-width:_759px)]:[&_>_p]:hidden"
           }
         >
           <h2 id="settings-title">{t("settings")}</h2>
@@ -123,7 +123,7 @@ export function Settings({
             aria-label={t("settings")}
           >
             <button
-              className={`settings-nav-item flex items-center gap-[9px] w-full pt-[12px] pr-[12px] pb-[12px] pl-[12px] rounded-[7px] bg-transparent text-ink text-left text-[12px] aria-[current=page]:bg-accent-soft [&_>_svg:last-child]:ml-auto [@media_(max-width:_759px)]:w-auto [@media_(max-width:_759px)]:[&_>_svg:last-child]:hidden ${section === "general" ? "settings-nav-active" : ""}`}
+              className={`settings-nav-item flex items-center gap-[9px] w-full pt-[12px] pr-[12px] pb-[12px] pl-[12px] rounded-[7px] bg-transparent text-ink text-left text-[13px] leading-[20px] aria-[current=page]:bg-accent-soft [&_>_svg:last-child]:ml-auto [@media_(max-width:_759px)]:w-auto [@media_(max-width:_759px)]:[&_>_svg:last-child]:hidden ${section === "general" ? "settings-nav-active" : ""}`}
               aria-current={section === "general" ? "page" : undefined}
               onClick={() => setSection("general")}
             >
@@ -131,7 +131,7 @@ export function Settings({
               <ChevronRight size={14} />
             </button>
             <button
-              className={`settings-nav-item flex items-center gap-[9px] w-full pt-[12px] pr-[12px] pb-[12px] pl-[12px] rounded-[7px] bg-transparent text-ink text-left text-[12px] aria-[current=page]:bg-accent-soft [&_>_svg:last-child]:ml-auto [@media_(max-width:_759px)]:w-auto [@media_(max-width:_759px)]:[&_>_svg:last-child]:hidden ${section === "providers" ? "settings-nav-active" : ""}`}
+              className={`settings-nav-item flex items-center gap-[9px] w-full pt-[12px] pr-[12px] pb-[12px] pl-[12px] rounded-[7px] bg-transparent text-ink text-left text-[13px] leading-[20px] aria-[current=page]:bg-accent-soft [&_>_svg:last-child]:ml-auto [@media_(max-width:_759px)]:w-auto [@media_(max-width:_759px)]:[&_>_svg:last-child]:hidden ${section === "providers" ? "settings-nav-active" : ""}`}
               aria-current={section === "providers" ? "page" : undefined}
               onClick={() => setSection("providers")}
             >
@@ -140,7 +140,7 @@ export function Settings({
             {(["mcp", "skills"] as const).map((key) => (
               <button
                 key={key}
-                className={`settings-nav-item flex items-center gap-[9px] w-full pt-[12px] pr-[12px] pb-[12px] pl-[12px] rounded-[7px] bg-transparent text-ink text-left text-[12px] aria-[current=page]:bg-accent-soft [&_>_svg:last-child]:ml-auto [@media_(max-width:_759px)]:w-auto [@media_(max-width:_759px)]:[&_>_svg:last-child]:hidden ${section === key ? "settings-nav-active" : ""}`}
+                className={`settings-nav-item flex items-center gap-[9px] w-full pt-[12px] pr-[12px] pb-[12px] pl-[12px] rounded-[7px] bg-transparent text-ink text-left text-[13px] leading-[20px] aria-[current=page]:bg-accent-soft [&_>_svg:last-child]:ml-auto [@media_(max-width:_759px)]:w-auto [@media_(max-width:_759px)]:[&_>_svg:last-child]:hidden ${section === key ? "settings-nav-active" : ""}`}
                 aria-current={section === key ? "page" : undefined}
                 onClick={() => setSection(key)}
               >
@@ -158,7 +158,7 @@ export function Settings({
         >
           <header
             className={
-              "settings-header flex items-start justify-between gap-[10px] mb-[27px] [&_h3]:text-[20px] [&_h3]:font-medium [&_h3]:mt-0 [&_h3]:mr-0 [&_h3]:mb-[9px] [&_h3]:ml-0 [&_h3]:text-ink [&_p]:text-[11px] [&_p]:text-text [&_p]:leading-[1.8] [&_p]:mt-0 [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [@media_(max-width:_759px)]:[&_h3]:text-[19px]"
+              "settings-header flex items-start justify-between gap-[10px] mb-[27px] [&_h3]:text-[20px] [&_h3]:leading-[28px] [&_h3]:font-semibold [&_h3]:mt-0 [&_h3]:mr-0 [&_h3]:mb-[9px] [&_h3]:ml-0 [&_h3]:text-ink [&_p]:text-[12px] [&_p]:text-text [&_p]:leading-[1.8] [&_p]:mt-0 [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0"
             }
           >
             <div>
@@ -227,19 +227,19 @@ export function Settings({
               </div>
               <h4
                 className={
-                  "settings-category text-[12px] [font-weight:550] text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"
+                  "settings-category text-[16px] leading-[24px] font-semibold text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"
                 }
               >
                 {t("commonCategory")}
               </h4>
               <div
                 className={
-                  "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[14px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
+                  "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[12px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
                 }
               >
                 <div
                   className={
-                    "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[11px] [&_p]:leading-[1.8] [&_p]:max-w-[310px]"
+                    "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:max-w-[310px]"
                   }
                 >
                   <label htmlFor="interface-language">{t("language")}</label>
@@ -258,12 +258,12 @@ export function Settings({
               </div>
               <div
                 className={
-                  "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[14px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
+                  "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[12px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
                 }
               >
                 <div
                   className={
-                    "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[11px] [&_p]:leading-[1.8] [&_p]:max-w-[310px]"
+                    "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:max-w-[310px]"
                   }
                 >
                   <label htmlFor="interface-appearance">
@@ -289,19 +289,20 @@ export function Settings({
               {window.grimoireDesktop?.app?.clearCache && <CacheSettings />}
               <h4
                 className={
-                  "settings-category text-[12px] [font-weight:550] text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"
+                  "settings-category text-[16px] leading-[24px] font-semibold text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"
                 }
               >
                 {t("securityCategory")}
               </h4>
+
               <div
                 className={
-                  "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[14px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
+                  "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[12px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
                 }
               >
                 <div
                   className={
-                    "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[11px] [&_p]:leading-[1.8] [&_p]:max-w-[310px]"
+                    "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:max-w-[310px]"
                   }
                 >
                   <label id="ignore-browser-certificates">
@@ -339,7 +340,7 @@ export function Settings({
                   {t("preferencesFailed")}
                   <button
                     className={
-                      "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                      "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink text-[12px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
                     }
                     disabled={preferences.pending}
                     onClick={() => void preferences.reload()}
@@ -350,7 +351,7 @@ export function Settings({
               )}
               <footer
                 className={
-                  "general-settings-footer flex items-center justify-between flex-wrap gap-[12px] mt-[28px] pt-[18px] [border-top:1px_solid_var(--border)] [&_.quit-application]:text-[14px] [&_.quit-application]:leading-[20px]"
+                  "general-settings-footer flex items-center justify-between flex-wrap gap-[12px] mt-[28px] pt-[18px] [border-top:1px_solid_var(--border)] [&_.quit-application]:text-[12px] [&_.quit-application]:leading-[20px]"
                 }
               >
                 <AppVersion />
@@ -358,7 +359,7 @@ export function Settings({
                   <button
                     type="button"
                     className={
-                      "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 quit-application"
+                      "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink text-[12px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 quit-application"
                     }
                     disabled={quitPending}
                     onClick={async () => {
@@ -412,7 +413,7 @@ export function Settings({
                     </div>
                     <div
                       className={
-                        "provider-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:text-[12px] [&_strong]:block [&_strong]:[overflow-wrap:anywhere] [&_p]:text-[10px] [&_p]:leading-[1.7] [&_p]:text-text [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:[overflow-wrap:anywhere] [@media_(max-width:_759px)]:min-w-[120px]"
+                        "provider-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:text-[13px] [&_strong]:leading-[20px] [&_strong]:block [&_strong]:[overflow-wrap:anywhere] [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:text-text [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:[overflow-wrap:anywhere] [@media_(max-width:_759px)]:min-w-[120px]"
                       }
                     >
                       <strong>{provider.name}</strong>
@@ -423,7 +424,7 @@ export function Settings({
                       </p>
                       <span
                         className={
-                          "key-status flex items-center gap-[4px] text-[9px] [color:var(--theme-muted,_#afa092)] mt-[6px]"
+                          "key-status flex items-center gap-[4px] text-[12px] leading-[18px] [color:var(--theme-muted,_#afa092)] mt-[6px]"
                         }
                       >
                         <KeyRound size={11} />
@@ -439,7 +440,7 @@ export function Settings({
                     >
                       <button
                         className={
-                          "small-button flex items-center justify-center gap-[4px] [background:var(--theme-panel,_#f4eee9)] [border:1px_solid_var(--theme-border,_#eae0d6)] rounded-[5px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] whitespace-nowrap text-[10px] text-ink [&:disabled]:opacity-[1] [&:disabled]:[color:var(--theme-muted,_#998776)] [&:disabled]:bg-transparent [&:disabled]:[border-color:transparent] [&_>_svg]:block [&_>_svg]:shrink-0"
+                          "small-button flex items-center justify-center gap-[4px] [background:var(--theme-panel,_#f4eee9)] [border:1px_solid_var(--theme-border,_#eae0d6)] rounded-[5px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] whitespace-nowrap text-[12px] text-ink [&:disabled]:opacity-[1] [&:disabled]:[color:var(--theme-muted,_#998776)] [&:disabled]:bg-transparent [&:disabled]:[border-color:transparent] [&_>_svg]:block [&_>_svg]:shrink-0"
                         }
                         disabled={
                           pending || settings.activeProviderId === provider.id
@@ -471,7 +472,7 @@ export function Settings({
                       {deleting === provider.id ? (
                         <button
                           className={
-                            "danger-button [background:var(--theme-danger-soft,_#f9eee7)] [color:var(--theme-danger,_#b28368)] rounded-[4px] text-[9px] pt-[7px] pr-[7px] pb-[7px] pl-[7px]"
+                            "danger-button [background:var(--theme-danger-soft,_#f9eee7)] [color:var(--theme-danger,_#b28368)] rounded-[4px] text-[12px] pt-[7px] pr-[7px] pb-[7px] pl-[7px]"
                           }
                           disabled={pending}
                           onClick={async () => {
@@ -507,7 +508,7 @@ export function Settings({
               {!showForm ? (
                 <button
                   className={
-                    "add-provider w-full flex items-center justify-center gap-[7px] bg-surface [border:1px_dashed_var(--theme-border,_#d7ccc1)] pt-[14px] pr-[14px] pb-[14px] pl-[14px] text-ink rounded-[8px] text-[11px] mt-[16px]"
+                    "add-provider w-full flex items-center justify-center gap-[7px] bg-surface [border:1px_dashed_var(--theme-border,_#d7ccc1)] pt-[14px] pr-[14px] pb-[14px] pl-[14px] text-ink rounded-[8px] text-[12px] mt-[16px]"
                   }
                   onClick={() => edit()}
                 >
@@ -564,19 +565,19 @@ function CacheSettings() {
     <>
       <h4
         className={
-          "settings-category text-[12px] [font-weight:550] text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"
+          "settings-category text-[16px] leading-[24px] font-semibold text-ink mt-[24px] mr-0 mb-[12px] ml-0 [&:first-child]:mt-0"
         }
       >
         {t("storageCategory")}
       </h4>
       <div
         className={
-          "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[14px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
+          "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[12px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
         }
       >
         <div
           className={
-            "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[11px] [&_p]:leading-[1.8] [&_p]:max-w-[310px]"
+            "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:max-w-[310px]"
           }
         >
           <label id="cache-cleanup-label">{t("cacheCleanupSchedule")}</label>
@@ -587,7 +588,7 @@ function CacheSettings() {
           }
         >
           <div
-            className={`cache-days-field flex items-center min-h-[36px] pt-0 pr-[10px] pb-0 pl-[10px] gap-[6px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-muted text-[14px] [&:focus-within]:border-accent [&.is-disabled]:opacity-[0.5] [&_input]:w-[52px] [&_input]:[border:0] [&_input]:pt-[6px] [&_input]:pr-0 [&_input]:pb-[6px] [&_input]:pl-0 [&_input]:[outline:none] [&_input]:bg-transparent [&_input]:text-ink [&_input]:[font-family:inherit] [&_input]:[font-size:inherit] [&_input]:[font-weight:inherit] [&_input]:[font-style:inherit] [&_input]:leading-[inherit] ${!days ? "is-disabled" : ""}`}
+            className={`cache-days-field flex items-center min-h-[36px] pt-0 pr-[10px] pb-0 pl-[10px] gap-[6px] [border:1px_solid_var(--border)] rounded-[8px] bg-surface text-muted text-[12px] leading-[20px] [&:focus-within]:border-accent [&.is-disabled]:opacity-[0.5] [&_input]:w-[52px] [&_input]:[border:0] [&_input]:pt-[6px] [&_input]:pr-0 [&_input]:pb-[6px] [&_input]:pl-0 [&_input]:[outline:none] [&_input]:bg-transparent [&_input]:text-ink [&_input]:[font-family:inherit] [&_input]:[font-size:inherit] [&_input]:[font-weight:inherit] [&_input]:[font-style:inherit] [&_input]:leading-[inherit] ${!days ? "is-disabled" : ""}`}
           >
             <input
               type="number"
@@ -645,12 +646,12 @@ function CacheSettings() {
 
       <div
         className={
-          "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[14px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
+          "preference-row flex items-center gap-[14px] [&_>_.small-button]:min-h-[36px] [&_>_.small-button]:pt-[8px] [&_>_.small-button]:pr-[12px] [&_>_.small-button]:pb-[8px] [&_>_.small-button]:pl-[12px] [&_>_.small-button]:rounded-[8px] [&_>_.small-button]:border-border [&_>_.small-button]:bg-surface [&_>_.small-button]:text-ink [&_>_.small-button]:text-[12px] [&_>_.small-button:hover:not(:disabled)]:border-accent-border [&_>_.small-button:hover:not(:disabled)]:bg-accent-soft [&_>_.small-button:hover:not(:disabled)]:text-ink [&_>_.small-button:disabled]:border-border [&_>_.small-button:disabled]:bg-surface [&_>_.small-button:disabled]:opacity-[0.5] [&_+_.preference-row]:mt-[16px] [&_select]:bg-surface [&_select]:text-ink [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[7px] [&_select]:pt-[10px] [&_select]:pr-[12px] [&_select]:pb-[10px] [&_select]:pl-[12px] [&_select]:text-[12px] [@media_(max-width:_759px)]:flex-wrap [@media_(max-width:_759px)]:[&_select]:ml-[54px] [&_>_.select-control]:[flex:0_0_172px] [&_>_.select-control]:w-[172px] [@media_(max-width:_520px)]:[&_>_.select-control]:[flex-basis:140px] [@media_(max-width:_520px)]:[&_>_.select-control]:w-[140px]"
         }
       >
         <div
           className={
-            "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[11px] [&_p]:leading-[1.8] [&_p]:max-w-[310px]"
+            "preference-description flex-1 [&_label]:text-ink [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:font-medium [&_p]:mt-[7px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-text [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:max-w-[310px]"
           }
         >
           <label id="browser-cache-label">{t("browserCache")}</label>
@@ -658,7 +659,7 @@ function CacheSettings() {
         <button
           type="button"
           className={
-            "small-button flex items-center justify-center gap-[4px] [background:var(--theme-panel,_#f4eee9)] [border:1px_solid_var(--theme-border,_#eae0d6)] rounded-[5px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] whitespace-nowrap text-[10px] text-ink [&:disabled]:opacity-[1] [&:disabled]:[color:var(--theme-muted,_#998776)] [&:disabled]:bg-transparent [&:disabled]:[border-color:transparent] [&_>_svg]:block [&_>_svg]:shrink-0"
+            "small-button flex items-center justify-center gap-[4px] [background:var(--theme-panel,_#f4eee9)] [border:1px_solid_var(--theme-border,_#eae0d6)] rounded-[5px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] whitespace-nowrap text-[12px] text-ink [&:disabled]:opacity-[1] [&:disabled]:[color:var(--theme-muted,_#998776)] [&:disabled]:bg-transparent [&:disabled]:[border-color:transparent] [&_>_svg]:block [&_>_svg]:shrink-0"
           }
           aria-describedby="browser-cache-label"
           disabled={state === "pending"}
@@ -694,7 +695,7 @@ function CacheSettings() {
       {state === "success" && (
         <p
           className={
-            "settings-cache-status mt-[8px] mr-0 mb-0 ml-0 text-muted text-[13px] leading-[20px]"
+            "settings-cache-status mt-[8px] mr-0 mb-0 ml-0 text-muted text-[12px] leading-[18px]"
           }
           role="status"
         >
