@@ -211,12 +211,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
-  if (service) {
-    const supervisor = await service.supervisor();
-    for (const thread of await supervisor.listThreads())
-      await supervisor.cancelRun(thread.id);
-    await service.dispose();
-  }
+  if (service) await service.dispose();
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   rmSync(directory, { recursive: true, force: true });
@@ -794,7 +789,7 @@ it("imports old browser histories idempotently into native sessions", async () =
     "assistant",
   ]);
 });
-it("defers the title model request until the first visible assistant response", async () => {
+it("generates the title while the first visible assistant response is still pending", async () => {
   let release = () => {};
   firstReplyGate = new Promise<void>((resolve) => {
     release = resolve;
@@ -810,16 +805,74 @@ it("defers the title model request until the first visible assistant response", 
   );
   const title = service.generateTitle(thread.metadata.id);
   try {
-    await new Promise((resolve) => setTimeout(resolve, 75));
-    expect(titleRequests).toBe(0);
+    await waitFor(
+      async () => titleRequests,
+      (count) => count === 1,
+    );
+    expect(await title).toBe("Create a small file");
+    const snapshot = await supervisor.getThread(thread.metadata.id);
+    expect(snapshot.metadata.status).toBe("running");
+    expect(snapshot.metadata.title).toBe("Create a small file");
+    expect(
+      snapshot.messages.some(
+        (message) =>
+          message.role === "assistant" &&
+          Array.isArray(message.content) &&
+          message.content.some(
+            (part) => part.type === "text" || part.type === "toolCall",
+          ),
+      ),
+    ).toBe(false);
   } finally {
     release();
   }
-  expect(await title).toBe("Create a small file");
-  expect(titleRequests).toBe(1);
 });
 
-it("skips the deferred title request when cancelled before any visible response", async () => {
+it("finishes the assistant response without waiting for a slow title request", async () => {
+  let releaseReply = () => {};
+  let releaseTitle = () => {};
+  firstReplyGate = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  titleReplyGate = new Promise<void>((resolve) => {
+    releaseTitle = resolve;
+  });
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  service.policy.setMode(thread.metadata.id, "read-only");
+  await supervisor.sendMessage(thread.metadata.id, {
+    content: "write deny.txt",
+  });
+  await waitFor(
+    async () => offeredTools.length,
+    (count) => count > 0,
+  );
+  let titleFinished = false;
+  const title = service.generateTitle(thread.metadata.id).then((value) => {
+    titleFinished = true;
+    return value;
+  });
+  try {
+    await waitFor(
+      async () => titleRequests,
+      (count) => count === 1,
+    );
+    releaseReply();
+    const snapshot = await waitFor(
+      () => supervisor.getThread(thread.metadata.id),
+      (value) => value.metadata.status !== "running",
+    );
+    expect(JSON.stringify(snapshot.messages)).toContain("Finished.");
+    expect(snapshot.metadata.title).toBe(thread.metadata.title);
+    expect(titleFinished).toBe(false);
+  } finally {
+    releaseReply();
+    releaseTitle();
+  }
+  expect(await title).toBe("Create a small file");
+});
+
+it("keeps background title generation independent of run cancellation", async () => {
   let release = () => {};
   firstReplyGate = new Promise<void>((resolve) => {
     release = resolve;
@@ -836,10 +889,129 @@ it("skips the deferred title request when cancelled before any visible response"
     );
     const title = service.generateTitle(thread.metadata.id);
     await supervisor.cancelRun(thread.metadata.id);
-    expect(await title).toBe("New chat");
-    expect(titleRequests).toBe(0);
+    expect(await title).toBe("Create a small file");
+    expect(titleRequests).toBe(1);
   } finally {
     release();
+  }
+});
+
+it("deduplicates early title requests and preserves a concurrent manual rename", async () => {
+  let releaseReply = () => {};
+  let releaseTitle = () => {};
+  firstReplyGate = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  titleReplyGate = new Promise<void>((resolve) => {
+    releaseTitle = resolve;
+  });
+  const supervisor = await service.supervisor();
+  const { metadata } = await supervisor.createThread();
+  await supervisor.sendMessage(metadata.id, { content: "write deny.txt" });
+  const titles = Promise.all([
+    service.generateTitle(metadata.id),
+    service.generateTitle(metadata.id),
+    service.generateTitle(metadata.id),
+  ]);
+  try {
+    await waitFor(
+      async () => ({ titles: titleRequests, replies: generationRequests }),
+      (counts) => counts.titles === 1 && counts.replies === 1,
+    );
+    await service.renameThread(metadata.id, "My manual title");
+    releaseTitle();
+    expect(await titles).toEqual([
+      "My manual title",
+      "My manual title",
+      "My manual title",
+    ]);
+    const snapshot = await supervisor.getThread(metadata.id);
+    expect(snapshot.metadata.title).toBe("My manual title");
+    expect(snapshot.metadata.status).toBe("running");
+    expect(titleRequests).toBe(1);
+    expect(
+      JSON.parse(
+        readFileSync(
+          join(directory, "pi", "titles", `${metadata.id}.json`),
+          "utf8",
+        ),
+      ),
+    ).toMatchObject({ source: "custom", attempts: 1 });
+  } finally {
+    releaseReply();
+    releaseTitle();
+    await titles;
+  }
+});
+
+it("does not restore a deleted chat when its title and first reply were both pending", async () => {
+  let releaseReply = () => {};
+  let releaseTitle = () => {};
+  firstReplyGate = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  titleReplyGate = new Promise<void>((resolve) => {
+    releaseTitle = resolve;
+  });
+  const supervisor = await service.supervisor();
+  const { metadata } = await supervisor.createThread();
+  await supervisor.sendMessage(metadata.id, { content: "write deny.txt" });
+  const title = service.generateTitle(metadata.id);
+  try {
+    await waitFor(
+      async () => ({ titles: titleRequests, replies: generationRequests }),
+      (counts) => counts.titles === 1 && counts.replies === 1,
+    );
+    await service.deleteThread(metadata.id);
+    releaseTitle();
+    await title;
+    expect(
+      (await supervisor.listThreads({ includeArchived: true })).some(
+        (thread) => thread.id === metadata.id,
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(join(directory, "pi", "titles", `${metadata.id}.json`)),
+    ).toBe(false);
+  } finally {
+    releaseReply();
+    releaseTitle();
+    await title;
+  }
+});
+
+it("aborts a pending title on shutdown without waiting for either model response", async () => {
+  let releaseReply = () => {};
+  let releaseTitle = () => {};
+  firstReplyGate = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  titleReplyGate = new Promise<void>((resolve) => {
+    releaseTitle = resolve;
+  });
+  const supervisor = await service.supervisor();
+  const { metadata } = await supervisor.createThread();
+  await supervisor.sendMessage(metadata.id, { content: "write deny.txt" });
+  const title = service.generateTitle(metadata.id);
+  try {
+    await waitFor(
+      async () => ({ titles: titleRequests, replies: generationRequests }),
+      (counts) => counts.titles === 1 && counts.replies === 1,
+    );
+    await service.dispose();
+    expect(await title).toBe("New chat");
+    expect(
+      JSON.parse(
+        readFileSync(
+          join(directory, "pi", "titles", `${metadata.id}.json`),
+          "utf8",
+        ),
+      ),
+    ).toMatchObject({ source: "default", attempts: 1 });
+  } finally {
+    releaseReply();
+    releaseTitle();
+    await title;
   }
 });
 
