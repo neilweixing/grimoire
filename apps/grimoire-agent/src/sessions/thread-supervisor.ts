@@ -68,6 +68,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       checkpoint?: boolean,
     ) => void,
     private readonly extensions: ExtensionLifecycle = {},
+    private readonly onCreateThread?: (id: string) => void,
   ) {
     super(hostOptions);
   }
@@ -200,6 +201,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         ...input,
         initialMessage: undefined,
       });
+      this.onCreateThread?.(snapshot.metadata.id);
       const host = {
         ...lease,
         offset: 0,

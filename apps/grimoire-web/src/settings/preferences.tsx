@@ -31,6 +31,7 @@ export async function loadUserPreferences(): Promise<{
         language: document.documentElement.lang.startsWith("en") ? "en" : "zh",
         ignoreCertificateErrors: false,
         cacheCleanupDays: 7,
+        defaultPermissionMode: "workspace",
       },
       failed: true,
     };
@@ -42,6 +43,7 @@ const Context = createContext({
     language: "zh",
     ignoreCertificateErrors: false,
     cacheCleanupDays: 7,
+    defaultPermissionMode: "workspace",
   } as UserPreferences,
   ready: false,
   pending: false,

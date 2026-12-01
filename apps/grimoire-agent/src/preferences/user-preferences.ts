@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
   cacheCleanupDaysSchema,
+  permissionModeSchema,
   userPreferencesSchema,
   type UserPreferences,
 } from "@grimoire/core";
@@ -66,6 +67,9 @@ export class UserPreferencesStore {
       ignoreCertificateErrors: stored.ignoreCertificateErrors === true,
       cacheCleanupDays:
         cacheCleanupDaysSchema.safeParse(stored.cacheCleanupDays).data ?? 7,
+      defaultPermissionMode:
+        permissionModeSchema.safeParse(stored.defaultPermissionMode).data ??
+        "workspace",
     };
   }
   update(input: unknown): UserPreferences {

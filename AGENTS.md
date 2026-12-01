@@ -84,7 +84,7 @@ Read and follow [the Grimoire UI Skill](.agents/skills/grimoire-ui/SKILL.md) whe
 - Global Skills default to `$HOME/.agents`; enable/disable choices apply to each Skill across the application. Tests must use isolated Skill roots.
 - Provider and integration configuration are application-wide. Model capabilities and overrides belong to the selected model; do not guess unknown capabilities from its name.
 - Keep provider secrets on the server. Public settings expose key presence only. Never log secrets, commit credentials, or copy developer configuration into installers.
-- Enforce file and shell permissions on the backend. Full access requires server availability and explicit per-chat acknowledgement. Cancellation or failed approval must not execute the action.
+- Enforce file and shell permissions on the backend. Full access requires server availability and either the saved Full access default for a new chat or explicit per-chat acknowledgement when switching manually. New chats inherit the saved default without another confirmation. Cancellation or failed approval must not execute the action.
 - Embedded browser state, cookies, and automation targets belong to their owning session. Preserve browser tools' existing no-approval behavior and password handling.
 - Keep application data, shell home/cache/temp directories, and session state outside user source folders. Deleting a registered project must not delete its local source folder.
 - Preserve Electron context isolation and IPC sender validation. Browser certificate preferences must not weaken updater HTTPS verification.

@@ -68,6 +68,7 @@ export type PiServiceOptions = {
   globalSkillRoot?: string;
   executor?: SandboxExecutor;
   allowFullAccess?: boolean;
+  defaultPermissionMode?: () => PermissionMode;
   fullAccessEnvironment?: () => Promise<NodeJS.ProcessEnv>;
   browser?: BrowserBridge;
   clearBrowserData?: (context: BrowserDataContext) => Promise<void>;
@@ -187,7 +188,9 @@ export class PiService {
     );
   }
   execution(threadId?: string) {
-    const mode = threadId ? this.policy.mode(threadId) : "workspace";
+    const mode = threadId
+      ? this.policy.mode(threadId)
+      : this.defaultPermissionMode();
     const executor = this.executorFor(mode);
     return {
       mode,
@@ -196,6 +199,10 @@ export class PiService {
       shellAvailable: executor.shellAvailable(),
       fullAccessAvailable: this.policy.allowFullAccess,
     };
+  }
+  private defaultPermissionMode(): PermissionMode {
+    const mode = this.options.defaultPermissionMode?.() ?? "workspace";
+    return mode === "full" && !this.policy.allowFullAccess ? "workspace" : mode;
   }
   private executorFor = (mode: PermissionMode) =>
     mode === "full" ? this.fullExecutor : this.executor;
@@ -515,6 +522,11 @@ export class PiService {
         this.collectors.delete(id);
       },
       this.extensions,
+      (id) => {
+        const mode = this.defaultPermissionMode();
+        // The saved default authorizes new chats without another confirmation.
+        this.policy.setMode(id, mode, mode === "full");
+      },
     );
     this.extensions.planning.continueWith = (id, start, valid) =>
       supervisor.continueTask(id, start, valid);

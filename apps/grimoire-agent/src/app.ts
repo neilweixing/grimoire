@@ -55,7 +55,10 @@ export function createApp(
   const probes = new Set<string>();
   let registry: WorkspaceRegistry | undefined;
   const workspaces = () =>
-    (registry ??= new WorkspaceRegistry(settings, options));
+    (registry ??= new WorkspaceRegistry(settings, {
+      ...options,
+      defaultPermissionMode: () => preferences.get().defaultPermissionMode,
+    }));
   const publicSettings = () => {
     registry?.syncProviders();
     return {
