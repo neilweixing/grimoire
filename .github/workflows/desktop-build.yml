@@ -47,14 +47,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run tests/shell-environment.test.ts
-      - name: Inspect Windows Vite resolution
-        run: >-
-          pnpm --filter grimoire-web exec node --input-type=module -e
-          "import { existsSync, realpathSync } from 'node:fs';
-          import { fileURLToPath } from 'node:url';
-          const entry = fileURLToPath(import.meta.resolve('vite'));
-          console.log({ entry, exists: existsSync(entry), realpath: realpathSync(entry), node: process.version });
-          await import('vite');"
       - name: Verify Windows desktop staging
         run: pnpm desktop:build
 
