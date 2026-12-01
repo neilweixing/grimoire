@@ -12,16 +12,16 @@ function validate(message) {
     return "Use <type>(<scope>): <description> with a lowercase allowed type and exactly one space after the colon.";
   }
   const description = match[4];
-  if (
-    description !== description.trim() ||
-    !/\p{Script=Han}/u.test(description)
-  ) {
-    return "Write a Chinese description without leading or trailing whitespace.";
+  if (description !== description.trim() || !/[a-z]/iu.test(description)) {
+    return "Write an English description containing letters without leading or trailing whitespace.";
+  }
+  if (/(?!\p{Script=Latin})\p{Letter}/u.test(message)) {
+    return "Write the entire commit message in English, including the scope and body; non-Latin letters are not allowed.";
   }
   if (/[.。]$/u.test(description)) {
     return "Do not end the description with a period.";
   }
-  if (["更新代码", "修复问题"].includes(description)) {
+  if (["update code", "fix issues"].includes(description.toLowerCase())) {
     return "Describe the specific change instead of using a vague description.";
   }
   if (match[3] && !body.join("\n").trim()) {

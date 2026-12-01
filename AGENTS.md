@@ -61,17 +61,17 @@ Use the format `<type>(<scope>): <description>`. The scope is optional; omit the
   - `chore`: perform other maintenance.
   - `revert`: revert an existing commit.
 - When included, use the scope to identify the affected module, such as `auth`, `api`, or `ui`.
-- Write the description in Chinese. Keep it concise and specific, with no trailing period.
+- Write all commit messages in English, including the subject and body, regardless of the conversation or interface language. Keep the description concise and specific, with no trailing period.
 - Put exactly one space after the colon.
-- Describe the actual change; avoid vague descriptions such as "更新代码" or "修复问题".
+- Describe the actual change; avoid vague descriptions such as "Update code" or "Fix issues".
 - For breaking changes, add `!` immediately before the colon, as in `<type>(<scope>)!: <description>`, and explain the compatibility impact in the commit body.
 
 Examples:
 
 ```text
-feat(ui): 新增模型选择器
-fix(api): 修复会话恢复失败
-refactor(core)!: 统一会话配置结构
+feat(ui): Add a model picker
+fix(api): Restore session recovery
+refactor(core)!: Unify session configuration
 ```
 
 ## UI changes
@@ -103,5 +103,7 @@ pnpm format:check
 `pnpm exec vitest run tests/<file>.test.ts` runs a focused suite. Add tests for meaningful runtime behavior and regressions; do not add tests that merely repeat CSS or static wording. For UI work, also verify keyboard interaction, popup/dialog positioning, long labels, and both languages in the running web app. Use isolated fixtures for tests that mutate configuration or conversation data. Report checks actually run and any unverified platform behavior.
 
 ## Packaging and releases
+
+Write all release notes in English, including headings, summaries, and compatibility or upgrade instructions, regardless of the conversation or interface language. Follow this rule when generating or editing release notes through the release Skill or any other publishing path.
 
 macOS targets Apple Silicon; Windows targets x64. `pnpm desktop:dmg`, `pnpm desktop:msi`, and `pnpm desktop:win` build local installers. Runtime data, secrets, `.env`, `.data`, and user projects must stay excluded. Preserve reproducible dependency resolution and follow the dependency integrity rules above. Change versions, publish tags, or create releases only within the requested delivery scope; never publish a release solely to verify a UI change.
