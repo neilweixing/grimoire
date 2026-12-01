@@ -100,7 +100,7 @@ To test the production startup path without a DMG, run `pnpm desktop:build` foll
 
 Electron launches the Pi service in a utility process, serves the UI and API from one random loopback port, and stops the service on exit. The renderer has Node.js disabled and context isolation enabled. Folder selection uses Electron's native macOS dialog.
 
-The desktop window uses an integrated title bar: content fills the window, native traffic-light controls remain available, and the app header is draggable. Interactive controls are excluded from drag regions. Browser layouts are unchanged.
+The desktop window uses an integrated title bar: content fills the window, native traffic-light controls remain available, and the app header is draggable. On macOS, the top strip above the sidebar is also a native drag region in expanded, collapsed, and empty-project layouts, so dragging and the system title-bar double-click action work on both sides. Interactive controls are excluded from drag regions. Browser layouts are unchanged.
 
 General settings use `<desktop data>/config/preferences.json` (`~/.grimoire/config/preferences.json` in installed builds, or `%USERPROFILE%\.grimoire\config\preferences.json` on Windows). Language, appearance, and browser certificate trust are saved through the backend and survive restarts; browser local storage is not their source of truth. **Settings → General → Appearance** offers the existing Light appearance and a [One Dark-inspired](https://github.com/atom/one-dark-syntax) Dark appearance. Desktop preferences are injected before the UI renders. Existing `browser-settings.json` certificate choices migrate without deleting the original file. Development and test profiles keep isolated files.
 

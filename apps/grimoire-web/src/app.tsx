@@ -354,9 +354,10 @@ function WorkspaceApp({
         )}
         <aside
           className={
-            "sidebar flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
+            "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
           }
         >
+          <SidebarTitlebar />
           <div
             className={
               "brand [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none flex items-center gap-[10px] pt-0 pr-[8px] pb-[27px] pl-[8px] [&_strong]:flex [&_strong]:items-center [&_strong]:whitespace-nowrap [&_strong]:text-[23px] [&_strong]:[font-weight:650] [&_strong]:[letter-spacing:-0.8px] [&_strong_span]:text-[8px] [&_strong_span]:[font-weight:450] [&_strong_span]:[letter-spacing:1px] [&_strong_span]:[border-left:1px_solid_var(--theme-border,_#dbd0c6)] [&_strong_span]:pl-[9px] [&_strong_span]:ml-[9px] [&_strong_span]:[color:var(--theme-muted,_#968372)] [@media_(max-width:_1000px)]:[&_strong_span]:hidden"
@@ -574,6 +575,15 @@ function WorkspaceApp({
   );
 }
 
+function SidebarTitlebar() {
+  return (
+    <div
+      aria-hidden="true"
+      className="sidebar-titlebar absolute top-0 left-0 right-0 h-[48px] min-w-[var(--desktop-controls-width)] hidden [html[data-desktop=macos]_&]:block [-webkit-app-region:drag] select-none"
+    />
+  );
+}
+
 function SidebarRail({
   onExpand,
   onNewChat,
@@ -589,10 +599,11 @@ function SidebarRail({
   return (
     <aside
       className={
-        "sidebar-rail flex flex-col items-center gap-[10px] w-[64px] shrink-0 pt-[23px] pr-[8px] pb-[15px] pl-[8px] bg-sidebar [border-right:1px_solid_var(--border)] [&_.icon-button]:w-[40px] [&_.icon-button]:h-[40px] [&_.icon-button]:rounded-[9px] [&_.rail-settings]:mt-auto [html[data-desktop=macos]_&]:pt-[52px] [html[data-desktop=macos]_&]:w-[var(--desktop-rail-width)] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:fixed [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:inline-flex [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:top-[6px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:left-[84px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:z-[20] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:w-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:h-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mt-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mr-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mb-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:ml-0 [html[data-desktop=macos]_&_.rail-brand_.grimoire-mark]:inline-flex [html[data-desktop=macos]_&_.rail-brand_.rail-expand-icon]:hidden"
+        "sidebar-rail relative flex flex-col items-center gap-[10px] w-[64px] shrink-0 pt-[23px] pr-[8px] pb-[15px] pl-[8px] bg-sidebar [border-right:1px_solid_var(--border)] [&_.icon-button]:w-[40px] [&_.icon-button]:h-[40px] [&_.icon-button]:rounded-[9px] [&_.rail-settings]:mt-auto [html[data-desktop=macos]_&]:pt-[52px] [html[data-desktop=macos]_&]:w-[var(--desktop-rail-width)] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:fixed [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:inline-flex [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:top-[6px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:left-[84px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:z-[20] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:w-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:h-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mt-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mr-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mb-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:ml-0 [html[data-desktop=macos]_&_.rail-brand_.grimoire-mark]:inline-flex [html[data-desktop=macos]_&_.rail-brand_.rail-expand-icon]:hidden"
       }
       aria-label={t("sidebarActions")}
     >
+      <SidebarTitlebar />
       <button
         type="button"
         className={
@@ -719,9 +730,10 @@ function EmptyProjects({
       )}
       <aside
         className={
-          "sidebar flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
+          "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
         }
       >
+        <SidebarTitlebar />
         <div
           className={
             "brand [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none flex items-center gap-[10px] pt-0 pr-[8px] pb-[27px] pl-[8px] [&_strong]:flex [&_strong]:items-center [&_strong]:whitespace-nowrap [&_strong]:text-[23px] [&_strong]:[font-weight:650] [&_strong]:[letter-spacing:-0.8px] [&_strong_span]:text-[8px] [&_strong_span]:[font-weight:450] [&_strong_span]:[letter-spacing:1px] [&_strong_span]:[border-left:1px_solid_var(--theme-border,_#dbd0c6)] [&_strong_span]:pl-[9px] [&_strong_span]:ml-[9px] [&_strong_span]:[color:var(--theme-muted,_#968372)] [@media_(max-width:_1000px)]:[&_strong_span]:hidden"
