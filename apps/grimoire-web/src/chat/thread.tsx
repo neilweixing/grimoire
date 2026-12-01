@@ -79,7 +79,8 @@ import { ComposerFiles } from "./composer/composer-attachments";
 import { ComposerSkillsProvider } from "./composer/composer-skills";
 import { ComposerSkillInput } from "./composer/composer-skill-input";
 import { ConversationNavigation } from "./conversation-navigation";
-import { PlanCard } from "./planning/plan-card";
+import { PlanCard, PlanSteps } from "./planning/plan-card";
+import { planFromToolResult } from "./planning/plan-history";
 import {
   splitAssistantActivity,
   groupAssistantActivity,
@@ -291,6 +292,13 @@ function ToolBatch({
     "group",
     tools.map((tool) => tool.toolCallId),
   );
+  if (tools.length === 1 && tools[0]!.toolName === "update_plan")
+    return (
+      <MessagePrimitive.PartByIndex
+        index={indices[0]!}
+        components={assistantParts}
+      />
+    );
   const kind = toolActivityKind(tools.at(-1)!.toolName);
   const Icon =
     kind === "command"
@@ -416,7 +424,13 @@ export function ToolCall({
   const interrupted = isError || status.type === "incomplete";
   const waiting = status.type === "requires-action";
   const presentation = presentToolInput(toolName, args);
-  const label = toolLabel(toolName, args, t);
+  const plan =
+    toolName === "update_plan" && !pending && !interrupted && !waiting
+      ? planFromToolResult(result)
+      : undefined;
+  const label = plan
+    ? `${t("taskPlan")} · ${plan.steps.filter((step) => step.status === "completed").length}/${plan.steps.length} · ${plan.title}`
+    : toolLabel(toolName, args, t);
   const stateLabel = pending
     ? t("toolRunning")
     : interrupted
@@ -485,19 +499,27 @@ export function ToolCall({
               "tool-detail-header pt-[12px] pr-[16px] pb-0 pl-[16px] text-[12px] leading-[18px] text-text"
             }
           >
-            {presentation.shell ? "Shell" : toolName}
+            {plan
+              ? `${plan.title} · ${t(plan.status === "completed" ? "planCompleted" : plan.status === "paused" ? "planPaused" : "planActive")}`
+              : presentation.shell
+                ? "Shell"
+                : toolName}
           </div>
           <div
             className={
               "tool-io max-h-[320px] overflow-auto overscroll-contain pt-[12px] pr-[16px] pb-[12px] pl-[16px] [&_pre]:mt-0 [&_pre]:mr-0 [&_pre]:mb-0 [&_pre]:ml-0 [&_pre]:font-mono [&_pre]:text-[length:var(--font-size-code)] [&_pre]:text-ink [&_pre]:leading-[20px] [&_pre]:whitespace-pre [&_pre]:[overflow-wrap:normal] [&_pre_+_pre]:mt-[16px]"
             }
           >
-            <pre className="tool-input">{presentation.input}</pre>
-            {result !== undefined && (
+            {plan ? (
+              <PlanSteps plan={plan} />
+            ) : (
               <>
-                <pre className="tool-output">
-                  {formatToolOutput(result) || t("toolNoOutput")}
-                </pre>
+                <pre className="tool-input">{presentation.input}</pre>
+                {result !== undefined && (
+                  <pre className="tool-output">
+                    {formatToolOutput(result) || t("toolNoOutput")}
+                  </pre>
+                )}
               </>
             )}
           </div>

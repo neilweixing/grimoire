@@ -69,6 +69,48 @@ it("keeps plan disclosure and pause/continue actions accessible across state cha
   expect(container.querySelector(".animate-grimoire-spin")).toBeNull();
 });
 
+it("collapses expanded progress on completion and permits reopening the completed steps", async () => {
+  const container = document.createElement("div");
+  root = createRoot(container);
+  const completed = {
+    ...plan,
+    status: "completed" as const,
+    steps: plan.steps.map((step) => ({
+      ...step,
+      status: "completed" as const,
+    })),
+  };
+  const render = (value: TaskPlan) =>
+    act(async () =>
+      root!.render(
+        <PlanDetails
+          plan={value}
+          running={value.status === "active"}
+          disabled={false}
+          onAction={() => {}}
+        />,
+      ),
+    );
+  await render(plan);
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>("button[aria-expanded]")!
+      .click(),
+  );
+  expect(container.querySelectorAll("li")).toHaveLength(2);
+  await render(completed);
+  expect(container.querySelector("ol")).toBeNull();
+  expect(container.textContent).toContain("2/2");
+  expect(container.querySelectorAll("button")).toHaveLength(1);
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>("button[aria-expanded]")!
+      .click(),
+  );
+  await render(completed);
+  expect(container.querySelectorAll("li")).toHaveLength(2);
+});
+
 it("discards late plan responses from a different chat or workspace", async () => {
   const pending = new Map<string, (value: Response) => void>();
   vi.stubGlobal(

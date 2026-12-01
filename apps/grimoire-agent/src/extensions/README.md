@@ -74,6 +74,15 @@ through the host's existing queue. Shared wire schemas live in
 `packages/grimoire-core/src/planning.ts`; React presentation lives in
 `apps/grimoire-web/src/chat/planning/`.
 
+Plan steps contain only an ID, title, and status. Verification results and
+blocking reasons belong in assistant responses. Historical step descriptions
+are discarded when restoring a plan.
+
+The current turn keeps its completed plan as a collapsed summary above the
+composer. A later user message retires that completed summary; active and paused
+plans remain available. Accepted `update_plan` results stay in the conversation's
+tool history, where each snapshot expands into read-only steps and statuses.
+
 The workflow takes behavioral inspiration from
 [harms-haus/pi-tasks](https://github.com/harms-haus/pi-tasks), particularly explicit
 state transitions, session snapshots, and continuation after an unfinished run.

@@ -151,9 +151,6 @@ beforeEach(async () => {
                   id: "inspect",
                   title: `${task} inspect`,
                   status: failureMode === "blocked" ? "blocked" : "in_progress",
-                  ...(failureMode === "blocked"
-                    ? { note: "Need user input" }
-                    : {}),
                 },
                 { id: "verify", title: `${task} verify`, status: "pending" },
               ],
@@ -1100,6 +1097,14 @@ it("keeps the plan on model change and continues only after an explicit user act
       (tool: any) => tool.function.name === "update_plan",
     ),
   ).toBe(true);
+  const planningTool = requests[2]!.body.tools.find(
+    (tool: any) => tool.function.name === "update_plan",
+  );
+  expect(
+    Object.keys(
+      planningTool.function.parameters.properties.steps.items.properties,
+    ),
+  ).toEqual(["id", "title", "status"]);
   expect((await host.getThread(id)).metadata.config?.modelId).toBe("model-b");
 });
 

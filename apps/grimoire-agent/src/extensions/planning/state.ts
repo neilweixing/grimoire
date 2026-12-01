@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   PLAN_ENTRY_TYPE,
   planUpdateSchema,
-  taskPlanSchema,
+  storedTaskPlanSchema,
   type TaskPlan,
 } from "@grimoire/core";
 
@@ -16,7 +16,7 @@ export function restorePlan(entries: readonly unknown[]): TaskPlan | null {
     };
     if (entry.type !== "custom" || entry.customType !== PLAN_ENTRY_TYPE)
       continue;
-    const parsed = taskPlanSchema.safeParse(entry.data);
+    const parsed = storedTaskPlanSchema.safeParse(entry.data);
     if (!parsed.success) continue;
     return parsed.data.status === "active"
       ? { ...parsed.data, status: "paused", pauseReason: "restored" }

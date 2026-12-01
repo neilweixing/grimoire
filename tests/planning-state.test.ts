@@ -14,6 +14,49 @@ const steps = [
   },
 ];
 describe("ordered planning state", () => {
+  it("rejects descriptions in new plan updates", () => {
+    expect(() =>
+      updatePlan(null, {
+        revision: 0,
+        title: "Goal",
+        steps: [{ ...steps[0], note: "Removed description" }, steps[1]],
+      }),
+    ).toThrow();
+  });
+  it("discards historical descriptions while preserving progress and subsequent updates", () => {
+    const saved = updatePlan(null, {
+      revision: 0,
+      title: "Goal",
+      steps: [{ ...steps[0], status: "completed" }, steps[1]],
+    });
+    const restored = restorePlan([
+      {
+        type: "custom",
+        customType: PLAN_ENTRY_TYPE,
+        data: {
+          ...saved,
+          steps: saved.steps.map((step) => ({
+            ...step,
+            note: "Legacy details",
+          })),
+        },
+      },
+    ]);
+    expect(restored).toEqual({
+      ...saved,
+      status: "paused",
+      pauseReason: "restored",
+    });
+    const updated = updatePlan(restored, {
+      revision: saved.revision,
+      title: saved.title,
+      steps: saved.steps.map((step) => ({ ...step, status: "completed" })),
+    });
+    expect(updated.status).toBe("completed");
+    expect(updated.steps).toEqual(
+      saved.steps.map((step) => ({ ...step, status: "completed" })),
+    );
+  });
   it("rejects stale revisions and invalid parallel or out-of-order progress", () => {
     const plan = updatePlan(null, { revision: 0, title: "Goal", steps });
     expect(() =>

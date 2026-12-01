@@ -41,12 +41,11 @@ const STEP = Type.Object(
       Type.Literal("completed"),
       Type.Literal("blocked"),
     ]),
-    note: Type.Optional(Type.String({ maxLength: 2000 })),
   },
   { additionalProperties: false },
 );
 
-const GUIDANCE = `For a long or multi-step task, use update_plan to create a short ordered plan before implementation. Simple questions and small changes need no plan. Keep exactly one current step in_progress, execute and verify it, then mark it completed before advancing. Revise unfinished steps when evidence changes the approach; preserve completed steps. Use blocked with a concrete note when you need user input or approval. A completed status is your report, not proof: base it on actual tool results. Never treat a plan as permission to bypass host approvals. Use the latest revision from the plan context or tool result. If a tool is denied, fails, or the user stops, do not restart work automatically.`;
+const GUIDANCE = `For a long or multi-step task, use update_plan to create a short ordered plan before implementation. Simple questions and small changes need no plan. Keep exactly one current step in_progress, execute and verify it, then mark it completed before advancing. Revise unfinished steps when evidence changes the approach; preserve completed steps. Use blocked when you need user input or approval and explain the blocking reason in your response. A completed status is your report, not proof: base it on actual tool results. Never treat a plan as permission to bypass host approvals. Use the latest revision from the plan context or tool result. If a tool is denied, fails, or the user stops, do not restart work automatically.`;
 
 /** Native Pi tools and entries, with host cancellation and per-chat ownership. */
 export class PlanningExtension implements BuiltinExtension {
@@ -356,7 +355,7 @@ export class PlanningExtension implements BuiltinExtension {
       name: "update_plan",
       label: "Update plan",
       description:
-        "Create or revise the ordered task plan for this chat. Send the full list, keep stable step IDs and completed steps. The revision argument is the CURRENT saved revision, not the next revision (0 for the first plan); a successful update returns the incremented revision. If rejected, use the returned current plan to correct your request. Only the first unfinished step may be in_progress or blocked. Include actual verification results or a blocking reason in note. After finishing a plan, this tool can start a new goal using the last revision.",
+        "Create or revise the ordered task plan for this chat. Send the full list, keep stable step IDs and completed steps. Each step contains only id, title, and status. The revision argument is the CURRENT saved revision, not the next revision (0 for the first plan); a successful update returns the incremented revision. If rejected, use the returned current plan to correct your request. Only the first unfinished step may be in_progress or blocked. Report actual verification results or a blocking reason in your response. After finishing a plan, this tool can start a new goal using the last revision.",
       parameters: Type.Object(
         {
           revision: Type.Integer({ minimum: 0 }),
