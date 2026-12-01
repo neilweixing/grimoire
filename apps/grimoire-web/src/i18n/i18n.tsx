@@ -2,6 +2,22 @@ import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useUserPreferences } from "../settings/preferences";
 
 const en = {
+  codexSubscription: "OpenAI Codex",
+  codexCheckingLogin: "Checking sign-in…",
+  codexSignedIn: "Signed in with ChatGPT",
+  codexSignIn: "Sign in with ChatGPT",
+  codexSignOut: "Sign out for all projects",
+  codexOpenLogin: "Reopen browser",
+  codexWaitingLogin: "Waiting for ChatGPT sign-in…",
+  codexAuthorizationCode: "Authorization code or redirect URL",
+  codexContinueLogin: "Continue sign-in",
+  codexManualLogin: "Enter code manually",
+  codexBrowserOpenFailed:
+    "Could not open the browser. Reopen it to continue signing in.",
+  codexLoginFailed: "Sign-in failed. Please try again.",
+  codexLoginCancelled: "Sign-in cancelled or expired.",
+  codexAuthFailed: "Unable to update sign-in status. Please retry.",
+
   taskPlan: "Task plan",
   planActive: "In progress",
   planPaused: "Paused",
@@ -464,6 +480,21 @@ const en = {
 
 type TranslationKey = keyof typeof en;
 const zh: Record<TranslationKey, string> = {
+  codexSubscription: "OpenAI Codex",
+  codexCheckingLogin: "正在检查登录状态…",
+  codexSignedIn: "已通过 ChatGPT 登录",
+  codexSignIn: "使用 ChatGPT 登录",
+  codexSignOut: "退出所有项目的登录",
+  codexOpenLogin: "重新打开浏览器",
+  codexWaitingLogin: "等待完成 ChatGPT 登录…",
+  codexAuthorizationCode: "授权码或回调地址",
+  codexContinueLogin: "继续登录",
+  codexManualLogin: "手动填写授权码",
+  codexBrowserOpenFailed: "未能打开浏览器，请点击重新打开浏览器，继续登录。",
+  codexLoginFailed: "登录失败，请重试。",
+  codexLoginCancelled: "登录已取消或已过期。",
+  codexAuthFailed: "无法更新登录状态，请重试。",
+
   taskPlan: "任务计划",
   planActive: "进行中",
   planPaused: "已暂停",

@@ -12,7 +12,12 @@ import {
 import { streamSimple as streamOpenAI } from "@earendil-works/pi-ai/api/openai-responses";
 import { streamSimple as streamCompatible } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { type ChatMessage, type ThinkingLevel } from "@grimoire/core";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import {
+  isCodexProvider,
+  type ChatMessage,
+  type ThinkingLevel,
+} from "@grimoire/core";
 import { assistantMessage, demoModel, createDemoStream } from "../demo/demo.js";
 import type { StoredProvider } from "./settings.js";
 import {
@@ -30,13 +35,15 @@ export function providerRuntime(
   locale: "zh" | "en" = "zh",
   thinkingLevel: ThinkingLevel = "off",
   onProviderEvent?: (event: unknown) => void,
+  authRuntime?: ModelRuntime,
 ): {
   model: Model<Api>;
   streamFn: (...args: Parameters<StreamFn>) => AssistantMessageEventStream;
 } {
   if (!provider)
     return { model: demoModel, streamFn: createDemoStream(locale) };
-  if (provider.kind !== "openai-compatible" && !provider.apiKey)
+  const codex = isCodexProvider(provider);
+  if (!codex && provider.kind !== "openai-compatible" && !provider.apiKey)
     throw new Error(errorMessage(locale, "missingKey"));
   const native =
     provider.kind === "native"
@@ -84,6 +91,19 @@ export function providerRuntime(
     context: Parameters<StreamFn>[1],
     options: Parameters<StreamFn>[2],
   ) => {
+    if (codex) {
+      if (!authRuntime) throw new Error("Codex login is unavailable.");
+      return authRuntime.streamSimple(
+        { ...requestModel, provider: "openai-codex" },
+        normalizeContext(context),
+        {
+          ...options,
+          apiKey: undefined,
+          onProviderStreamEvent:
+            onProviderEvent ?? options?.onProviderStreamEvent,
+        },
+      );
+    }
     const authenticatedOptions = {
       ...options,
       apiKey: provider.apiKey || "local",
@@ -179,12 +199,14 @@ export function createGrimoireAgent(
   locale: "zh" | "en" = "zh",
   thinkingLevel: ThinkingLevel = "off",
   onProviderEvent?: (event: unknown) => void,
+  authRuntime?: ModelRuntime,
 ) {
   const { model, streamFn } = providerRuntime(
     provider,
     locale,
     thinkingLevel,
     onProviderEvent,
+    authRuntime,
   );
   let turns = 0;
   const agent = new Agent({

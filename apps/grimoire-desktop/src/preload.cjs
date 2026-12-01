@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("grimoireDesktop", {
   app: {
     quit: () => ipcRenderer.invoke("grimoire:app-quit"),
     clearCache: () => ipcRenderer.invoke("grimoire:app-clear-cache"),
+    openAuthUrl: (url) => ipcRenderer.invoke("grimoire:auth-open-url", url),
   },
   clipboard: {
     writeText: (text) => ipcRenderer.invoke("grimoire:clipboard-write", text),

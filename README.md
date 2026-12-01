@@ -11,7 +11,7 @@ Grimoire is a desktop coding agent for working on local projects through convers
 ## What you can do
 
 - **Work on your projects.** Open a local folder and keep separate chats for different tasks. Switch chats while work continues.
-- **Choose your models.** Connect providers with your own API keys or a custom endpoint, then choose a model and its supported thinking depth.
+- **Choose your models.** Connect providers with your own API keys, a custom endpoint, or your ChatGPT subscription through OpenAI Codex, then choose a model and its supported thinking depth.
 - **Follow the work.** See progress, inspect tool calls and results, and pause or stop a task. Longer tasks can use a plan with tracked steps.
 - **Control access.** Choose Read only, Ask for approval, or Full access to match the task.
 - **Extend your agent.** Connect MCP servers, use project and global Skills, and install Pi plugins.
@@ -36,6 +36,14 @@ The desktop app includes its runtime; no separate Node.js installation is needed
 3. Choose a model and describe what you want to do.
 
 You can attach local files, select Skills, and send follow-up instructions while a task is running. Projects and chat history are saved between launches. The desktop app notifies you when updates are available.
+
+## Use a ChatGPT subscription
+
+In **Settings → Providers → Add provider**, choose **OpenAI Codex** and click **Sign in with ChatGPT** to open your browser automatically. Grimoire finishes sign-in when the browser returns the authorization. While waiting, you can reopen the browser or cancel. If the local callback is unavailable, expand **Enter code manually** and paste the redirect URL or authorization code.
+
+Add the Codex models you want, choose a default, and save. Model capabilities and supported thinking levels come from Pi; the chat menu lists only your configured models and the selected model's supported levels. Reasoning-level tests use subscription allowance and require confirmation.
+
+Pi stores and refreshes OAuth credentials in `provider-auth.json` beside the provider settings file, outside project folders. Sign-in is shared across all projects and Codex connections in this Grimoire installation. Signing out disconnects them all; deleting a provider connection only removes its model configuration. API-key connections continue to use separate API billing.
 
 ## Your data
 

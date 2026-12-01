@@ -68,7 +68,11 @@ export type BrowserCommand = {
   bounds?: { x: number; y: number; width: number; height: number };
 };
 export type DesktopBridge = {
-  app?: { quit(): Promise<void>; clearCache?(): Promise<void> };
+  app?: {
+    quit(): Promise<void>;
+    clearCache?(): Promise<void>;
+    openAuthUrl?(url: string): Promise<void>;
+  };
   clipboard?: { writeText(text: string): Promise<void> };
   updates?: DesktopUpdateBridge;
   browser: {

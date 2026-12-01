@@ -24,6 +24,7 @@ import {
   describeModel,
   selectProviderModel,
 } from "./providers/provider-catalog.js";
+import { providerAuthRoutes } from "./providers/provider-auth.js";
 import { SettingsStore } from "./providers/settings.js";
 import { errorMessage } from "./shared/errors.js";
 import { RunMetricsCollector } from "./sessions/metrics.js";
@@ -228,6 +229,7 @@ export function createApp(
   app.get("/api/health", (c) =>
     c.json({ status: "ok", name: "grimoire-agent" }),
   );
+  app.route("/api/provider-auth", providerAuthRoutes(settings.auth));
   app.get("/api/providers", (c) => c.json(publicSettings()));
   app.get("/api/providers/catalog", (c) => c.json(providerCatalog()));
   app.post("/api/providers/discover", async (c) => {
@@ -295,6 +297,7 @@ export function createApp(
               input.apiKey || (sameConnection ? previous.apiKey : undefined),
           },
           c.req.raw.signal,
+          await settings.auth.runtime(),
         ),
       );
     } finally {
@@ -465,6 +468,7 @@ export function createApp(
         c.req.header("accept-language")?.startsWith("en") ? "en" : "zh",
         parsed.data.thinkingLevel,
         (event) => metrics.observeProviderEvent(event),
+        await settings.auth.runtime(),
       );
     } catch (error) {
       return c.json(
@@ -563,6 +567,9 @@ export function createApp(
     });
   });
   return Object.assign(app, {
-    dispose: async () => registry?.dispose(),
+    dispose: async () => {
+      await registry?.dispose();
+      await settings.auth.dispose();
+    },
   });
 }

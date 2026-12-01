@@ -6,20 +6,20 @@ import {
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import {
   thinkingLevelSchema,
+  isCodexProvider,
   type ModelCapabilities,
   type ProviderCatalog,
   type ProviderInput,
   type ProviderModel,
 } from "@grimoire/core";
 
-// These presets use a single API key. Providers needing OAuth, an account ID,
-// or a cloud credential chain need their own connection flow.
+// Codex uses the native OAuth flow; other presets use a single API key.
 const providers = new Map(
   builtinProviders()
     .filter(
       (provider) =>
         provider.baseUrl &&
-        provider.auth.apiKey &&
+        (provider.auth.apiKey || provider.id === "openai-codex") &&
         provider.getModels().length &&
         provider.id !== "github-copilot",
     )
@@ -52,7 +52,7 @@ export function modelCapabilities(provider: ProviderInput): ModelCapabilities {
         thinkingLevels: getSupportedThinkingLevels(known),
       }
     : {};
-  return {
+  const result = {
     ...baseline,
     ...provider.modelMetadata?.[provider.model],
     ...(provider.contextWindow
@@ -60,6 +60,14 @@ export function modelCapabilities(provider: ProviderInput): ModelCapabilities {
       : {}),
     ...provider.modelOverrides?.[provider.model],
   };
+  if (isCodexProvider(provider) && known) {
+    const supported = getSupportedThinkingLevels(known);
+    const selected =
+      result.thinkingLevels?.filter((level) => supported.includes(level)) ??
+      supported;
+    result.thinkingLevels = selected.length ? selected : supported;
+  }
+  return result;
 }
 
 export function describeModel(
@@ -89,6 +97,9 @@ export function providerCatalog(): ProviderCatalog {
         id: provider.id,
         name: provider.name,
         baseUrl: provider.baseUrl!,
+        ...(provider.id === "openai-codex"
+          ? { authType: "oauth" as const }
+          : {}),
         models: provider
           .getModels()
           .map((model) =>
@@ -121,9 +132,10 @@ export function selectProviderModel<T extends ProviderInput>(
 }
 
 export function thinkingLevelMap(provider: ProviderInput) {
-  const explicit =
-    provider.modelOverrides?.[provider.model]?.thinkingLevels ??
-    provider.modelMetadata?.[provider.model]?.thinkingLevels;
+  const explicit = isCodexProvider(provider)
+    ? modelCapabilities(provider).thinkingLevels
+    : (provider.modelOverrides?.[provider.model]?.thinkingLevels ??
+      provider.modelMetadata?.[provider.model]?.thinkingLevels);
   if (!explicit) return knownModel(provider)?.thinkingLevelMap;
   const original = knownModel(provider)?.thinkingLevelMap;
   return Object.fromEntries(

@@ -178,6 +178,7 @@ async function start() {
     () => new URL(url).origin,
     {
       clearCache: () => cacheCleanup.clearNow(),
+      openAuthUrl: (url) => shell.openExternal(url),
     },
   );
   await openWindow();

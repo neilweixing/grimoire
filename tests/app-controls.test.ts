@@ -23,12 +23,13 @@ function fixture() {
   const ipc = { handle: vi.fn((name, handler) => handlers.set(name, handler)) };
   minimizeOnClose(window, () => quitting);
   const clearCache = vi.fn(async () => {});
+  const openAuthUrl = vi.fn(async (_url: string) => {});
   attachAppBridge(
     ipc,
     app,
     () => window,
     () => "http://127.0.0.1:12345",
-    { clearCache },
+    { clearCache, openAuthUrl },
   );
   return {
     window,
@@ -37,6 +38,11 @@ function fixture() {
     quit: handlers.get("grimoire:app-quit")!,
     cleanup: handlers.get("grimoire:app-clear-cache")!,
     clearCache,
+    openAuthUrl,
+    openAuth: handlers.get("grimoire:auth-open-url")! as (
+      event: any,
+      url: unknown,
+    ) => Promise<void>,
     event: {
       sender: window.webContents,
       senderFrame: window.webContents.mainFrame,
@@ -97,4 +103,33 @@ it("permits cache cleanup only from the main app frame and propagates failures",
   event.senderFrame.url = "https://foreign.example/";
   await expect(cleanup(event)).rejects.toThrow("main application");
   expect(clearCache).toHaveBeenCalledTimes(2);
+});
+
+it("opens only OpenAI login URLs from the main app frame in the system browser", async () => {
+  const { openAuth, openAuthUrl, event } = fixture();
+  const allowed = "https://auth.openai.com/oauth/authorize?state=fixture";
+  await openAuth(event, allowed);
+  expect(openAuthUrl).toHaveBeenCalledWith(allowed);
+  await openAuth(event, "https://auth.openai.com/codex/device");
+  for (const url of [
+    "file:///tmp/file",
+    "javascript:alert(1)",
+    "http://auth.openai.com/oauth/authorize",
+    "https://evil.example/oauth/authorize",
+    "https://auth.openai.com@evil.example/oauth/authorize",
+    "https://auth.openai.com/other",
+    "https://user@auth.openai.com/oauth/authorize",
+  ]) {
+    await expect(openAuth(event, url)).rejects.toThrow("Invalid login URL");
+  }
+  await expect(openAuth({ ...event, sender: {} }, allowed)).rejects.toThrow(
+    "main application",
+  );
+  await expect(
+    openAuth(
+      { ...event, senderFrame: { url: event.senderFrame.url } },
+      allowed,
+    ),
+  ).rejects.toThrow("main application");
+  expect(openAuthUrl).toHaveBeenCalledTimes(2);
 });
