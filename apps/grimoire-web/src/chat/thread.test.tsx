@@ -11,6 +11,7 @@ import {
 import { I18nProvider } from "../i18n/i18n";
 import { AssistantMessage } from "./thread";
 import { ActivityTimingProvider } from "./activity-timing";
+import type { TaskPlan } from "@grimoire/core";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -275,4 +276,110 @@ describe("activity disclosure lifecycle", () => {
     expect(summary.querySelector(".lucide-triangle-alert")).not.toBeNull();
     expect(summary.textContent).toContain("未完成");
   });
+});
+
+const savedPlan: TaskPlan = {
+  id: "48a314ee-689a-4a8a-9810-512fd48b389a",
+  revision: 2,
+  title: "Saved task progress",
+  status: "completed",
+  steps: [
+    { id: "inspect", title: "Inspect the code", status: "completed" },
+    { id: "verify", title: "Verify the result", status: "completed" },
+  ],
+};
+function PlanHistoryFixture({ rejected = false }: { rejected?: boolean }) {
+  const messages = useMemo(
+    () => [
+      fromThreadMessageLike(
+        {
+          id: "history",
+          role: "assistant",
+          status: { type: "complete", reason: "stop" },
+          content: [
+            {
+              type: "tool-call",
+              toolName: "update_plan",
+              toolCallId: "plan-call",
+              args: { title: "Unaccepted draft title" },
+              result: JSON.stringify(
+                rejected ? { accepted: false, plan: savedPlan } : savedPlan,
+              ),
+              isError: rejected,
+            },
+            { type: "text", text: "Final answer" },
+          ],
+        },
+        "history",
+        { type: "complete", reason: "stop" },
+      ),
+      fromThreadMessageLike(
+        {
+          id: "next-user",
+          role: "user",
+          content: [{ type: "text", text: "A new question" }],
+        },
+        "next-user",
+        { type: "complete", reason: "stop" },
+      ),
+    ],
+    [rejected],
+  );
+  const runtime = useExternalStoreRuntime({
+    messages,
+    isRunning: false,
+    onNew: async () => {},
+  });
+  return (
+    <I18nProvider>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <ThreadPrimitive.Root>
+          <ActivityTimingProvider messages={[]}>
+            <ThreadPrimitive.Messages
+              components={{ AssistantMessage, UserMessage: () => null }}
+            />
+          </ActivityTimingProvider>
+        </ThreadPrimitive.Root>
+      </AssistantRuntimeProvider>
+    </I18nProvider>
+  );
+}
+
+describe("task plan history in native tool message parts", () => {
+  it.each([false, true])(
+    "renders accepted steps as read-only history and leaves rejected updates as errors (rejected: %s)",
+    async (rejected) => {
+      container = document.createElement("div");
+      document.body.append(container);
+      root = createRoot(container);
+      await act(async () =>
+        root!.render(<PlanHistoryFixture rejected={rejected} />),
+      );
+      expect(
+        container.querySelector<HTMLDetailsElement>(".tool-activity")!.open,
+      ).toBe(false);
+      await toggle(container.querySelector(".tool-activity")!, true);
+      expect(container.querySelector(".tool-batch")).toBeNull();
+      const call = container.querySelector<HTMLDetailsElement>(".tool-call")!;
+      await toggle(call, true);
+      expect(container.querySelectorAll(".tool-call li")).toHaveLength(
+        rejected ? 0 : 2,
+      );
+      if (rejected) {
+        expect(call.dataset.state).toBe("failed");
+        expect(
+          JSON.parse(call.querySelector(".tool-output")!.textContent!).accepted,
+        ).toBe(false);
+      } else {
+        expect(call.querySelector("summary")!.textContent).toContain(
+          "2/2 · Saved task progress",
+        );
+        expect(call.textContent).toContain("Inspect the code");
+        expect(call.textContent).toContain("Verify the result");
+        expect(call.textContent).not.toContain("Unaccepted draft title");
+        expect(call.querySelector("button")).toBeNull();
+        expect(call.querySelector(".tool-output")).toBeNull();
+      }
+    },
+  );
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronRight,
@@ -12,6 +12,7 @@ import { useI18n } from "../../i18n/i18n";
 import { useWorkspace } from "../../workspaces/context";
 import { workspaceApi } from "../../workspaces/api";
 import { useTaskPlan } from "./use-task-plan";
+import { showPlanInDock } from "./plan-history";
 
 const pauseLabels = {
   stopped: "planStopped",
@@ -40,7 +41,7 @@ export function PlanCard({ disabled = false }: { disabled?: boolean }) {
   const [pending, setPending] = useState<string>();
   const [failure, setFailure] = useState<{ id: string; message: string }>();
   const { t } = useI18n();
-  if (!plan) return null;
+  if (!plan || !showPlanInDock(plan, extras.state.messages)) return null;
   const id = extras.metadata.id;
   const key = `${workspace.id}:${id}`;
   const act = async (action: "pause" | "resume") => {
@@ -96,6 +97,12 @@ export function PlanDetails({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const previousStatus = useRef(plan.status);
+  useEffect(() => {
+    if (plan.status === "completed" && previousStatus.current !== "completed")
+      setOpen(false);
+    previousStatus.current = plan.status;
+  }, [plan.status]);
   const done = plan.steps.filter((step) => step.status === "completed").length;
   const label =
     plan.status === "completed"
@@ -144,49 +151,7 @@ export function PlanDetails({
             </button>
           )}
       </div>
-      {open && (
-        <ol className="m-0 mt-3 max-h-[240px] list-none space-y-2 overflow-y-auto p-0">
-          {plan.steps.map((step, index) => {
-            const Icon =
-              step.status === "completed"
-                ? Check
-                : step.status === "blocked" ||
-                    (step.status === "in_progress" && plan.status === "paused")
-                  ? CirclePause
-                  : step.status === "in_progress" && running
-                    ? LoaderCircle
-                    : Circle;
-            return (
-              <li key={step.id} className="flex items-start gap-2">
-                <Icon
-                  size={14}
-                  aria-hidden="true"
-                  className={`mt-1 shrink-0 text-text ${Icon === LoaderCircle ? "animate-grimoire-spin motion-reduce:animate-none" : ""}`}
-                />
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <span className="sr-only">
-                    {t(stepLabels[step.status])}:{" "}
-                  </span>
-                  <span
-                    className={
-                      step.status === "completed"
-                        ? "text-text line-through"
-                        : "text-ink"
-                    }
-                  >
-                    {index + 1}. {step.title}
-                  </span>
-                  {step.note && (
-                    <p className="m-0 mt-1 text-[12px] leading-[18px] text-text">
-                      {step.note}
-                    </p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      {open && <PlanSteps plan={plan} running={running} />}
       {plan.status === "paused" && plan.pauseReason && (
         <p className="m-0 mt-2 text-[12px] leading-[18px] text-text">
           {t(pauseLabels[plan.pauseReason])}
@@ -201,5 +166,51 @@ export function PlanDetails({
         </p>
       )}
     </section>
+  );
+}
+
+export function PlanSteps({
+  plan,
+  running = false,
+}: {
+  plan: TaskPlan;
+  running?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <ol className="m-0 mt-3 max-h-[240px] list-none space-y-2 overflow-y-auto p-0">
+      {plan.steps.map((step, index) => {
+        const Icon =
+          step.status === "completed"
+            ? Check
+            : step.status === "blocked" ||
+                (step.status === "in_progress" && plan.status === "paused")
+              ? CirclePause
+              : step.status === "in_progress" && running
+                ? LoaderCircle
+                : Circle;
+        return (
+          <li key={step.id} className="flex items-start gap-2">
+            <Icon
+              size={14}
+              aria-hidden="true"
+              className={`mt-1 shrink-0 text-text ${Icon === LoaderCircle ? "animate-grimoire-spin motion-reduce:animate-none" : ""}`}
+            />
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="sr-only">{t(stepLabels[step.status])}: </span>
+              <span
+                className={
+                  step.status === "completed"
+                    ? "text-text line-through"
+                    : "text-ink"
+                }
+              >
+                {index + 1}. {step.title}
+              </span>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
