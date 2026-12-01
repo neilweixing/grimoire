@@ -89,7 +89,7 @@ import {
 export function GrimoireMark({ small = false }: { small?: boolean }) {
   return (
     <span
-      className={`grimoire-mark shrink-0 inline-flex items-center justify-center bg-accent-soft text-accent rounded-[23px] w-[92px] h-[92px] [transform:rotate(-5deg)] [&.small]:w-[31px] [&.small]:h-[31px] [&.small]:rounded-[9px] [&.small]:[transform:none] [&.small]:bg-accent [&.small]:[color:var(--theme-on-accent,_#fffaf5)] ${small ? "small" : ""}`}
+      className={`grimoire-mark shrink-0 inline-flex items-center justify-center text-accent w-[92px] h-[92px] [&.small]:w-[31px] [&.small]:h-[31px] ${small ? "small" : ""}`}
       aria-hidden="true"
     >
       <span
@@ -124,7 +124,7 @@ function Welcome() {
     >
       <div
         className={
-          "welcome-symbol relative mb-[30px] [&_.grimoire-mark]:w-[52px] [&_.grimoire-mark]:h-[52px] [&_.grimoire-mark]:bg-transparent [&_.grimoire-mark]:text-muted [&_.grimoire-mark]:opacity-[0.34] [&_.grimoire-mark]:[transform:none] [&_.grimoire-mark]:[filter:blur(0.2px)] [@media_(max-width:_759px)]:mb-[27px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:w-[48px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:h-[48px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:text-[48px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:rounded-[19px] [@media_(max-height:_800px)_and_(min-width:_760px)]:mb-[18px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:w-[48px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:h-[48px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:rounded-[17px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:text-[44px]"
+          "welcome-symbol relative mb-[30px] [&_.grimoire-mark]:w-[52px] [&_.grimoire-mark]:h-[52px] [&_.grimoire-mark]:bg-transparent [@media_(max-width:_759px)]:mb-[27px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:w-[48px] [@media_(max-width:_759px)]:[&_.grimoire-mark]:h-[48px] [@media_(max-height:_800px)_and_(min-width:_760px)]:mb-[18px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:w-[48px] [@media_(max-height:_800px)_and_(min-width:_760px)]:[&_.grimoire-mark]:h-[48px]"
         }
       >
         <GrimoireMark />
