@@ -25,7 +25,6 @@ import {
   type Skill,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { PiAgentMessage } from "@assistant-ui/react-pi";
 import { configuredModelIds, thinkingLevelSchema } from "@grimoire/core";
 import type {
   Conversation,
@@ -95,18 +94,6 @@ const canAttemptTitle = (state: SessionTitleState) =>
   state.attempts < MAX_TITLE_ATTEMPTS &&
   (state.attemptedAt === undefined ||
     Date.now() - state.attemptedAt >= TITLE_RETRY_DELAY_MS);
-
-const hasVisibleReply = (message: PiAgentMessage) =>
-  message.role === "assistant" &&
-  "content" in message &&
-  Array.isArray(message.content) &&
-  message.content.some(
-    (part) =>
-      part.type === "toolCall" ||
-      (part.type === "text" &&
-        typeof part.text === "string" &&
-        part.text.trim()),
-  );
 
 export class PiService {
   readonly extensions = new BuiltinExtensions();
@@ -714,46 +701,6 @@ export class PiService {
       await supervisor.renameThread(id, title);
     });
   }
-  private waitForInitialReply(
-    supervisor: GrimoireThreadSupervisor,
-    id: string,
-  ): Promise<boolean> {
-    const signal = this.titleAbort.signal;
-    return new Promise((resolve) => {
-      let unsubscribe = () => {};
-      let finished = false;
-      const finish = (visible: boolean) => {
-        if (finished) return;
-        finished = true;
-        unsubscribe();
-        signal.removeEventListener("abort", aborted);
-        resolve(visible);
-      };
-      const aborted = () => finish(false);
-      if (signal.aborted) return finish(false);
-      signal.addEventListener("abort", aborted, { once: true });
-      unsubscribe = supervisor.subscribe(
-        id,
-        (event) => {
-          if (event.type === "snapshot") {
-            if (event.snapshot.messages.some(hasVisibleReply)) finish(true);
-            else if (event.snapshot.metadata.status !== "running")
-              finish(false);
-          } else if (
-            (event.type === "message_update" || event.type === "message_end") &&
-            hasVisibleReply(event.message)
-          ) {
-            finish(true);
-          } else if (event.type === "agent_end" || event.type === "error") {
-            finish(false);
-          }
-        },
-        { includeSnapshot: true },
-      );
-      // Native hosts may deliver the initial snapshot synchronously.
-      if (finished) unsubscribe();
-    });
-  }
   async generateTitle(id: string): Promise<string | null> {
     const supervisor = await this.supervisor();
     let snapshot = await supervisor.getThread(id);
@@ -789,9 +736,6 @@ export class PiService {
     if (state.source !== "default" || !canAttemptTitle(state))
       return state.title;
     const task = (async () => {
-      // Metadata must not compete with the first visible model response.
-      if (!(await this.waitForInitialReply(supervisor, id)))
-        return snapshot.metadata.title || fallback;
       const attempt = await this.writeTitle(id, async () => {
         const current = await supervisor.getThread(id);
         const state = this.titleState(

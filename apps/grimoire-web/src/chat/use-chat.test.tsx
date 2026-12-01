@@ -11,7 +11,7 @@ vi.mock("@assistant-ui/react-pi", async (original) => ({
   usePiRuntime: vi.fn(),
 }));
 
-it("reloads authoritative titles without sending a second rename request", async () => {
+it("sends without waiting for the title and reloads authoritative titles without renaming", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const rename = vi.fn();
   const reload = vi.fn(async () => {});
@@ -38,13 +38,19 @@ it("reloads authoritative titles without sending a second rename request", async
     },
   } as unknown as ReturnType<typeof usePiRuntime>;
   vi.mocked(usePiRuntime).mockReturnValue(runtime);
-  const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
-    String(input).endsWith("/title")
-      ? new Response(JSON.stringify({ title: "Generated title" }), {
-          headers: { "Content-Type": "application/json" },
-        })
-      : new Response(null, { status: 204 }),
-  );
+  let releaseTitle = () => {};
+  const titleGate = new Promise<void>((resolve) => {
+    releaseTitle = resolve;
+  });
+  const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    if (String(input).endsWith("/title")) {
+      await titleGate;
+      return new Response(JSON.stringify({ title: "Generated title" }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(null, { status: 204 });
+  });
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("localStorage", {
     getItem: () => null,
@@ -80,6 +86,11 @@ it("reloads authoritative titles without sending a second rename request", async
     await act(async () =>
       chat!.client.sendMessage("thread", { content: "A task" }),
     );
+    expect(
+      fetch.mock.calls.some(([input]) => String(input).endsWith("/title")),
+    ).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+    await act(async () => releaseTitle());
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
     expect(rename).not.toHaveBeenCalled();
     expect(
@@ -88,6 +99,7 @@ it("reloads authoritative titles without sending a second rename request", async
       ),
     ).toBe(false);
   } finally {
+    releaseTitle();
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
