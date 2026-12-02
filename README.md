@@ -62,4 +62,4 @@ pnpm dev
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). For desktop development, use `pnpm desktop:dev`.
 
-See the [development guide](docs/development.md) for configuration, permissions, architecture, packaging, and release details.
+See the [development guide](docs/development.md) for configuration, permissions, architecture, packaging, and release details. Grimoire's English system prompts are grouped by topic under `apps/grimoire-agent/src/prompts/` and composed by scene; see [System prompts](docs/development.md#system-prompts) when adding instructions.

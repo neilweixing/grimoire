@@ -26,7 +26,8 @@ import {
   nativeProvider,
   thinkingLevelMap,
 } from "./provider-catalog.js";
-import { systemPrompt, tools } from "../demo/tools.js";
+import { tools } from "../demo/tools.js";
+import { loadSystemPrompt } from "../prompts/index.js";
 import { errorMessage } from "../shared/errors.js";
 import { createResponsesFetch } from "./responses-transport.js";
 
@@ -211,7 +212,7 @@ export function createGrimoireAgent(
   let turns = 0;
   const agent = new Agent({
     initialState: {
-      systemPrompt: `${systemPrompt}\nRespond in ${locale === "en" ? "English" : "Simplified Chinese"}.`,
+      systemPrompt: loadSystemPrompt({ scene: "demo", locale }),
       model,
       tools,
       thinkingLevel: provider ? thinkingLevel : "off",

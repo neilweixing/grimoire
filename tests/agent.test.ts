@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readAgentStream,
   type AgentStreamEvent,
@@ -14,6 +14,7 @@ import {
 } from "../apps/grimoire-agent/src/providers/agent";
 import { demoModel } from "../apps/grimoire-agent/src/demo/demo";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 
 let directory: string;
 beforeEach(() => {
@@ -42,6 +43,13 @@ describe("Pi agent integration", () => {
     for await (const event of readAgentStream(response.body!))
       events.push(event);
     const start = events.find((event) => event.type === "tool-start");
+    const introduction = events.findIndex(
+      (event) => event.type === "text-delta" && Boolean(event.delta.trim()),
+    );
+    expect(introduction).toBeGreaterThanOrEqual(0);
+    expect(introduction).toBeLessThan(
+      events.findIndex((event) => event.type === "tool-start"),
+    );
     expect(start).toMatchObject({
       toolName: "inspect_dataset",
       args: { dataset: "orders" },
@@ -67,6 +75,92 @@ describe("Pi agent integration", () => {
       totalTokens: null,
       usageComplete: false,
       contextWindow: null,
+    });
+  });
+
+  it.each(["zh", "en"] as const)(
+    "streams and persists an introduction before the first native tool in %s",
+    async (locale) => {
+      const service = new PiService(
+        new SettingsStore(join(directory, "providers.json")),
+        {
+          dataDir: join(directory, "pi"),
+          workspace: join(directory, "workspace"),
+          globalSkillRoot: join(directory, "skills"),
+        },
+      );
+      try {
+        const supervisor = await service.supervisor();
+        const { metadata } = await supervisor.createThread();
+        service.locale(metadata.id, locale);
+        const order: string[] = [];
+        let ready = () => {};
+        const snapshot = new Promise<void>((resolve) => {
+          ready = resolve;
+        });
+        const unsubscribe = supervisor.subscribe(metadata.id, (event) => {
+          if (event.type === "snapshot") ready();
+          if (
+            event.type === "message_update" &&
+            event.message.role === "assistant" &&
+            Array.isArray(event.message.content) &&
+            event.message.content.some(
+              (part) => part.type === "text" && Boolean(part.text.trim()),
+            )
+          )
+            order.push("text");
+          if (event.type === "tool_execution_start") order.push("tool");
+        });
+        try {
+          await snapshot;
+          await supervisor.sendMessage(metadata.id, {
+            content: "Inspect customers",
+          });
+          await vi.waitFor(async () =>
+            expect(
+              (await supervisor.getThread(metadata.id)).metadata.status,
+            ).toBe("idle"),
+          );
+          expect(order[0]).toBe("text");
+          expect(order).toContain("tool");
+          const saved = await supervisor.getThread(metadata.id);
+          const firstReply = saved.messages.find(
+            (message) => message.role === "assistant",
+          )!;
+          expect(firstReply.content[0]).toMatchObject({ type: "text" });
+          expect(firstReply.content[1]).toMatchObject({
+            type: "toolCall",
+            name: "inspect_dataset",
+            arguments: { dataset: "customers" },
+          });
+        } finally {
+          unsubscribe();
+        }
+      } finally {
+        await service.dispose();
+      }
+    },
+  );
+
+  it("does not execute a demo tool when stopped during the introduction", async () => {
+    const agent = createGrimoireAgent();
+    const tools: string[] = [];
+    let introduction = "";
+    agent.subscribe((event) => {
+      if (event.type === "tool_execution_start") tools.push(event.toolName);
+      if (
+        event.type === "message_update" &&
+        event.assistantMessageEvent.type === "text_delta"
+      ) {
+        introduction += event.assistantMessageEvent.delta;
+        agent.abort();
+      }
+    });
+    await agent.prompt("Inspect orders");
+    expect(introduction.trim()).not.toBe("");
+    expect(tools).toEqual([]);
+    expect(agent.state.messages.at(-1)).toMatchObject({
+      stopReason: "aborted",
     });
   });
 
