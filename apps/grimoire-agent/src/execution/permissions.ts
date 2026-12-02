@@ -19,6 +19,7 @@ export const executionContext = new AsyncLocalStorage<SandboxExecutor>();
 
 export class PermissionPolicy {
   private readonly modes = new Map<string, PermissionMode>();
+  private readonly changes = new Map<string, AbortController>();
   constructor(
     readonly allowFullAccess = false,
     private readonly storagePath?: string,
@@ -33,11 +34,11 @@ export class PermissionPolicy {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  private persist() {
+  private persist(modes: ReadonlyMap<string, PermissionMode>) {
     if (!this.storagePath) return;
     // Full access always requires a fresh acknowledgement after a service restart.
     const saved = Object.fromEntries(
-      [...this.modes].map(([id, mode]) => [
+      [...modes].map(([id, mode]) => [
         id,
         mode === "full" ? "workspace" : mode,
       ]),
@@ -49,17 +50,37 @@ export class PermissionPolicy {
   mode(threadId: string): PermissionMode {
     return this.modes.get(threadId) ?? "workspace";
   }
+  changeSignal(threadId: string): AbortSignal {
+    let change = this.changes.get(threadId);
+    if (!change) {
+      change = new AbortController();
+      this.changes.set(threadId, change);
+    }
+    return change.signal;
+  }
+  private invalidate(threadId: string) {
+    const change = this.changes.get(threadId);
+    this.changes.delete(threadId);
+    change?.abort();
+  }
   setMode(threadId: string, mode: PermissionMode, acknowledged = false) {
     if (mode === "full" && (!this.allowFullAccess || !acknowledged))
       throw new PolicyError(
         "Full access requires server enablement and explicit acknowledgement.",
       );
+    const previous = this.mode(threadId);
+    const next = new Map(this.modes);
+    next.set(threadId, mode);
+    this.persist(next);
     this.modes.set(threadId, mode);
-    this.persist();
+    if (previous !== mode) this.invalidate(threadId);
   }
   forget(threadId: string) {
+    const next = new Map(this.modes);
+    next.delete(threadId);
+    this.persist(next);
     this.modes.delete(threadId);
-    this.persist();
+    this.invalidate(threadId);
   }
   decide(threadId: string, tool: string): "allow" | "ask" | "deny" {
     if (
@@ -154,6 +175,7 @@ export function protectTool<T extends HostedTool>(
       const args = structuredClone(originalArgs);
       const threadId = ctx.sessionManager.getSessionId();
       const mode = policy.mode(threadId);
+      const permissionChange = policy.changeSignal(threadId);
       let executor = executorFor(mode);
       const log = (outcome: string) =>
         audit.record(threadId, id, tool.name, args, outcome);
@@ -260,15 +282,20 @@ export function protectTool<T extends HostedTool>(
                 null,
                 2,
               ),
-              { signal, timeout: 300_000 },
+              {
+                signal: signal
+                  ? AbortSignal.any([signal, permissionChange])
+                  : permissionChange,
+                timeout: 300_000,
+              },
             ));
+          if (permissionChange.aborted)
+            throw new PolicyError("Permission mode changed. Please retry.");
           if (!approved)
             throw new PolicyError("Approval denied, cancelled, or expired.");
           log("approved");
         }
         signal?.throwIfAborted();
-        if (policy.mode(threadId) !== mode)
-          throw new PolicyError("Permission mode changed. Please retry.");
         if (path !== undefined && (await executor.checkPath(path)) !== target)
           throw new PolicyError(
             "The file path changed while approval was pending. Please retry.",
@@ -287,6 +314,9 @@ export function protectTool<T extends HostedTool>(
             networkDomains,
             writePaths,
           });
+        if (permissionChange.aborted || policy.mode(threadId) !== mode)
+          throw new PolicyError("Permission mode changed. Please retry.");
+        // An executing tool keeps its captured executor and original run signal.
         const result = await executionContext.run(executor, () =>
           tool.execute(id, args, signal, update, ctx),
         );

@@ -96,6 +96,7 @@ export class SessionIntegrations {
         return;
       const id = ctx.sessionManager.getSessionId();
       const mode = this.policy.mode(id);
+      const permissionChange = this.policy.changeSignal(id);
       const tool = pi.getAllTools().find((t) => t.name === event.toolName);
       const readOnly =
         tool?.annotations?.readOnlyHint === true &&
@@ -126,9 +127,14 @@ export class SessionIntegrations {
               null,
               2,
             ),
-            { signal: ctx.signal, timeout: 300_000 },
+            {
+              signal: ctx.signal
+                ? AbortSignal.any([ctx.signal, permissionChange])
+                : permissionChange,
+              timeout: 300_000,
+            },
           ));
-        if (!approved || ctx.signal?.aborted || this.policy.mode(id) !== mode) {
+        if (!approved || ctx.signal?.aborted || permissionChange.aborted) {
           log("denied");
           return {
             block: true,
@@ -138,9 +144,16 @@ export class SessionIntegrations {
         }
         log("approved");
       }
-      if (ctx.signal?.aborted) {
+      if (
+        ctx.signal?.aborted ||
+        permissionChange.aborted ||
+        this.policy.mode(id) !== mode
+      ) {
         log("denied");
-        return { block: true, reason: "Operation cancelled." };
+        return {
+          block: true,
+          reason: "Operation cancelled or permissions changed.",
+        };
       }
     });
     pi.on("tool_result", (event, ctx) => {

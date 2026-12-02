@@ -264,6 +264,8 @@ const en = {
   permissionReadOnly: "Read only",
   permissionWorkspace: "Ask for approval",
   permissionFull: "Full access",
+  permissionChangeHint:
+    "New permissions apply to subsequent tool calls. Running operations keep their current permissions; pending approvals are cancelled.",
   permissionReadOnlyHint:
     "Read files and run read-only commands in the sandbox. Project writes and command networking are blocked. Built-in browser operations retain their no-approval behavior.",
   permissionWorkspaceHint:
@@ -730,6 +732,8 @@ const zh: Record<TranslationKey, string> = {
   permissionReadOnly: "仅可查看",
   permissionWorkspace: "请求批准",
   permissionFull: "完全访问",
+  permissionChangeHint:
+    "新权限对后续工具调用生效。正在执行的操作保持原权限，等待中的审批会取消。",
   permissionReadOnlyHint:
     "只读模式，允许在沙箱内执行只读命令；禁止修改文件和命令联网。内置浏览器操作仍无需审批。",
   permissionWorkspaceHint:

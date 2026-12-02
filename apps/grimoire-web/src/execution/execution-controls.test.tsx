@@ -9,11 +9,12 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   preferences: { defaultPermissionMode: "read-only" },
   metadata: { id: "__new__" },
+  status: "idle",
 }));
 vi.mock("@assistant-ui/react-pi", () => ({
   usePiRuntimeExtras: () => ({
     metadata: mocks.metadata,
-    status: "idle",
+    status: mocks.status,
     refresh: mocks.refresh,
   }),
 }));
@@ -43,6 +44,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   mocks.preferences.defaultPermissionMode = "read-only";
   mocks.metadata.id = "__new__";
+  mocks.status = "idle";
   mocks.api.mockReset().mockResolvedValue(execution());
   mocks.refresh.mockReset();
   ensureThread.mockClear();
@@ -98,38 +100,87 @@ it("uses default full access for new chats without opening a confirmation", asyn
   );
 });
 
-it("still requires confirmation when manually switching to full access", async () => {
-  mocks.api.mockImplementation(async (_workspace, _path, options) =>
-    execution(options?.method === "PUT" ? "full" : "workspace"),
-  );
+it.each(["idle", "running"])(
+  "requires confirmation for full access while %s",
+  async (status) => {
+    mocks.status = status;
+    mocks.api.mockImplementation(async (_workspace, _path, options) =>
+      execution(options?.method === "PUT" ? "full" : "workspace"),
+    );
+    await render();
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".execution-mode")!.click(),
+    );
+    await act(async () =>
+      container
+        .querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[2]!
+        .click(),
+    );
+    expect(container.querySelector<HTMLDialogElement>("dialog")?.open).toBe(
+      true,
+    );
+    expect(ensureThread).not.toHaveBeenCalled();
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(".confirm-dialog .primary-button")!
+        .click(),
+    );
+    expect(ensureThread).toHaveBeenCalledOnce();
+    expect(mocks.api).toHaveBeenCalledWith(
+      "default",
+      "/pi/threads/new-chat/execution",
+      {
+        method: "PUT",
+        body: JSON.stringify({ mode: "full", acknowledgeFullAccess: true }),
+      },
+    );
+    expect(container.querySelector<HTMLDialogElement>("dialog")?.open).toBe(
+      false,
+    );
+  },
+);
+
+it("switches permissions while running and explains when they apply", async () => {
+  mocks.status = "running";
+  mocks.metadata.id = "saved-chat";
+  ensureThread.mockResolvedValueOnce("saved-chat");
+  let mode = "read-only";
+  mocks.api.mockImplementation(async (_workspace, _path, options) => {
+    if (options?.method === "PUT") mode = JSON.parse(options.body).mode;
+    return execution(mode);
+  });
   await render();
   await act(async () =>
     container.querySelector<HTMLButtonElement>(".execution-mode")!.click(),
   );
-  await act(async () =>
-    container
-      .querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[2]!
-      .click(),
+  expect(container.querySelector('[role="menu"]')?.textContent).toContain(
+    "permissionChangeHint",
   );
-  expect(container.querySelector<HTMLDialogElement>("dialog")?.open).toBe(true);
-  expect(ensureThread).not.toHaveBeenCalled();
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(".confirm-dialog .primary-button")!
-      .click(),
-  );
-  expect(ensureThread).toHaveBeenCalledOnce();
+  const option = container.querySelectorAll<HTMLButtonElement>(
+    '[role="menuitemradio"]',
+  )[1]!;
+  expect(option.disabled).toBe(false);
+  await act(async () => option.click());
   expect(mocks.api).toHaveBeenCalledWith(
     "default",
-    "/pi/threads/new-chat/execution",
+    "/pi/threads/saved-chat/execution",
     {
       method: "PUT",
-      body: JSON.stringify({ mode: "full", acknowledgeFullAccess: true }),
+      body: JSON.stringify({ mode: "workspace", acknowledgeFullAccess: false }),
     },
   );
-  expect(container.querySelector<HTMLDialogElement>("dialog")?.open).toBe(
-    false,
+  expect(container.querySelector(".execution-label")?.textContent).toBe(
+    "permissionWorkspace",
   );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".execution-mode")!.click(),
+  );
+  await act(async () =>
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
+  );
+  expect(container.querySelector('[role="menu"]')).toBeNull();
 });
 
 it("keeps full access disabled when the server does not enable it", async () => {

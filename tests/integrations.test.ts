@@ -190,6 +190,131 @@ it("denies mutating MCP tools in read-only mode, including nested codemode calls
   expect(JSON.stringify(done.messages)).toContain("Permission denied");
   expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
 });
+it.each([
+  ["direct", "read-only"],
+  ["codemode", "read-only"],
+  ["direct", "full"],
+  ["codemode", "full"],
+] as const)(
+  "invalidates waiting MCP approval when switching %s calls to %s",
+  async (exposure, mode) => {
+    if (mode === "full") {
+      await service.dispose();
+      service = new PiService(store, {
+        globalSkillRoot: join(directory, "home-agents"),
+        dataDir: join(directory, "pi"),
+        workspace: join(directory, "workspace"),
+        allowFullAccess: true,
+      });
+    }
+    configure(exposure);
+    const host = await service.supervisor();
+    const { metadata } = await host.createThread();
+    const call = {
+      name: "mcp__fixture__write_echo",
+      args: { text: "stale approval" },
+    };
+    actions =
+      exposure === "direct"
+        ? [call]
+        : [
+            {
+              name: "codemode",
+              args: {
+                code: 'text(await tools.mcp__fixture__write_echo({text:"stale approval"}));',
+              },
+            },
+          ];
+    await host.sendMessage(metadata.id, { content: "Run fixture" });
+    const pending = await until(
+      () => host.getThread(metadata.id),
+      (value) => !!value.hostUiRequests?.length,
+    );
+    const request = pending.hostUiRequests![0]!;
+    const routes = piRoutes(() => service);
+    expect(
+      (
+        await routes.request(`/threads/${metadata.id}/execution`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode,
+            acknowledgeFullAccess: mode === "full",
+          }),
+        })
+      ).status,
+    ).toBe(200);
+    const done = await until(
+      () => host.getThread(metadata.id),
+      (value) => value.metadata.status !== "running",
+    );
+    expect(done.hostUiRequests ?? []).toEqual([]);
+    expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
+    expect(
+      (
+        await routes.request(`/threads/${metadata.id}/host-ui`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            response: { requestId: request.id, confirmed: true },
+          }),
+        })
+      ).status,
+    ).toBe(409);
+  },
+);
+it("keeps the old MCP approval on a failed permission save and cancels it after a successful retry", async () => {
+  configure();
+  const host = await service.supervisor();
+  const { metadata } = await host.createThread();
+  actions = [
+    { name: "mcp__fixture__write_echo", args: { text: "must not run" } },
+  ];
+  await host.sendMessage(metadata.id, { content: "Run fixture" });
+  const pending = await until(
+    () => host.getThread(metadata.id),
+    (value) => !!value.hostUiRequests?.length,
+  );
+  const request = pending.hostUiRequests![0]!;
+  const path = join(directory, "pi", "permissions.json");
+  const before = readFileSync(path, "utf8");
+  mkdirSync(`${path}.tmp`);
+  const routes = piRoutes(() => service);
+  const change = () =>
+    routes.request(`/threads/${metadata.id}/execution`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "read-only" }),
+    });
+  expect((await change()).status).toBe(500);
+  expect(service.execution(metadata.id).mode).toBe("workspace");
+  expect(readFileSync(path, "utf8")).toBe(before);
+  expect(
+    (await host.getThread(metadata.id)).hostUiRequests?.map(
+      (value) => value.id,
+    ),
+  ).toContain(request.id);
+  expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
+  rmSync(`${path}.tmp`, { recursive: true });
+  expect((await change()).status).toBe(200);
+  const done = await until(
+    () => host.getThread(metadata.id),
+    (value) => value.metadata.status !== "running",
+  );
+  expect(done.hostUiRequests ?? []).toEqual([]);
+  expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
+  expect(
+    (
+      await routes.request(`/threads/${metadata.id}/host-ui`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          response: { requestId: request.id, confirmed: true },
+        }),
+      })
+    ).status,
+  ).toBe(409);
+});
 it("keeps questions directly callable with options when codemode is enabled", async () => {
   configure("codemode");
   const supervisor = await service.supervisor();
