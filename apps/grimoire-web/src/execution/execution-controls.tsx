@@ -168,7 +168,6 @@ export function ExecutionControls({
               aria-checked={execution?.mode === mode}
               disabled={
                 pending ||
-                status === "running" ||
                 !execution ||
                 (mode === "full" && !execution.fullAccessAvailable)
               }
@@ -195,6 +194,7 @@ export function ExecutionControls({
               {execution?.mode === mode && <Check size={14} />}
             </button>
           ))}
+          {status === "running" && <p>{t("permissionChangeHint")}</p>}
           {!execution?.shellAvailable && (
             <p>
               <TriangleAlert size={12} /> {t("sandboxUnavailable")}

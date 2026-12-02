@@ -273,7 +273,6 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
       })
       .strict()
       .parse(await c.req.json());
-    await idle(c.req.param("id"), c);
     service(c).policy.setMode(c.req.param("id"), mode, acknowledgeFullAccess);
     return c.json(service(c).execution(c.req.param("id")));
   });

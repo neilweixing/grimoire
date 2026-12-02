@@ -5,6 +5,7 @@ import {
   writeFileSync,
   existsSync,
   realpathSync,
+  mkdirSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -134,6 +135,95 @@ it("rejects execution if permissions change during approval", async () => {
     run({ path: join(directory, "file.txt"), content: "code" }),
   ).rejects.toThrow("Permission mode changed");
   expect(execute).not.toHaveBeenCalled();
+});
+it("invalidates approval even if the mode changes back before confirmation", async () => {
+  const { execute, run } = setup(async () => {
+    policy.setMode("thread", "read-only");
+    policy.setMode("thread", "workspace");
+    return true;
+  });
+  await expect(
+    run({ path: join(directory, "stale.txt"), content: "blocked" }),
+  ).rejects.toThrow("Permission mode changed");
+  expect(execute).not.toHaveBeenCalled();
+});
+it("keeps approvals valid when reselecting the current mode", async () => {
+  const { run } = setup(async () => {
+    policy.setMode("thread", "workspace");
+    return true;
+  });
+  await run({ path: join(directory, "same-mode.txt"), content: "approved" });
+  expect(readFileSync(join(directory, "same-mode.txt"), "utf8")).toBe(
+    "approved",
+  );
+});
+it.each([
+  ["read-only", "full"],
+  ["workspace", "read-only"],
+] as const)(
+  "preserves permissions and approvals when saving %s to %s fails",
+  (previous, next) => {
+    const path = join(directory, "permissions.json");
+    const stored = new PermissionPolicy(true, path);
+    stored.setMode("thread", previous);
+    const before = readFileSync(path, "utf8");
+    const signal = stored.changeSignal("thread");
+    mkdirSync(`${path}.tmp`);
+    expect(() => stored.setMode("thread", next, next === "full")).toThrow();
+    expect(stored.mode("thread")).toBe(previous);
+    expect(signal.aborted).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    rmSync(`${path}.tmp`, { recursive: true });
+    stored.setMode("thread", next, next === "full");
+    expect(stored.mode("thread")).toBe(next);
+    expect(signal.aborted).toBe(true);
+  },
+);
+it("preserves a chat's permissions and approvals if saving its removal fails", () => {
+  const path = join(directory, "permissions.json");
+  const stored = new PermissionPolicy(true, path);
+  stored.setMode("thread", "read-only");
+  const before = readFileSync(path, "utf8");
+  const signal = stored.changeSignal("thread");
+  mkdirSync(`${path}.tmp`);
+  expect(() => stored.forget("thread")).toThrow();
+  expect(stored.mode("thread")).toBe("read-only");
+  expect(signal.aborted).toBe(false);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  rmSync(`${path}.tmp`, { recursive: true });
+  stored.forget("thread");
+  expect(stored.mode("thread")).toBe("workspace");
+  expect(signal.aborted).toBe(true);
+});
+it("lets an executing tool finish with its captured permissions and applies the new mode to the next call", async () => {
+  policy = new PermissionPolicy(true);
+  policy.setMode("thread", "full", true);
+  const { execute, run } = setup(async () => false);
+  const original = execute.getMockImplementation()!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  execute.mockImplementationOnce(async (...args) => {
+    await gate;
+    return original(...args);
+  });
+  const target = join(directory, "already-running.txt");
+  const pending = run({ path: target, content: "finished" });
+  try {
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    policy.setMode("thread", "read-only");
+    release();
+    await pending;
+    expect(readFileSync(target, "utf8")).toBe("finished");
+    await expect(run({ path: "next.txt", content: "blocked" })).rejects.toThrow(
+      "Permission denied",
+    );
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    release();
+    await pending;
+  }
 });
 it("persists read-only mode but requires full-access acknowledgement again after restart", () => {
   const path = join(directory, "permissions.json");

@@ -768,6 +768,99 @@ it("requires both server enablement and explicit acknowledgement for full access
   expect(response.status).toBe(403);
   expect(service.execution(thread.metadata.id).mode).toBe("workspace");
 });
+it("changes permissions during generation without stopping the run and still requires full-access acknowledgement", async () => {
+  await service.dispose();
+  service = new PiService(settings, {
+    globalSkillRoot: join(directory, "home-agents"),
+    dataDir: join(directory, "pi"),
+    workspace: join(directory, "workspace"),
+    allowFullAccess: true,
+  });
+  let release!: () => void;
+  firstReplyGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const host = await service.supervisor();
+  const { metadata } = await host.createThread();
+  const other = await host.createThread();
+  service.policy.setMode(metadata.id, "read-only");
+  const routes = piRoutes(() => service);
+  const change = (acknowledgeFullAccess: boolean) =>
+    routes.request(`/threads/${metadata.id}/execution`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "full", acknowledgeFullAccess }),
+    });
+  try {
+    await host.sendMessage(metadata.id, { content: "write approved.txt" });
+    await waitFor(
+      () => host.getThread(metadata.id),
+      (value) => value.metadata.status === "running" && generationRequests > 0,
+    );
+    expect((await change(false)).status).toBe(403);
+    expect(service.execution(metadata.id).mode).toBe("read-only");
+    expect((await change(true)).status).toBe(200);
+    expect((await host.getThread(metadata.id)).metadata.status).toBe("running");
+    expect(service.execution(other.metadata.id).mode).toBe("workspace");
+    release();
+    await waitFor(
+      () => host.getThread(metadata.id),
+      (value) => value.metadata.status === "idle",
+    );
+    expect(readFileSync(join(directory, "approved.txt"), "utf8")).toBe(
+      "Approved code",
+    );
+  } finally {
+    release();
+    await host.cancelRun(metadata.id);
+  }
+});
+it.each(["read-only", "full"] as const)(
+  "cancels waiting file approval when switching to %s and rejects late responses",
+  async (mode) => {
+    if (mode === "full") {
+      await service.dispose();
+      service = new PiService(settings, {
+        globalSkillRoot: join(directory, "home-agents"),
+        dataDir: join(directory, "pi"),
+        workspace: join(directory, "workspace"),
+        allowFullAccess: true,
+      });
+    }
+    const host = await service.supervisor();
+    const { metadata } = await host.createThread();
+    await host.sendMessage(metadata.id, { content: "write approved.txt" });
+    const pending = await waitFor(
+      () => host.getThread(metadata.id),
+      (value) => !!value.hostUiRequests?.length,
+    );
+    const request = pending.hostUiRequests![0]!;
+    const routes = piRoutes(() => service);
+    const response = await routes.request(`/threads/${metadata.id}/execution`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, acknowledgeFullAccess: mode === "full" }),
+    });
+    expect(response.status).toBe(200);
+    const done = await waitFor(
+      () => host.getThread(metadata.id),
+      (value) => value.metadata.status === "idle",
+    );
+    expect(done.hostUiRequests ?? []).toEqual([]);
+    expect(existsSync(join(directory, "approved.txt"))).toBe(false);
+    expect(
+      (
+        await routes.request(`/threads/${metadata.id}/host-ui`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            response: { requestId: request.id, confirmed: true },
+          }),
+        })
+      ).status,
+    ).toBe(409);
+  },
+);
 it("rejects approval and retains no write, then switches per-thread model and thinking settings", async () => {
   const supervisor = await service.supervisor();
   const thread = await supervisor.createThread();
