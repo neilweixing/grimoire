@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useScrollbarActivity } from "./shared/ui/use-scrollbar-activity";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
-  Folder,
   Puzzle,
   PanelLeftClose,
   PanelLeftOpen,
@@ -18,6 +17,7 @@ import { Plugins } from "./integrations/plugins";
 import { ChatThread, GrimoireMark } from "./chat/thread";
 import { useGrimoireChat } from "./chat/use-chat";
 import { ChatRowAction } from "./workspaces/chat-row-action";
+import { ProjectNavigation } from "./workspaces/project-navigation";
 import { ConfirmDialog } from "./shared/ui/confirm-dialog";
 import { BrowserDrawer, BrowserTopbar } from "./browser/browser-drawer";
 import { WorkspaceContext } from "./workspaces/context";
@@ -42,6 +42,7 @@ export function App() {
   });
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [target, setTarget] = useState<{
     workspaceId: string;
     threadId?: string;
@@ -122,6 +123,8 @@ export function App() {
     <WorkspaceContext.Provider value={workspace}>
       <WorkspaceApp
         key={workspace.id}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
         workspace={workspace}
         workspaces={workspaces}
         onSelect={select}
@@ -149,6 +152,8 @@ export function App() {
 }
 
 function WorkspaceApp({
+  sidebarOpen,
+  setSidebarOpen,
   workspace,
   workspaces,
   onSelect,
@@ -159,6 +164,8 @@ function WorkspaceApp({
   onRenamed,
   onDeleted,
 }: {
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
   workspace: Workspace;
   workspaces: Workspace[];
   onSelect: (id: string) => void;
@@ -286,7 +293,6 @@ function WorkspaceApp({
   const [settingsSection, setSettingsSection] = useState<
     "general" | "providers" | null
   >(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [browserOpen, setBrowserOpen] = useState(false);
   useEffect(
     () => window.grimoireDesktop?.browser.onOpen(() => setBrowserOpen(true)),
@@ -335,11 +341,24 @@ function WorkspaceApp({
   return (
     <AssistantRuntimeProvider runtime={chat.runtime}>
       <div
-        className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
+        className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
       >
         {!sidebarOpen && (
           <SidebarRail
             onExpand={() => setSidebarOpen(true)}
+            navigation={
+              <ProjectNavigation
+                onExpand={() => setSidebarOpen(true)}
+                workspaces={workspaces}
+                chats={allChats}
+                currentWorkspaceId={workspace.id}
+                currentChatId={chat.currentRemoteId}
+                loadFailed={catalogError}
+                onOpenChat={onOpenChat}
+                onNewChat={onNewChat}
+                onDeleteChat={requestDeleteChat}
+              />
+            }
             onNewChat={createChat}
             onSettings={() => setSettingsSection("general")}
             onPlugins={() => setPluginsOpen(true)}
@@ -354,7 +373,7 @@ function WorkspaceApp({
         )}
         <aside
           className={
-            "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
+            "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
           }
         >
           <SidebarTitlebar />
@@ -378,7 +397,7 @@ function WorkspaceApp({
           </div>
           <button
             className={
-              "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
+              "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
             }
             onClick={createChat}
           >
@@ -386,7 +405,7 @@ function WorkspaceApp({
             {t("newChat")}
           </button>
           <button
-            className={`new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft ${pluginsOpen ? "selected" : ""}`}
+            className={`new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft ${pluginsOpen ? "selected" : ""}`}
             onClick={() => setPluginsOpen(true)}
           >
             <Puzzle size={16} />
@@ -455,7 +474,7 @@ function WorkspaceApp({
         </aside>
         <main
           className={
-            "main-panel flex flex-col flex-1 min-w-0 [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
+            "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
           }
         >
           <BrowserTopbar
@@ -586,11 +605,13 @@ function SidebarTitlebar() {
 
 function SidebarRail({
   onExpand,
+  navigation,
   onNewChat,
   onSettings,
   onPlugins,
 }: {
   onExpand: () => void;
+  navigation: ReactNode;
   onNewChat: () => void;
   onSettings: () => void;
   onPlugins?: () => void;
@@ -599,7 +620,7 @@ function SidebarRail({
   return (
     <aside
       className={
-        "sidebar-rail relative flex flex-col items-center gap-[10px] w-[64px] shrink-0 pt-[23px] pr-[8px] pb-[15px] pl-[8px] bg-sidebar [border-right:1px_solid_var(--border)] [&_.icon-button]:w-[40px] [&_.icon-button]:h-[40px] [&_.icon-button]:rounded-[9px] [&_.rail-settings]:mt-auto [html[data-desktop=macos]_&]:pt-[52px] [html[data-desktop=macos]_&]:w-[var(--desktop-rail-width)] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:fixed [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:inline-flex [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:top-[6px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:left-[84px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:z-[20] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:w-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:h-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mt-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mr-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mb-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:ml-0 [html[data-desktop=macos]_&_.rail-brand_.grimoire-mark]:inline-flex [html[data-desktop=macos]_&_.rail-brand_.rail-expand-icon]:hidden"
+        "sidebar-rail relative flex flex-col items-center gap-[10px] w-[64px] shrink-0 pt-[23px] pr-[8px] pb-[15px] pl-[8px] bg-sidebar [&_.icon-button]:w-[40px] [&_.icon-button]:h-[40px] [&_.icon-button]:rounded-[9px] [&_.rail-settings]:mt-auto [html[data-desktop=macos]_&]:pt-[52px] [html[data-desktop=macos]_&]:w-[var(--desktop-rail-width)] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:fixed [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:inline-flex [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:top-[6px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:left-[84px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:z-[20] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:w-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:h-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mt-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mr-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mb-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:ml-0"
       }
       aria-label={t("sidebarActions")}
     >
@@ -607,7 +628,7 @@ function SidebarRail({
       <button
         type="button"
         className={
-          "icon-button items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] desktop-sidebar-toggle hidden"
+          "icon-button items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] desktop-sidebar-toggle hidden"
         }
         aria-label={t("expandSidebar")}
         title={t("expandSidebar")}
@@ -615,22 +636,13 @@ function SidebarRail({
       >
         <PanelLeftOpen size={18} />
       </button>
-      <button
-        type="button"
-        className={
-          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] rail-brand mb-[19px] [&_.rail-expand-icon]:hidden [&:hover_.grimoire-mark]:hidden [&:focus-visible_.grimoire-mark]:hidden [&:hover_.rail-expand-icon]:block [&:focus-visible_.rail-expand-icon]:block"
-        }
-        aria-label={t("expandSidebar")}
-        title={t("expandSidebar")}
-        onClick={onExpand}
-      >
+      <div className="rail-brand mb-[19px] flex items-center justify-center shrink-0 w-[40px] h-[40px]">
         <GrimoireMark small />
-        <PanelLeftOpen size={20} className="rail-expand-icon" />
-      </button>
+      </div>
       <button
         type="button"
         className={
-          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
         }
         aria-label={t("newChat")}
         title={t("newChat")}
@@ -642,7 +654,7 @@ function SidebarRail({
         <button
           type="button"
           className={
-            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
           }
           aria-label={t("plugins")}
           title={t("plugins")}
@@ -651,17 +663,7 @@ function SidebarRail({
           <Puzzle size={19} />
         </button>
       )}
-      <button
-        type="button"
-        className={
-          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-        }
-        aria-label={t("projects")}
-        title={t("projects")}
-        onClick={onExpand}
-      >
-        <Folder size={19} />
-      </button>
+      {navigation}
       <div
         className={
           "rail-footer mt-auto flex flex-col gap-[6px] [&_.icon-button]:relative [&_.update-available:hover]:[background:var(--theme-update-hover,_#783f2d)]"
@@ -671,7 +673,7 @@ function SidebarRail({
         <button
           type="button"
           className={
-            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] rail-settings"
+            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] rail-settings"
           }
           aria-label={t("settings")}
           title={t("settings")}
@@ -711,11 +713,22 @@ function EmptyProjects({
   };
   return (
     <div
-      className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
+      className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
     >
       {!sidebarOpen && (
         <SidebarRail
           onExpand={() => setSidebarOpen(true)}
+          navigation={
+            <ProjectNavigation
+              onExpand={() => setSidebarOpen(true)}
+              workspaces={[]}
+              chats={[]}
+              onOpenChat={() => {}}
+              onNewChat={add}
+              onDeleteChat={() => {}}
+              onAddProject={add}
+            />
+          }
           onNewChat={add}
           onSettings={() => setSettingsOpen(true)}
           onPlugins={() => setPluginsOpen(true)}
@@ -730,7 +743,7 @@ function EmptyProjects({
       )}
       <aside
         className={
-          "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [border-right:1px_solid_var(--border)] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
+          "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
         }
       >
         <SidebarTitlebar />
@@ -754,7 +767,7 @@ function EmptyProjects({
         </div>
         <button
           className={
-            "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
+            "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
           }
           onClick={add}
         >
@@ -763,7 +776,7 @@ function EmptyProjects({
         </button>
         <button
           className={
-            "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[7px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft"
+            "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft"
           }
           onClick={() => setPluginsOpen(true)}
         >
@@ -792,7 +805,7 @@ function EmptyProjects({
       </aside>
       <main
         className={
-          "main-panel flex flex-col flex-1 min-w-0 [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
+          "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
         }
       >
         <BrowserTopbar

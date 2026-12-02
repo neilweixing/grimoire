@@ -34,11 +34,11 @@ export function ProjectChatList({
         {visible.map((chat) => (
           <li
             key={chat.id}
-            className="project-thread-row group/chat-row flex items-center rounded-[6px] text-ink hover:bg-accent-soft focus-within:bg-accent-soft [&:has(.project-thread.selected)]:bg-accent-soft"
+            className="project-thread-row group/chat-row flex items-center rounded-[8px] text-ink hover:bg-accent-soft focus-within:bg-accent-soft [&:has(.project-thread.selected)]:bg-accent-soft"
           >
             <button
               type="button"
-              className={`project-thread flex items-center gap-[7px] flex-1 min-w-0 pt-[6px] pr-[9px] pb-[6px] pl-[48px] rounded-[6px] bg-transparent text-inherit text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap ${chat.id === currentChatId ? "selected" : ""}`}
+              className={`project-thread flex items-center gap-[7px] flex-1 min-w-0 pt-[6px] pr-[9px] pb-[6px] pl-[48px] rounded-[8px] bg-transparent text-inherit text-left text-[length:var(--font-size-sidebar)] leading-[20px] aria-[current=page]:font-semibold [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap ${chat.id === currentChatId ? "selected" : ""}`}
               title={chat.title || t("newChat")}
               aria-current={chat.id === currentChatId ? "page" : undefined}
               onClick={() => onOpenChat(workspace.id, chat.id)}
@@ -64,7 +64,7 @@ export function ProjectChatList({
           type="button"
           aria-expanded={showAll}
           aria-controls={listId}
-          className="flex items-center gap-[6px] w-full min-w-0 py-[6px] pr-[9px] pl-[48px] rounded-[6px] bg-transparent text-muted text-left text-[13px] leading-[20px] hover:bg-accent-soft hover:text-text focus-visible:bg-accent-soft"
+          className="flex items-center gap-[6px] w-full min-w-0 py-[6px] pr-[9px] pl-[48px] rounded-[8px] bg-transparent text-muted text-left text-[13px] leading-[20px] hover:bg-accent-soft hover:text-text focus-visible:bg-accent-soft"
           onClick={() => setShowAll((value) => !value)}
         >
           {t(showAll ? "showFewerProjectChats" : "showAllProjectChats")}
