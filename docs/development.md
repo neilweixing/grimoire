@@ -150,11 +150,20 @@ Workspace separation is an application boundary for one local user, not multi-us
 
 ## Task planning
 
-For long tasks, the agent can use the built-in `update_plan` tool to create an
-ordered plan and report step progress. The chat displays one plan card with
-pending, in-progress, completed, and blocked steps. Only the first unfinished
-step can be active; completed steps are preserved when the remaining plan changes.
-Simple questions and small changes do not require a plan.
+The agent is guided to use `update_plan` when multiple substantial outcomes or
+dependent phases benefit from tracking. Direct questions and clear, localized
+changes need no plan, even when they require inspection, editing, and tests.
+Tool-call or file count alone does not justify planning. Plans should group related
+operations into meaningful outcomes or major phases. Brief inspection may precede
+planning, and a plan can be added if the task proves complex. These are model
+instructions, not host-enforced guarantees about plan creation or granularity.
+
+The chat displays one plan card with pending, in-progress, completed, and blocked
+steps. Only the first unfinished step can be active; completed steps are preserved
+when the remaining plan changes. The agent is instructed to keep current progress
+and verified completions up to date; the host validates plan ordering without
+requiring every intermediate status transition. Rejected plan parameters or stale
+revisions can be corrected using the current snapshot returned by the tool.
 
 Plans belong to individual Pi sessions and persist in native session entries.
 Switching models keeps the plan and pauses automatic continuation. Restarting or
