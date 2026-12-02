@@ -62,24 +62,50 @@ export const createDemoStream =
             .find((m) => m.role === "user");
           const prompt =
             user?.role === "user" ? JSON.stringify(user.content) : "";
+          const dataset = /customer|客户/i.test(prompt)
+            ? "customers"
+            : "orders";
+          const introduction =
+            locale === "en"
+              ? `I'll inspect the fictional ${dataset} sample, then summarize its contents.`
+              : `我会先查看虚构的${dataset === "customers" ? "客户" : "订单"}演示数据，再概括数据内容。`;
+          message.content.push({ type: "text", text: introduction });
+          stream.push({
+            type: "text_start",
+            contentIndex: 0,
+            partial: message,
+          });
+          stream.push({
+            type: "text_delta",
+            contentIndex: 0,
+            delta: introduction,
+            partial: message,
+          });
+          stream.push({
+            type: "text_end",
+            contentIndex: 0,
+            content: introduction,
+            partial: message,
+          });
+          await delay(18, undefined, { signal: options?.signal });
           const toolCall = {
             type: "toolCall" as const,
             id: crypto.randomUUID(),
             name: "inspect_dataset",
             arguments: {
-              dataset: /customer|客户/i.test(prompt) ? "customers" : "orders",
+              dataset,
             },
           };
           message.content.push(toolCall);
           message.stopReason = "toolUse";
           stream.push({
             type: "toolcall_start",
-            contentIndex: 0,
+            contentIndex: 1,
             partial: message,
           });
           stream.push({
             type: "toolcall_end",
-            contentIndex: 0,
+            contentIndex: 1,
             toolCall,
             partial: message,
           });

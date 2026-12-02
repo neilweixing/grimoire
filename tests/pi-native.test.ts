@@ -14,6 +14,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+import { loadSystemPrompt } from "../apps/grimoire-agent/src/prompts/index";
+import { planningPrompt } from "../apps/grimoire-agent/src/prompts/planning";
+import { responseStylePrompt } from "../apps/grimoire-agent/src/prompts/response-style";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 import { activityDurations } from "../apps/grimoire-web/src/chat/activity-timing";
 import { threadMetricsResponseSchema } from "../packages/grimoire-core/src/metrics";
@@ -38,6 +41,10 @@ let questionInput:
 let offeredQuestion: unknown;
 let malformedQuestionOptions: boolean;
 let generationRequests: number;
+let modelRequests: {
+  messages: { role: string; content: unknown }[];
+  tools?: unknown[];
+}[];
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "grimoire-native-"));
   offeredTools = [];
@@ -51,10 +58,12 @@ beforeEach(async () => {
   offeredQuestion = undefined;
   malformedQuestionOptions = false;
   generationRequests = 0;
+  modelRequests = [];
   server = createServer(async (request, response) => {
     let payload = "";
     for await (const chunk of request) payload += chunk;
     const body = JSON.parse(payload);
+    modelRequests.push(body);
     if (!body.tools?.length) {
       titleRequests++;
       if (titleReplyGate) await titleReplyGate;
@@ -229,6 +238,106 @@ async function waitFor<T>(
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
 }
+it("preserves native extension and Skill prompts across locales and isolates titles", async () => {
+  const extensions = join(directory, "workspace", ".pi", "extensions");
+  const skills = join(directory, "home-agents", "skills", "prompt-fixture");
+  mkdirSync(extensions, { recursive: true });
+  mkdirSync(skills, { recursive: true });
+  writeFileSync(
+    join(extensions, "prompt-fixture.js"),
+    `export default (pi) => {
+      pi.on("before_agent_start", (event) => ({
+        systemPrompt: event.systemPrompt + "\\nNative extension prompt sentinel",
+      }));
+    };`,
+  );
+  writeFileSync(
+    join(skills, "SKILL.md"),
+    "---\nname: prompt-fixture\ndescription: Native Skill prompt sentinel\n---\nFixture instructions.\n",
+  );
+  const supervisor = await service.supervisor();
+  const english = await supervisor.createThread();
+  const chinese = await supervisor.createThread();
+  const runs = [
+    { thread: english, locale: "en", language: "English", task: "english" },
+    {
+      thread: chinese,
+      locale: "zh",
+      language: "Simplified Chinese",
+      task: "chinese",
+    },
+  ] as const;
+  await Promise.all(
+    runs.map(async ({ thread, locale, task }) => {
+      service.locale(thread.metadata.id, locale);
+      service.policy.setMode(thread.metadata.id, "read-only");
+      await supervisor.sendMessage(thread.metadata.id, {
+        content: `write deny.txt for ${task}`,
+      });
+      await waitFor(
+        () => supervisor.getThread(thread.metadata.id),
+        (value) => value.metadata.status === "idle",
+      );
+      await service.generateTitle(thread.metadata.id);
+    }),
+  );
+  const systemText = (request: (typeof modelRequests)[number]) =>
+    request.messages
+      .filter((message) => message.role === "system")
+      .map((message) => message.content)
+      .join("\n");
+  const chatRequests = modelRequests.filter((request) => request.tools?.length);
+  expect(chatRequests).toHaveLength(4);
+  for (const { task, language } of runs) {
+    const requests = chatRequests.filter((request) =>
+      request.messages.some(
+        (message) =>
+          message.role === "user" &&
+          JSON.stringify(message.content).includes(`for ${task}`),
+      ),
+    );
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      const prompt = systemText(request);
+      expect(prompt).toContain(loadSystemPrompt({ scene: "agent" }));
+      expect(prompt).toContain("Native extension prompt sentinel");
+      expect(prompt).toContain("Native Skill prompt sentinel");
+      expect(prompt.split(planningPrompt)).toHaveLength(2);
+      expect(prompt.split(responseStylePrompt)).toHaveLength(2);
+      expect(prompt).toContain(`Respond in ${language}.`);
+      expect(prompt).not.toContain(
+        `Respond in ${language === "English" ? "Simplified Chinese" : "English"}.`,
+      );
+    }
+  }
+  const titles = modelRequests.filter((request) => !request.tools?.length);
+  expect(titles).toHaveLength(2);
+  for (const request of titles)
+    expect(systemText(request)).toBe(loadSystemPrompt({ scene: "title" }));
+
+  const previous = modelRequests.length;
+  service.locale(english.metadata.id, "zh");
+  await supervisor.sendMessage(english.metadata.id, {
+    content: "write deny.txt again",
+  });
+  await waitFor(
+    () => supervisor.getThread(english.metadata.id),
+    (value) => value.metadata.status === "idle",
+  );
+  const next = modelRequests
+    .slice(previous)
+    .filter((request) => request.tools?.length);
+  expect(next).toHaveLength(2);
+  for (const request of next) {
+    const prompt = systemText(request);
+    expect(prompt).toContain("Respond in Simplified Chinese.");
+    expect(prompt).not.toContain("Respond in English.");
+    expect(prompt.split(planningPrompt)).toHaveLength(2);
+    expect(prompt.split(responseStylePrompt)).toHaveLength(2);
+    expect(prompt).toContain("Native extension prompt sentinel");
+  }
+});
+
 it("finishes a native run beyond twenty model turns without a forced cancellation", async () => {
   toolRounds = 24;
   mkdirSync(join(directory, "workspace"), { recursive: true });

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import * as providers from "../apps/grimoire-agent/src/providers/agent";
 import { generateQueryTitle } from "../apps/grimoire-agent/src/sessions/titles";
+import { loadSystemPrompt } from "../apps/grimoire-agent/src/prompts/index";
 import {
   assistantMessage,
   demoModel,
@@ -43,6 +44,13 @@ it("requests no thinking for titles without changing the model's capabilities", 
       maxRetries: 0,
     }),
   );
+  const context = vi.mocked(streamFn).mock.calls[0]![1];
+  expect(
+    context.messages.filter((message) => message.role === "system"),
+  ).toEqual([
+    expect.objectContaining({ content: loadSystemPrompt({ scene: "title" }) }),
+  ]);
+  expect(context.tools?.length ?? 0).toBe(0);
   expect(model.reasoning).toBe(true);
 });
 
