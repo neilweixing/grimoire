@@ -10,7 +10,13 @@ import {
   usePiRuntime,
   type PiClient,
 } from "@assistant-ui/react-pi";
-import { conversationsSchema } from "@grimoire/core";
+import {
+  attachmentReference,
+  conversationsSchema,
+  splitAttachmentReferences,
+  skillSelectionErrorSchema,
+  SkillReferenceError,
+} from "@grimoire/core";
 import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
 import { readStoredValue } from "../shared/storage";
@@ -46,15 +52,39 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   });
   const migration = useRef<Promise<void> | undefined>(undefined);
   const runtimeRef = useRef<AssistantRuntime | null>(null);
+  const [rejectedInputs, setRejectedInputs] = useState<
+    {
+      owner: AssistantRuntime;
+      threadId: string;
+      content: string;
+    }[]
+  >([]);
   const client = useMemo<PiClient>(() => {
     const remote = createGrimoirePiClient(
       createPiHttpClient({
-        fetchImpl: (input, init) => {
+        fetchImpl: async (input, init) => {
           const headers = new Headers(init?.headers);
           if (!headers.has("Accept")) headers.set("Accept", "application/json");
           headers.set("Accept-Language", document.documentElement.lang);
           headers.set("X-Grimoire-Workspace", workspaceId);
-          return fetch(input, { ...init, headers, cache: "no-store" });
+          const response = await fetch(input, {
+            ...init,
+            headers,
+            cache: "no-store",
+          });
+          if (response.status === 403) {
+            const rejected = skillSelectionErrorSchema.safeParse(
+              await response
+                .clone()
+                .json()
+                .catch(() => undefined),
+            );
+            if (rejected.success) {
+              setError(rejected.data.error);
+              throw new SkillReferenceError(rejected.data.error);
+            }
+          }
+          return response;
         },
       }),
     );
@@ -75,11 +105,26 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     return {
       ...remote,
       sendMessage: async (threadId, input) => {
+        const owner = runtimeRef.current;
         await window.grimoireDesktop?.browser.command({
           action: "bind",
           context: { workspace: workspacePath, threadId },
         });
-        await remote.sendMessage(threadId, input);
+        try {
+          await remote.sendMessage(threadId, input);
+        } catch (error) {
+          // Resolve the remote ID after React publishes the initialized thread.
+          if (
+            error instanceof SkillReferenceError &&
+            owner === runtimeRef.current &&
+            owner
+          )
+            setRejectedInputs((previous) => [
+              ...previous,
+              { owner, threadId, content: input.content },
+            ]);
+          throw error;
+        }
         // Title generation is metadata work and must not delay the agent response.
         void workspaceApi<{ title: string | null }>(
           workspaceId,
@@ -128,6 +173,57 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
       runtimeRef.current = null;
     };
   }, [runtime]);
+  useEffect(() => {
+    const handled = new Set<(typeof rejectedInputs)[number]>();
+    for (const rejected of rejectedInputs) {
+      if (rejected.owner !== runtime) {
+        handled.add(rejected);
+        continue;
+      }
+      const localId = list.threadIds.find(
+        (id) => (list.threadItems[id]?.remoteId ?? id) === rejected.threadId,
+      );
+      if (!localId) {
+        // A new thread can still be waiting for its remote-ID mapping. A removed
+        // thread must never be recreated just to restore its rejected input.
+        if (
+          !list.isLoading &&
+          !Object.values(list.threadItems).some((item) => !item.remoteId)
+        )
+          handled.add(rejected);
+        continue;
+      }
+      handled.add(rejected);
+      const composer = runtime.threads.getById(localId).composer;
+      const restored = splitAttachmentReferences(rejected.content);
+      const draft = composer.getState().text;
+      if (restored.text)
+        composer.setText(
+          draft ? `${restored.text}\n\n${draft}` : restored.text,
+        );
+      for (const file of restored.files) {
+        if (composer.getState().attachments.some((item) => item.id === file.id))
+          continue;
+        void composer
+          .addAttachment({
+            id: file.id,
+            type: "document",
+            name: file.name,
+            contentType: file.contentType,
+            content: [{ type: "text", text: attachmentReference(file) }],
+          })
+          .catch((error) =>
+            setError(
+              error instanceof Error ? error.message : t("requestFailed"),
+            ),
+          );
+      }
+    }
+    if (handled.size)
+      setRejectedInputs((previous) =>
+        previous.filter((entry) => !handled.has(entry)),
+      );
+  }, [rejectedInputs, runtime, list]);
   const report = (promise: Promise<unknown>) => {
     void promise.catch((error) =>
       setError(error instanceof Error ? error.message : t("requestFailed")),
