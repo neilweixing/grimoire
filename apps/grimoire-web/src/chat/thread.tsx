@@ -2,6 +2,7 @@ import { queueInsertResultSchema } from "@grimoire/core";
 import {
   createContext,
   useContext,
+  useId,
   useEffect,
   useRef,
   useState,
@@ -25,7 +26,7 @@ import { writeClipboardText } from "../desktop/clipboard";
 import {
   userCopyText,
   assistantCopyText,
-  splitSkillInvocation,
+  skillMessagePresentation,
 } from "./message-copy";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import {
@@ -35,6 +36,7 @@ import {
   Copy,
   FileText,
   Globe,
+  Layers,
   Wrench,
   LoaderCircle,
   Square,
@@ -648,7 +650,9 @@ export function UserMessage() {
 function UserText({ text }: TextMessagePartProps) {
   const { t } = useI18n();
   const source = useUserInputSource();
-  const skill = splitSkillInvocation(
+  const [expanded, setExpanded] = useState(false);
+  const instructionsId = useId();
+  const skill = skillMessagePresentation(
     source?.expandedText ?? text,
     source?.originalText,
   );
@@ -684,17 +688,40 @@ function UserText({ text }: TextMessagePartProps) {
   return (
     <>
       {files}
-      <span>{text || `/skill:${skill.name}`}</span>
-      <details
-        className={
-          "skill-invocation text-[11px] mt-[8px] text-muted [&_summary]:cursor-pointer [&_pre]:whitespace-pre-wrap [&_pre]:max-h-[240px] [&_pre]:overflow-y-auto [&_pre]:leading-[1.6]"
-        }
-      >
-        <summary>
-          {t("readSkill")} · {skill.name}
-        </summary>
-        <pre>{skill.instructions}</pre>
-      </details>
+      <span>
+        {skill.instructions ? (
+          <button
+            type="button"
+            aria-label={`${t("readSkill")} · ${skill.name}`}
+            aria-expanded={expanded}
+            aria-controls={expanded ? instructionsId : undefined}
+            onClick={() => setExpanded((value) => !value)}
+            className="skill-invocation inline-flex max-w-full items-center gap-[4px] bg-transparent p-0 text-accent align-baseline [font:inherit] hover:underline [text-underline-offset:3px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+          >
+            <Layers size={14} className="shrink-0 self-center" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {skill.name}
+            </span>
+          </button>
+        ) : (
+          <span className="inline-flex max-w-full items-center gap-[4px] text-accent align-baseline">
+            <Layers size={14} className="shrink-0 self-center" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {skill.name}
+            </span>
+          </span>
+        )}
+        {text ? " " : ""}
+        <span>{text}</span>
+      </span>
+      {expanded && skill.instructions && (
+        <pre
+          id={instructionsId}
+          className="mt-[8px] mb-0 max-h-[240px] overflow-y-auto whitespace-pre-wrap text-[length:var(--font-size-code)] leading-[20px] text-text"
+        >
+          {skill.instructions}
+        </pre>
+      )}
     </>
   );
 }
