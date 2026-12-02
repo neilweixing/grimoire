@@ -341,13 +341,15 @@ export class PiService {
     this.syncProviders();
     const extension = (
       pi: ExtensionAPI,
-      getSkills: () => string,
+      getSkills: () => Skill[],
       isCurrent: () => boolean,
     ) => {
-      this.inputSources.attach(pi, isCurrent);
+      this.inputSources.attach(pi, isCurrent, getSkills, (id) =>
+        this.locales.get(id),
+      );
       this.sessionIntegrations.attach(
         pi,
-        getSkills,
+        () => skillSignature(getSkills()),
         [
           ...this.tools().map((tool) => tool.name),
           ...this.extensions.toolNames,
@@ -476,7 +478,7 @@ export class PiService {
                 (pi) =>
                   extension(
                     pi,
-                    () => skillSignature(resourceLoader.getSkills().skills),
+                    () => resourceLoader.getSkills().skills,
                     isCurrent,
                   ),
               ],

@@ -1,5 +1,19 @@
+import { parseSkillAlias, parseSkillReference } from "./skill-commands.js";
+
 /** Match native Skill expansion without confusing another command or query. */
 export function matchesInputEcho(actual: string, original: string): boolean {
+  if (actual === original) return true;
+  const reference = parseSkillReference(original);
+  if (
+    reference &&
+    actual.startsWith("<skill ") &&
+    !actual.startsWith(
+      `<skill name="${reference.name}" location="${reference.filePath}">\n`,
+    )
+  )
+    return false;
+  original =
+    reference?.command ?? parseSkillAlias(original)?.command ?? original;
   if (actual === original) return true;
   if (!original.startsWith("/skill:")) return false;
   const space = original.indexOf(" ");

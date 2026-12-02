@@ -22,6 +22,10 @@ const messages = {
     "Invalid messages or more than 200 messages. Start a new chat.",
   ],
   missingMessage: ["缺少用户消息", "A user message is required."],
+  skillSelectionChanged: [
+    "所选 Skill 已不可用或指向已变化，请重新选择。",
+    "The selected Skill is no longer available. Select it again.",
+  ],
   missingKey: [
     "请先在设置中为供应商填写 API Key。",
     "Add an API key for this provider in Settings first.",

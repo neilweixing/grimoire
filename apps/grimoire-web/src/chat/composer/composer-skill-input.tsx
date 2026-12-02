@@ -8,15 +8,17 @@ import {
 } from "react";
 import {
   ComposerPrimitive,
+  useAui,
   useAuiState,
   unstable_useTriggerPopoverScopeContext,
 } from "@assistant-ui/react";
-import { BookOpen } from "lucide-react";
+import { Layers, X } from "lucide-react";
+import { parseSkillReference } from "@grimoire/core";
 import { useI18n } from "../../i18n/i18n";
 import { useComposerSkills } from "./composer-skills";
 import {
   SKILL_TRIGGER,
-  matchSkillTrigger,
+  createSkillTriggerMatcher,
   skillCompletionAdapter,
   skillFormatter,
 } from "./skill-completion";
@@ -112,14 +114,14 @@ function SkillSuggestions({
               }
               onMouseDown={(event) => event.preventDefault()}
             >
-              <BookOpen size={16} />
+              <Layers size={16} />
               <span className={"menu-item-copy flex-1 min-w-0"}>
                 <span
                   className={
                     "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
                   }
                 >
-                  /skill:{item.id}
+                  ${item.label}
                 </span>
                 {item.description && (
                   <span
@@ -157,21 +159,52 @@ export function ComposerSkillInput({
 }) {
   const { t } = useI18n();
   const { skills, pending } = useComposerSkills();
+  const aui = useAui();
   const text = useAuiState((state) => state.composer.text);
   const [composing, setComposing] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const highlight = useRef<HTMLDivElement>(null);
+  const skillLabel = useRef<HTMLSpanElement>(null);
+  const [skillWidth, setSkillWidth] = useState(0);
   const [popup, setPopup] = useState<HTMLDivElement | null>(null);
   const adapter = useMemo(() => skillCompletionAdapter(skills), [skills]);
+  const matcher = useMemo(() => createSkillTriggerMatcher(skills), [skills]);
+  const reference = parseSkillReference(text);
   const command = text.match(/^\/skill:([^\s]+)/u);
+  const body = reference
+    ? text.slice(reference.endOffset).replace(/^ /u, "")
+    : text;
+  const prefix = reference ? text.slice(0, reference.endOffset) : "";
   const token =
-    command && skills.some((skill) => skill.name === command[1])
+    !reference && command && skills.some((skill) => skill.name === command[1])
       ? command[0]
       : "";
-  // The overlay is visual only; Pi and the native input retain the original text.
-  // Show the native text during IME composition so pre-edit characters stay visible.
+  // Native commands retain their text highlight; bound selections use a separate chip.
   const highlighted = Boolean(token) && !composing;
+  const editBody = (value: string) =>
+    aui.composer.setText(`${prefix}${value ? ` ${value}` : ""}`, {
+      origin: "user",
+    });
+  const removeSkill = () => {
+    aui.composer.setText(body);
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  };
+  useLayoutEffect(() => {
+    const label = skillLabel.current;
+    if (!label) {
+      setSkillWidth(0);
+      return;
+    }
+    const measure = () =>
+      setSkillWidth(label.getBoundingClientRect().width + 6);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [prefix]);
   const sync = () => {
+    if (input.current && skillLabel.current)
+      skillLabel.current.style.transform = `translateY(-${input.current.scrollTop}px)`;
     if (!input.current || !highlight.current) return;
     highlight.current.style.width = `${input.current.clientWidth}px`;
     highlight.current.style.height = `${input.current.clientHeight}px`;
@@ -187,11 +220,39 @@ export function ComposerSkillInput({
   }, []);
   return (
     <div
-      className={`composer-editor relative ${highlighted ? "has-skill-highlight [&_>_.composer-input]:relative [&_>_.composer-input]:z-[1] [&_>_.composer-input]:[color:transparent] [&_>_.composer-input]:[caret-color:var(--ink)] [&_>_.composer-input::selection]:bg-accent-soft [&_>_.composer-input::selection]:text-ink" : ""}`}
+      className={`composer-editor relative overflow-hidden ${highlighted ? "has-skill-highlight [&_>_.composer-input]:relative [&_>_.composer-input]:z-[1] [&_>_.composer-input]:[color:transparent] [&_>_.composer-input]:[caret-color:var(--ink)] [&_>_.composer-input::selection]:bg-accent-soft [&_>_.composer-input::selection]:text-ink" : ""}`}
       onCompositionStartCapture={() => setComposing(true)}
       onCompositionEndCapture={() => setComposing(false)}
       onBlurCapture={() => setComposing(false)}
     >
+      {reference && (
+        <span
+          ref={skillLabel}
+          className="absolute left-0 top-0 z-[2] inline-flex max-w-[60%] items-center gap-[4px] text-[length:var(--font-size-conversation)] leading-[22px] text-accent"
+          title={reference.filePath}
+        >
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={`${t("removeSkill")}: ${reference.name}`}
+            title={t("removeSkill")}
+            onClick={removeSkill}
+            className="group grid h-[22px] w-[14px] shrink-0 place-items-center bg-transparent p-0 text-accent focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent focus-visible:outline-offset-[-1px] disabled:opacity-40"
+          >
+            <Layers
+              size={14}
+              className="group-hover:hidden group-focus-visible:hidden"
+            />
+            <X
+              size={14}
+              className="hidden group-hover:block group-focus-visible:block"
+            />
+          </button>
+          <span className="max-w-[240px] min-w-0 truncate">
+            {reference.name}
+          </span>
+        </span>
+      )}
       {highlighted && (
         <div
           className={
@@ -208,6 +269,31 @@ export function ComposerSkillInput({
       <ComposerPrimitive.Input
         ref={input}
         autoFocus
+        value={body}
+        style={reference ? { textIndent: skillWidth } : undefined}
+        onChange={(event) => {
+          if (!reference) return;
+          event.preventDefault();
+          editBody(event.currentTarget.value);
+        }}
+        onCompositionEnd={(event) => {
+          if (!reference) return;
+          event.preventDefault();
+          editBody(event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          if (
+            reference &&
+            event.key === "Backspace" &&
+            !event.nativeEvent.isComposing &&
+            !composing &&
+            event.currentTarget.selectionStart === 0 &&
+            event.currentTarget.selectionEnd === 0
+          ) {
+            event.preventDefault();
+            removeSkill();
+          }
+        }}
         disabled={disabled}
         className={
           "composer-input block w-full [border:0] bg-transparent resize-none [outline:none]! text-[length:var(--font-size-conversation)] leading-[22px] text-ink max-h-[168px] overflow-y-hidden pt-0 pr-0 pb-0 pl-0 [&::placeholder]:[color:var(--theme-placeholder,_#b3a598)]"
@@ -225,7 +311,7 @@ export function ComposerSkillInput({
       />
       <ComposerPrimitive.TriggerPopover
         char={SKILL_TRIGGER}
-        matcher={matchSkillTrigger}
+        matcher={matcher}
         adapter={adapter}
         isLoading={pending}
         ref={setPopup}
@@ -242,7 +328,9 @@ export function ComposerSkillInput({
               const element = input.current;
               if (!element) return;
               element.focus({ preventScroll: true });
-              const cursor = `/skill:${item.id} `.length;
+              const cursor = parseSkillReference(aui.composer.getState().text)
+                ? 0
+                : `${skillFormatter.serialize(item)} `.length;
               element.setSelectionRange(cursor, cursor);
             })
           }

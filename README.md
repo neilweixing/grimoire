@@ -35,7 +35,7 @@ The desktop app includes its runtime; no separate Node.js installation is needed
 2. Add an existing local project folder from the sidebar.
 3. Choose a model and describe what you want to do.
 
-You can attach local files, select Skills, and send follow-up instructions while a task is running. Projects and chat history are saved between launches. The desktop app notifies you when updates are available.
+You can attach local files, select Skills, and send follow-up instructions while a task is running. Type `$` to choose a Skill, or send `$skillname` followed by your task to invoke an enabled Skill directly. Projects and chat history are saved between launches. The desktop app notifies you when updates are available.
 
 ## Use a ChatGPT subscription
 

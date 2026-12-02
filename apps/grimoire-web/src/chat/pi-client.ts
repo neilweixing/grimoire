@@ -4,7 +4,11 @@ import type {
   PiThreadSnapshot,
   PiUserMessage,
 } from "@assistant-ui/react-pi";
-import { matchesInputEcho } from "@grimoire/core";
+import {
+  matchesInputEcho,
+  parseSkillAlias,
+  parseSkillReference,
+} from "@grimoire/core";
 
 type SourcedUserMessage = PiUserMessage & {
   originalText?: string;
@@ -91,7 +95,11 @@ export function createGrimoirePiClient(client: PiClient): PiClient {
     getThread: async (id) => snapshot(id, await client.getThread(id)),
     sendMessage: async (id, input) => {
       const source = { text: input.content };
-      if (input.content.startsWith("/skill:"))
+      if (
+        input.content.startsWith("/skill:") ||
+        parseSkillAlias(input.content) ||
+        parseSkillReference(input.content)
+      )
         pending.set(id, [...(pending.get(id) ?? []), source]);
       try {
         await client.sendMessage(id, input);
