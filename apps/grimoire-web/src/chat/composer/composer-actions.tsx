@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { ComposerPrimitive, useAui } from "@assistant-ui/react";
-import { BookOpen, Paperclip, Plus } from "lucide-react";
+import { Layers, Paperclip, Plus } from "lucide-react";
 import { useI18n } from "../../i18n/i18n";
 import * as Menu from "../../shared/ui/menu";
 import { useComposerSkills } from "./composer-skills";
+import { insertSkillCommand } from "./skill-completion";
 
 export function ComposerActions() {
   const { t } = useI18n();
@@ -78,7 +79,7 @@ export function ComposerActions() {
             className="composer-skill-trigger"
             disabled={pending || !skills.length}
           >
-            <BookOpen size={16} />
+            <Layers size={16} />
             <span
               className={
                 "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
@@ -107,12 +108,15 @@ export function ComposerActions() {
             >
               {choices.map((skill) => (
                 <Menu.Item
-                  key={skill.name}
+                  key={skill.filePath}
                   textValue={skill.name}
                   onSelect={() => {
-                    const draft = aui.composer.getState().text;
                     aui.composer.setText(
-                      `/skill:${skill.name} ${draft.replace(/^\/skill:\S+\s*/, "")}`,
+                      insertSkillCommand(
+                        aui.composer.getState().text,
+                        skill,
+                        skills,
+                      ),
                     );
                     focusComposer.current = true;
                     setOpen(false);

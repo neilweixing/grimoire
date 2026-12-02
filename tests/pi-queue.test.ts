@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
+import { formatSkillReference } from "../packages/grimoire-core/src/skill-commands";
 
 it.each([
   [false, false, false],
@@ -14,9 +15,13 @@ it.each([
   [false, true, false],
   [true, true, false],
   [false, true, true],
+  [false, false, false, "$fixture"],
+  [false, true, false, "$fixture"],
+  [false, false, false, "reference"],
+  [false, true, false, "reference"],
 ])(
   "delivers native queued messages without reloading (Skills changed: %s, promoted: %s, waiting tool: %s)",
-  async (skillChanges, promote, waitForTool) => {
+  async (skillChanges, promote, waitForTool, command = "/skill:fixture") => {
     const directory = mkdtempSync(join(tmpdir(), "grimoire-queue-"));
     const workspace = join(directory, "workspace");
     mkdirSync(workspace);
@@ -149,9 +154,16 @@ it.each([
         );
         await current.availableSkills();
       }
-      const later = "/skill:fixture   Later\n<skill>\nKeep XML\n</skill>  ";
-      const now = "/skill:fixture  Now  ";
-      expect((await send("/skill:fixture Discard me", "followUp")).status).toBe(
+      const selected =
+        command === "reference"
+          ? formatSkillReference({
+              name: "fixture",
+              filePath: join(global, "SKILL.md"),
+            })
+          : command;
+      const later = `${selected}   Later\n<skill>\nKeep XML\n</skill>  `;
+      const now = `${selected}  Now  `;
+      expect((await send(`${selected} Discard me`, "followUp")).status).toBe(
         204,
       );
       expect(
@@ -223,6 +235,7 @@ it.each([
       const usersInSession = (
         await supervisor.getThread(metadata.id)
       ).messages.filter((m) => m.role === "user");
+      expect(JSON.stringify(usersInSession)).toContain("Global instructions");
       expect(
         usersInSession.map(
           (m) => (m as { originalText?: string }).originalText,

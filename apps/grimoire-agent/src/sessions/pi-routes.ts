@@ -12,7 +12,7 @@ import {
 } from "@grimoire/core";
 import type { PiHostUiResponse } from "@assistant-ui/react-pi";
 import { PiService } from "./pi-service.js";
-import { PolicyError } from "../execution/policy-error.js";
+import { PolicyError, SkillSelectionError } from "../execution/policy-error.js";
 
 const identifier = z.string().uuid();
 const inputSchema = z
@@ -32,6 +32,8 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
   app.onError((error, c) => {
     if (error instanceof z.ZodError || error instanceof SyntaxError)
       return c.json({ error: "Invalid Pi request." }, 400);
+    if (error instanceof SkillSelectionError)
+      return c.json({ error: error.message, code: error.code }, 403);
     if (error instanceof PolicyError)
       return c.json({ error: error.message }, 403);
     if (error.message.startsWith("Unknown Pi thread"))

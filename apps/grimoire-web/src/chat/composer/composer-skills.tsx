@@ -28,7 +28,6 @@ export function ComposerSkillsProvider({ children }: PropsWithChildren) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setSkills([]);
     setPending(true);
     setError(false);
     try {

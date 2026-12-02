@@ -1,7 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { matchesInputEcho } from "@grimoire/core";
+import {
+  matchesInputEcho,
+  normalizeSkillCommand,
+  SkillReferenceError,
+} from "@grimoire/core";
+import { SkillSelectionError } from "../execution/policy-error.js";
+import { errorMessage } from "../shared/errors.js";
 
 type Source = {
   request: object;
@@ -28,6 +34,7 @@ export class InputSources {
     accept: () => void;
     prepared?: () => void;
     valid?: () => boolean;
+    failure?: Error;
   }>();
   private readonly owners = new Map<string, ExtensionAPI>();
   private readonly pending = new Map<string, Source[]>();
@@ -60,6 +67,8 @@ export class InputSources {
         },
         async () => {
           const result = await send();
+          const failure = this.requests.getStore()?.failure;
+          if (failure) throw failure;
           // Native acceptance ends this input's queue lifetime. Later automatic
           // work can inherit ALS, but has its own host/planning authorization.
           accept();
@@ -77,7 +86,12 @@ export class InputSources {
     }
   }
 
-  attach(pi: ExtensionAPI, isCurrent = () => true) {
+  attach(
+    pi: ExtensionAPI,
+    isCurrent = () => true,
+    getSkills: () => readonly { name: string; filePath: string }[] = () => [],
+    getLocale: (threadId: string) => string | undefined = () => undefined,
+  ) {
     pi.on("session_start", (_event, ctx) => {
       if (isCurrent()) this.owners.set(ctx.sessionManager.getSessionId(), pi);
     });
@@ -91,14 +105,25 @@ export class InputSources {
         event.source === "extension" ? undefined : this.requests.getStore();
       request?.prepared?.();
       const queue = this.pending.get(id) ?? [];
+      let text: string;
+      try {
+        text = normalizeSkillCommand(event.text, getSkills());
+      } catch (error) {
+        if (!(error instanceof SkillReferenceError)) throw error;
+        const message = errorMessage(getLocale(id), "skillSelectionChanged");
+        if (request) request.failure = new SkillSelectionError(message);
+        else ctx.ui.notify(message, "error");
+        return { action: "handled" as const };
+      }
       queue.push({
         request: request?.request ?? {},
         accept: request?.accept ?? (() => {}),
         original: request?.threadId === id ? request.text : event.text,
-        processed: event.text,
+        processed: text,
         mode: event.streamingBehavior,
       });
       this.pending.set(id, queue);
+      if (text !== event.text) return { action: "transform" as const, text };
     });
     pi.on("before_agent_start", (event, ctx) => {
       if (!isCurrent() || this.requests.getStore()?.valid?.() === false) {

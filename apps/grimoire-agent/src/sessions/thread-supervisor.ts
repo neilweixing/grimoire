@@ -404,6 +404,9 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       // queue independently; cancellation retires that hook's native session.
       if (!(await Promise.race([accepted, cancelled])) || !valid())
         return false;
+    } catch (error) {
+      if (!accepted) retract();
+      throw error;
     } finally {
       if (controller.signal.aborted) retract();
       pending.controller.signal.removeEventListener("abort", abort);
