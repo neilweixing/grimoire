@@ -220,6 +220,7 @@ it("returns safe failure states and validates auth routes", async () => {
   exchangeFails = true;
   const app = createApp(settings, {
     dataDir: join(directory, "data"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "skills"),
   });
   const json = (body: unknown) => ({
@@ -329,6 +330,7 @@ it("shares native credentials across project sessions and keeps model and reason
   const registry = new WorkspaceRegistry(settings, {
     dataDir: join(directory, "data"),
     workspace: join(directory, "project"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "skills"),
   });
   try {
@@ -433,6 +435,7 @@ it("generates and persists a Codex chat title through the shared authenticated r
   const registry = new WorkspaceRegistry(settings, {
     dataDir: join(directory, "data"),
     workspace: join(directory, "project"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "skills"),
   });
   try {

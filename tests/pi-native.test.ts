@@ -214,6 +214,7 @@ beforeEach(async () => {
   );
   settings.activate("fixture");
   service = new PiService(settings, {
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     dataDir: join(directory, "pi"),
     workspace: join(directory, "workspace"),
@@ -497,7 +498,12 @@ it("uses native tools, persists sessions, and records real usage after one-time 
   await service.dispose();
   service = new PiService(
     new SettingsStore(join(directory, "providers.json")),
-    { dataDir: join(directory, "pi"), workspace: join(directory, "workspace") },
+    {
+      dataDir: join(directory, "pi"),
+      workspace: join(directory, "workspace"),
+      globalSkillRoot: join(directory, "home-agents"),
+      systemSkillRoot: join(directory, "system-skills"),
+    },
   );
   const reopened = await service.supervisor();
   expect(
@@ -771,6 +777,7 @@ it("requires both server enablement and explicit acknowledgement for full access
 it("changes permissions during generation without stopping the run and still requires full-access acknowledgement", async () => {
   await service.dispose();
   service = new PiService(settings, {
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     dataDir: join(directory, "pi"),
     workspace: join(directory, "workspace"),
@@ -821,6 +828,7 @@ it.each(["read-only", "full"] as const)(
     if (mode === "full") {
       await service.dispose();
       service = new PiService(settings, {
+        systemSkillRoot: join(directory, "system-skills"),
         globalSkillRoot: join(directory, "home-agents"),
         dataDir: join(directory, "pi"),
         workspace: join(directory, "workspace"),
@@ -1320,6 +1328,7 @@ it("preserves a manual placeholder title while automatic generation is in flight
   );
   await service.dispose();
   service = new PiService(settings, {
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     dataDir: join(directory, "pi"),
     workspace: join(directory, "workspace"),
@@ -1429,6 +1438,7 @@ it("persists the title retry limit and stores safe failure diagnostics", async (
     expect(titleRequests).toBe(2);
     await service.dispose();
     service = new PiService(settings, {
+      systemSkillRoot: join(directory, "system-skills"),
       globalSkillRoot: join(directory, "home-agents"),
       dataDir: join(directory, "pi"),
       workspace: join(directory, "workspace"),
@@ -1460,6 +1470,7 @@ it("cancels pending approvals before cascading project deletion and preserves so
   const registry = new WorkspaceRegistry(
     new SettingsStore(join(directory, "providers.json")),
     {
+      systemSkillRoot: join(directory, "system-skills"),
       globalSkillRoot: join(directory, "home-agents"),
       dataDir: join(directory, "project-data"),
       workspace: join(directory, "default-project"),
@@ -1505,6 +1516,7 @@ it("waits for browser data cleanup before deleting the native chat and keeps oth
   service = new PiService(settings, {
     dataDir: join(directory, "pi"),
     workspace: join(directory, "workspace"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     clearBrowserData,
   });
@@ -1542,6 +1554,7 @@ it("retains the native chat after browser cleanup failure so deletion can be ret
   service = new PiService(settings, {
     dataDir: join(directory, "pi"),
     workspace: join(directory, "workspace"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     clearBrowserData,
   });
@@ -1579,6 +1592,7 @@ it("cleans the registered project's browser data before deleting its private sta
     .mockResolvedValue(undefined);
   const registry = new WorkspaceRegistry(settings, {
     dataDir: join(directory, "registry"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     clearBrowserData,
   });
@@ -1604,7 +1618,11 @@ it("cleans the registered project's browser data before deleting its private sta
 
 it("cleans legacy browser partitions for persisted project chats after a cold restart without recreating a missing folder", async () => {
   const dataDir = join(directory, "legacy-browser-registry");
-  const options = { dataDir, globalSkillRoot: join(directory, "home-agents") };
+  const options = {
+    dataDir,
+    globalSkillRoot: join(directory, "home-agents"),
+    systemSkillRoot: join(directory, "system-skills"),
+  };
   const first = new WorkspaceRegistry(settings, options);
   const source = join(directory, "legacy-browser-project");
   mkdirSync(source);

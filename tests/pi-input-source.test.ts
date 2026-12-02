@@ -27,6 +27,7 @@ it("keeps extension-generated input separate from the host command that triggere
     {
       workspace,
       dataDir: join(root, "data"),
+      systemSkillRoot: join(root, "system-skills"),
       globalSkillRoot: join(root, "empty-global"),
     },
   );
@@ -95,6 +96,7 @@ it.each([
     const options = {
       workspace,
       dataDir: join(root, "data"),
+      systemSkillRoot: join(root, "system-skills"),
       globalSkillRoot: join(root, "empty-global"),
     };
     let service = new PiService(settings, options);

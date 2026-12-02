@@ -34,6 +34,7 @@ export class SkillCatalog {
       join(workspace, ".agents", "skills"),
       ...this.preferences.skillPaths.map((p) => this.integrations.resolve(p)),
       this.integrations.globalSkillRoot,
+      this.integrations.systemSkillRoot,
     ].filter(existsSync);
     const extra = loadSkills({
       cwd: workspace,

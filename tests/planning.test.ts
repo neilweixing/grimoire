@@ -203,6 +203,7 @@ const makeService = () =>
   new PiService(settings, {
     dataDir: join(root, "data"),
     workspace: join(root, "workspace"),
+    systemSkillRoot: join(root, "system-skills"),
     globalSkillRoot: join(root, "empty-skills"),
   });
 afterEach(async () => {

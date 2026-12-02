@@ -66,6 +66,7 @@ export type PiServiceOptions = {
   dataDir?: string;
   workspace?: string;
   globalSkillRoot?: string;
+  systemSkillRoot?: string;
   executor?: SandboxExecutor;
   allowFullAccess?: boolean;
   defaultPermissionMode?: () => PermissionMode;
@@ -167,6 +168,7 @@ export class PiService {
         this.workspace,
         this.agentDir,
         options.globalSkillRoot,
+        options.systemSkillRoot,
       );
     this.skills = new SkillCatalog(this.integrations, this.workspace);
     this.sessionIntegrations = new SessionIntegrations(
@@ -437,6 +439,7 @@ export class PiService {
               agentDir: this.integrations.agentDir,
               additionalSkillPaths: [
                 join(this.workspace, ".agents", "skills"),
+                this.integrations.systemSkillRoot,
               ].filter(existsSync),
               settingsManager,
               noExtensions: false,

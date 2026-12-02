@@ -1,0 +1,2 @@
+Adapted from the Review Agent skill bundled with the local OpenAI Codex installation.
+Grimoire changes SKILL.md to support direct invocation and user-language results.

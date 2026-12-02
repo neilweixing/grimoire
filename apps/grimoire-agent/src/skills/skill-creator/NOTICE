@@ -1,0 +1,6 @@
+Skill Creator is adapted from the OpenAI Codex system skill-creator.
+Source: https://github.com/openai/skills/tree/main/skills/.system/skill-creator
+Licensed under the Apache License, Version 2.0; see license.txt.
+Grimoire modifies SKILL.md for its paths and Pi invocation behavior, and
+quick_validate.py to accept Pi invocation metadata. Other helper scripts and
+assets are retained from the upstream distribution.

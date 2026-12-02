@@ -19,6 +19,10 @@ import type {
   PluginUpdate,
 } from "@grimoire/core";
 import { PolicyError } from "../execution/policy-error.js";
+import {
+  defaultSystemSkillRoot,
+  installBuiltinSkills,
+} from "../builtin-skills.js";
 
 const exposure = z.enum([
   "direct",
@@ -92,7 +96,9 @@ export class IntegrationStore {
     readonly workspace: string,
     readonly agentDir: string,
     readonly globalSkillRoot = join(homedir(), ".agents"),
+    readonly systemSkillRoot = defaultSystemSkillRoot,
   ) {
+    installBuiltinSkills(systemSkillRoot, globalSkillRoot);
     mkdirSync(agentDir, { recursive: true, mode: 0o700 });
     this.preferencesPath = join(agentDir, "grimoire-integrations.json");
     this.mcpPath = join(agentDir, "mcp.json");
