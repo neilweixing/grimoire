@@ -243,10 +243,10 @@ export function WorkspacePicker({
           {workspaces.map((workspace) => (
             <div key={workspace.id} className="project-folder">
               <div
-                className={`project-row flex items-center flex-nowrap w-full min-w-0 rounded-[7px] [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&:focus-within]:[background:var(--theme-hover,_#ebe4db)] [&:has([aria-haspopup=menu][aria-expanded=true])]:[background:var(--theme-hover,_#ebe4db)] [&_.project-item]:flex-1 [&_.project-item]:w-auto [&_.project-item]:min-w-0 [&_.project-item]:gap-[7px] [&_.project-item]:pr-[3px] [&_.project-item_>_span:first-of-type]:min-w-0 [&:hover_.project-actions]:opacity-[1] [&:focus-within_.project-actions]:opacity-[1] [&.selected_.project-actions]:opacity-[1] ${workspace.id === current.id ? "selected" : ""}`}
+                className={`project-row flex items-center flex-nowrap w-full min-w-0 rounded-[8px] [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&:focus-within]:[background:var(--theme-hover,_#ebe4db)] [&:has([aria-haspopup=menu][aria-expanded=true])]:[background:var(--theme-hover,_#ebe4db)] [&_.project-item]:flex-1 [&_.project-item]:w-auto [&_.project-item]:min-w-0 [&_.project-item]:gap-[7px] [&_.project-item]:pr-[3px] [&_.project-item_>_span:first-of-type]:min-w-0 [&:hover_.project-actions]:opacity-[1] [&:focus-within_.project-actions]:opacity-[1] [&.selected_.project-actions]:opacity-[1] ${workspace.id === current.id ? "selected bg-surface" : "bg-canvas"}`}
               >
                 <button
-                  className={`project-item flex items-center gap-[10px] w-full min-h-[36px] pt-[8px] pr-[11px] pb-[8px] pl-[11px] rounded-[7px] bg-transparent text-ink text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_>_span:first-of-type]:overflow-hidden [&_>_span:first-of-type]:text-ellipsis [&_>_span:first-of-type]:whitespace-nowrap [&_>_span:first-of-type]:flex-1 [&_svg]:shrink-0 [&_svg]:text-muted ${workspace.id === current.id ? "selected" : ""}`}
+                  className={`project-item flex items-center gap-[10px] w-full min-h-[36px] pt-[8px] pr-[11px] pb-[8px] pl-[11px] rounded-[8px] bg-transparent text-ink text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_>_span:first-of-type]:overflow-hidden [&_>_span:first-of-type]:text-ellipsis [&_>_span:first-of-type]:whitespace-nowrap [&_>_span:first-of-type]:flex-1 [&_svg]:shrink-0 aria-[current=page]:font-semibold ${workspace.id === current.id ? "selected" : ""}`}
                   type="button"
                   title={workspace.path}
                   aria-expanded={expanded.includes(workspace.id)}
@@ -269,12 +269,12 @@ export function WorkspacePicker({
                 >
                   <ChevronRight
                     size={11}
-                    className={`project-chevron ml-[-3px] [transition:transform_0.15s] [&.project-expanded]:[transform:rotate(90deg)] ${expanded.includes(workspace.id) ? "project-expanded" : ""}`}
+                    className={`project-chevron ml-[-3px] text-muted [transition:transform_0.15s] [&.project-expanded]:[transform:rotate(90deg)] ${expanded.includes(workspace.id) ? "project-expanded" : ""}`}
                   />
                   {expanded.includes(workspace.id) ? (
-                    <FolderOpen size={15} />
+                    <FolderOpen size={15} className="text-accent" />
                   ) : (
-                    <Folder size={15} />
+                    <Folder size={15} className="text-accent" />
                   )}
                   <span>{workspace.name}</span>
                 </button>

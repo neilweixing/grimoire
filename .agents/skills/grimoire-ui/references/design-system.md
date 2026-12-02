@@ -101,6 +101,8 @@ Use `--font-size-code` (13px), `--font-mono`, and 20px line height for commands 
 
 ## 3. Spacing and layout
 
+The application shell follows Apple's [window](https://developer.apple.com/design/human-interface-guidelines/windows), [sidebar](https://developer.apple.com/design/human-interface-guidelines/sidebars), and [toolbar](https://developer.apple.com/design/human-interface-guidelines/toolbars) guidance within the Electron host. Keep the permanent sidebar flush with the window edges and preserve native window controls and system window corners. The toolbar and body form one content surface without a permanent horizontal divider. Its two leading corners use `--content-radius` (12px), and navigation rows use 8px corners. Navigation icons use the app accent; disclosure/status/action icons stay subdued. Current navigation labels use semibold. The temporary Projects panel keeps 280px content width, 8px vertical margins, a 5px gap from the collapsed rail, and the shared 10px menu radius. These sizes are project choices, not measurements specified by Apple. Preserve the 48px macOS title-bar drag strip and traffic-light clearance.
+
 Use a 4px base rhythm: 4, 8, 12, 16, 24, 32, and 48px. The existing 6px icon/text gap and 5px menu inset are deliberate compact exceptions. Avoid introducing unrelated values such as 13, 19, or 27px for each new panel.
 
 | Relationship                                          | Baseline                            |
@@ -118,6 +120,24 @@ Use a 4px base rhythm: 4, 8, 12, 16, 24, 32, and 48px. The existing 6px icon/tex
 Left-align labels, inputs, headings, and lists to the same content edge. In settings rows, the label grows and the trailing control remains aligned with adjacent rows. General settings have no empty icon column. Let long translations wrap or stack their control rather than overlapping it.
 
 Use `min-width: 0` in shrinking flex/grid content. Sidebar names and trigger values truncate with an ellipsis; preserve access to the full value when useful. Avoid clipping essential form errors or confirmation consequences. Drawer resizing must leave enough room for the composer controls and metrics; clamp width instead of hiding those controls.
+
+### Projects hover interaction
+
+The collapsed rail uses `--sidebar`; its temporary Projects panel uses the lighter `--canvas`, and the current project uses `--surface`. Preserve this three-level surface hierarchy in both themes, with primary names in `--ink`, supporting labels in `--text`, and the existing accent treatment for the current chat.
+
+- Keep the logo decorative. Hover the existing Projects icon for 200ms to open the project/chat hierarchy without expanding the permanent sidebar or moving keyboard focus. Recent is excluded. Clicking Projects retains its existing permanent-sidebar expansion behavior.
+- The visible panel starts 5px beyond the measured rail edge, with 280px content width, 8px top/bottom margins, and the shared 10px menu radius. On macOS, the top margin begins below the 48px native title-bar strip. Clamp the panel to the viewport. Measure the rail edge rather than assuming the web and macOS rail widths match.
+- Maintain an invisible, hit-testable pointer bridge from the trigger's right edge to the visible panel. Moving across this bridge, entering the panel, or moving between descendants must cancel pending closure and keep it open. Clicking a project disclosure or empty panel space must not dismiss it.
+- Leaving the trigger/panel starts a 300ms close delay. Moving right beyond the visible panel edge closes it after that delay even when a project button still has focus. Returning to the trigger or panel during the delay cancels closure; a later exit starts a fresh delay. Do not pin the panel open based on focus or hover over a larger invisible area to its right.
+- Selecting a chat or starting a new chat closes the panel and opens the owning project without expanding the collapsed rail. Chat deletion reuses the existing confirmation flow. Outside click and Escape dismiss the panel; Escape returns focus to Projects. Preserve Arrow-key browsing and focus-out dismissal, but ignore focus clearing to a non-focusable target inside the panel. Clear all open/close timers on unmount.
+
+Verify the full pointer route in the running UI: trigger → gap → panel → project controls/blank space → one pixel beyond the right edge. Also test leaving then returning within 300ms, a focused disclosure followed by rightward exit, keyboard dismissal, and rail widths of 64px and 72px. Use a real browser/Electron pointer-input check when available; DOM event tests alone do not prove actual hit regions or top-layer behavior. Keep test configuration and conversations isolated, and leave stopped standalone Web services stopped when checking the desktop host.
+
+### Composer permission menu
+
+The permission trigger and its options do not use hover tooltips or native `title` popups. Open the menu on click or keyboard activation. Keep the existing Read only / Ask for approval / Full access modes. Each row has a leading mode icon, a 13px / 20px name, a short 12px / 18px secondary description, and a reserved trailing check slot. Use the shared menu surface, radius, hover, and selection colors. The preferred width is 340px, shrinking to fit the chat pane and viewport; wrap descriptions instead of shrinking text.
+
+Keep descriptions localized and aligned with actual backend policy. Read only permits file reads and read-only commands; Ask for approval permits project work directly and requests approval for project-external modifications and external tools; Full access removes application sandbox restrictions. The short descriptions do not change browser-tool exemptions, server availability requirements, or the existing explicit confirmation for manually switching to Full access. Focus the selected enabled mode on opening, skip disabled modes with Arrow keys, and return focus to the trigger on Escape or successful selection. Keep validation and running-task feedback visible when applicable.
 
 ### Scrollbars
 

@@ -267,11 +267,11 @@ const en = {
   permissionChangeHint:
     "New permissions apply to subsequent tool calls. Running operations keep their current permissions; pending approvals are cancelled.",
   permissionReadOnlyHint:
-    "Read files and run read-only commands in the sandbox. Project writes and command networking are blocked. Built-in browser operations retain their no-approval behavior.",
+    "Read files and run read-only commands without changing files.",
   permissionWorkspaceHint:
-    "Default mode. Project changes, sandboxed commands, and network requests run without approval. Editing outside the project and external tools require approval. Built-in browser operations do not.",
+    "Work in the project directly; approve external changes and tools.",
   permissionFullHint:
-    "Access local files and the internet without application sandbox restrictions, within the operating-system account permissions.",
+    "Access local files and the internet; run commands without the app sandbox.",
   permissionFullConfirm:
     "Enable full access for this chat? The Agent can access local files and the internet and run commands without sandbox restrictions or per-call approval.",
   sandboxUnavailable: "Native sandbox unavailable; commands are disabled.",
@@ -734,12 +734,9 @@ const zh: Record<TranslationKey, string> = {
   permissionFull: "完全访问",
   permissionChangeHint:
     "新权限对后续工具调用生效。正在执行的操作保持原权限，等待中的审批会取消。",
-  permissionReadOnlyHint:
-    "只读模式，允许在沙箱内执行只读命令；禁止修改文件和命令联网。内置浏览器操作仍无需审批。",
-  permissionWorkspaceHint:
-    "默认模式。项目内修改、沙箱命令和网络请求无需审批；编辑项目外文件和使用外部工具需批准。内置浏览器操作无需审批。",
-  permissionFullHint:
-    "可访问互联网和本地文件，不受应用沙箱限制，仍受操作系统账号权限约束。",
+  permissionReadOnlyHint: "查看文件、运行只读命令，不修改文件。",
+  permissionWorkspaceHint: "项目外文件修改和外部工具需批准。",
+  permissionFullHint: "访问文件和网络，命令不受应用沙箱限制。",
   permissionFullConfirm:
     "为此对话启用完全访问？Agent 将能够访问互联网、本地文件并执行命令，不再受沙箱限制或逐次审批。",
   sandboxUnavailable: "轻量沙箱不可用，命令执行已禁用。",

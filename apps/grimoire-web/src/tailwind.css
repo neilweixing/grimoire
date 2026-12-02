@@ -47,6 +47,7 @@
       ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
       "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
       "Noto Sans CJK SC", "WenQuanYi Micro Hei", monospace;
+    --content-radius: 12px;
     --menu-radius: 10px;
     --menu-shadow: 0 8px 28px #40383018;
     --menu-row-radius: 6px;

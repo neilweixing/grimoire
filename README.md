@@ -37,6 +37,10 @@ The desktop app includes its runtime; no separate Node.js installation is needed
 
 You can attach local files, select Skills, and send follow-up instructions while a task is running. Type `$` to choose a Skill, or send `$skillname` followed by your task to invoke an enabled Skill directly. Projects and chat history are saved between launches. The desktop app notifies you when updates are available.
 
+The desktop layout keeps the permanent sidebar against the window edge and joins the toolbar and body into one content surface with coordinated leading corners. Navigation uses accent-colored icons and semibold current items. Native macOS window controls and title-bar dragging remain available.
+
+With the sidebar collapsed, hover over the Projects icon to browse projects and their chats in a floating sidebar. It fills the available height with 8px top and bottom margins and rounded corners, keeping clear of the macOS title bar. Its leading edge stays 5px beyond the collapsed icon rail, with a transparent pointer bridge across the gap. Moving into the panel keeps it open; leaving closes it after a short delay. Press Arrow Down on the Projects icon to browse with the keyboard; Escape and clicking outside dismiss the panel. Clicking Projects still expands the sidebar. The logo is decorative and no longer expands the sidebar. Permanent navigation has a deeper background, the floating panel uses a lighter content background, and the current project has a distinct neutral surface; selected chats retain their accent highlight.
+
 ## Use a ChatGPT subscription
 
 In **Settings → Providers → Add provider**, choose **OpenAI Codex** and click **Sign in with ChatGPT** to open your browser automatically. Grimoire finishes sign-in when the browser returns the authorization. While waiting, you can reopen the browser or cancel. If the local callback is unavailable, expand **Enter code manually** and paste the redirect URL or authorization code.

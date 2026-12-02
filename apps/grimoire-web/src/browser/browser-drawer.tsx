@@ -44,7 +44,7 @@ export function BrowserTopbar({
   return (
     <header
       className={
-        "topbar [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none h-[48px] shrink-0 flex items-center justify-between [border-bottom:1px_solid_var(--theme-border,_#f2ece7)] pt-0 pr-[20px] pb-0 pl-[20px] gap-[10px] [@media_(max-width:_1000px)]:pt-0 [@media_(max-width:_1000px)]:pr-[23px] [@media_(max-width:_1000px)]:pb-0 [@media_(max-width:_1000px)]:pl-[23px] [@media_(max-width:_759px)]:h-[48px] [@media_(max-width:_759px)]:pt-0 [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-0 [@media_(max-width:_759px)]:pl-[17px]"
+        "topbar [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none h-[48px] shrink-0 flex items-center justify-between pt-0 pr-[20px] pb-0 pl-[20px] gap-[10px] [@media_(max-width:_1000px)]:pt-0 [@media_(max-width:_1000px)]:pr-[23px] [@media_(max-width:_1000px)]:pb-0 [@media_(max-width:_1000px)]:pl-[23px] [@media_(max-width:_759px)]:h-[48px] [@media_(max-width:_759px)]:pt-0 [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-0 [@media_(max-width:_759px)]:pl-[17px]"
       }
     >
       <div
@@ -54,7 +54,7 @@ export function BrowserTopbar({
       {!open && (
         <button
           type="button"
-          className={`icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] browser-toggle [&.active]:bg-accent-soft [&.active]:text-accent ${open ? "active" : ""}`}
+          className={`icon-button inline-flex items-center justify-center shrink-0 w-[32px] h-[32px] rounded-[8px] bg-transparent text-text hover:bg-sidebar hover:text-ink browser-toggle [&.active]:bg-accent-soft [&.active]:text-accent ${open ? "active" : ""}`}
           onClick={onToggle}
           aria-label={t(open ? "closeBrowser" : "openBrowser")}
           title={t(open ? "closeBrowser" : "openBrowser")}

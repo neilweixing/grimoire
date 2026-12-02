@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   usePiRuntimeExtras,
   type PiHostUiResponse,
@@ -17,7 +17,6 @@ import { UserQuestion } from "./user-question";
 import { useWorkspace } from "../workspaces/context";
 import { workspaceApi } from "../workspaces/api";
 import { Select } from "../shared/ui/select";
-import { Tooltip } from "../shared/ui/tooltip";
 import { ConfirmDialog } from "../shared/ui/confirm-dialog";
 import { useI18n } from "../i18n/i18n";
 import { useUserPreferences } from "../settings/preferences";
@@ -38,6 +37,8 @@ export function ExecutionControls({
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const [error, setError] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const descriptionId = useId();
   const modeTrigger = useRef<HTMLButtonElement>(null);
   const validId = metadata.id && !metadata.id.startsWith("__");
   useEffect(() => {
@@ -58,25 +59,73 @@ export function ExecutionControls({
       });
     return () => controller.abort();
   }, [metadata.id, pending, workspace.id, confirmFullAccess, defaultMode]);
+  useLayoutEffect(() => {
+    if (!open || !root.current || !menu.current) return;
+    const place = () => {
+      const anchor = root.current!.getBoundingClientRect();
+      const pane = root
+        .current!.closest(".thread")
+        ?.getBoundingClientRect() ?? {
+        left: 0,
+        right: window.innerWidth,
+        width: window.innerWidth,
+        top: 0,
+      };
+      const width = Math.min(340, Math.max(0, pane.width - 24));
+      const left = Math.max(
+        pane.left + 12,
+        Math.min(anchor.left - 7, pane.right - width - 12),
+      );
+      Object.assign(menu.current!.style, {
+        left: `${left - anchor.left}px`,
+        width: `${width}px`,
+        maxHeight: `${Math.max(0, Math.min(420, anchor.top - pane.top - 20))}px`,
+      });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    const close = (event: PointerEvent) => {
+    const selected = root.current?.querySelector<HTMLButtonElement>(
+      '[role="menuitemradio"][aria-checked="true"]:not(:disabled)',
+    );
+    (
+      selected ??
+      root.current?.querySelector<HTMLButtonElement>(
+        '[role="menuitemradio"]:not(:disabled)',
+      )
+    )?.focus({ preventScroll: true });
+    const close = (event: PointerEvent | FocusEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        modeTrigger.current?.focus({ preventScroll: true });
+      }
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", escape);
+    document.addEventListener("focusin", close);
     return () => {
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", escape);
+      document.removeEventListener("focusin", close);
     };
-  }, [open]);
+  }, [open, execution?.mode, execution?.fullAccessAvailable]);
   const labels: Record<PermissionMode, string> = {
     "read-only": t("permissionReadOnly"),
     workspace: t("permissionWorkspace"),
     full: t("permissionFull"),
+  };
+  const descriptions: Record<PermissionMode, string> = {
+    "read-only": t("permissionReadOnlyHint"),
+    workspace: t("permissionWorkspaceHint"),
+    full: t("permissionFullHint"),
   };
   const mode =
     execution?.mode ??
@@ -102,6 +151,7 @@ export function ExecutionControls({
       await refresh();
       setOpen(false);
       setConfirmFullAccess(false);
+      modeTrigger.current?.focus({ preventScroll: true });
     } catch (error) {
       setError(error instanceof Error ? error.message : t("requestFailed"));
     } finally {
@@ -110,56 +160,75 @@ export function ExecutionControls({
   };
   return (
     <div className={"execution-picker relative"} ref={root}>
-      <Tooltip
-        content={
-          <>
-            <strong>{labels[mode]}</strong>
-            <span>
-              {t(
-                mode === "full"
-                  ? "permissionFullHint"
-                  : mode === "read-only"
-                    ? "permissionReadOnlyHint"
-                    : "permissionWorkspaceHint",
-              )}
-            </span>
-          </>
+      <button
+        type="button"
+        ref={modeTrigger}
+        className={
+          "execution-mode inline-flex items-center gap-[5px] text-ink text-[12px] leading-[20px] min-h-[32px] whitespace-nowrap [border:0] bg-transparent cursor-pointer pt-[5px] pr-[7px] pb-[5px] pl-[7px] ml-[-7px] rounded-[8px] [&:hover]:bg-accent-soft [&:hover]:text-text [&[aria-expanded=true]]:bg-accent-soft [&[aria-expanded=true]]:text-text [@container_chat-pane_(max-width:_520px)]:grid [@container_chat-pane_(max-width:_520px)]:[place-items:center] [@container_chat-pane_(max-width:_520px)]:w-[32px] [@container_chat-pane_(max-width:_520px)]:h-[32px] [@container_chat-pane_(max-width:_520px)]:pt-0 [@container_chat-pane_(max-width:_520px)]:pr-0 [@container_chat-pane_(max-width:_520px)]:pb-0 [@container_chat-pane_(max-width:_520px)]:pl-0 [@container_chat-pane_(max-width:_520px)]:ml-0"
         }
-      >
-        <button
-          type="button"
-          ref={modeTrigger}
-          className={
-            "execution-mode inline-flex items-center gap-[5px] text-ink text-[11px] whitespace-nowrap [border:0] bg-transparent cursor-pointer pt-[5px] pr-[7px] pb-[5px] pl-[7px] ml-[-7px] rounded-[6px] [&:hover]:bg-accent-soft [&:hover]:text-text [&[aria-expanded=true]]:bg-accent-soft [&[aria-expanded=true]]:text-text [@container_chat-pane_(max-width:_520px)]:grid [@container_chat-pane_(max-width:_520px)]:[place-items:center] [@container_chat-pane_(max-width:_520px)]:w-[32px] [@container_chat-pane_(max-width:_520px)]:h-[32px] [@container_chat-pane_(max-width:_520px)]:pt-0 [@container_chat-pane_(max-width:_520px)]:pr-0 [@container_chat-pane_(max-width:_520px)]:pb-0 [@container_chat-pane_(max-width:_520px)]:pl-0 [@container_chat-pane_(max-width:_520px)]:ml-0"
+        aria-label={`${t("permissions")}: ${labels[mode]}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
           }
-          aria-label={`${t("permissions")}: ${labels[mode]}`}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+        }}
+      >
+        <ModeIcon size={16} aria-hidden="true" />
+        <span
+          className={
+            "execution-label [@container_chat-pane_(max-width:_520px)]:hidden"
+          }
         >
-          <ModeIcon size={16} aria-hidden="true" />
-          <span
-            className={
-              "execution-label [@container_chat-pane_(max-width:_520px)]:hidden"
-            }
-          >
-            {labels[mode]}
-          </span>
-          <ChevronDown
-            size={11}
-            className={`execution-chevron [@container_chat-pane_(max-width:_520px)]:hidden ${open ? "chevron-open [transform:rotate(180deg)]" : ""}`}
-            aria-hidden="true"
-          />
-        </button>
-      </Tooltip>
+          {labels[mode]}
+        </span>
+        <ChevronDown
+          size={11}
+          className={`execution-chevron [@container_chat-pane_(max-width:_520px)]:hidden ${open ? "chevron-open [transform:rotate(180deg)]" : ""}`}
+          aria-hidden="true"
+        />
+      </button>
       {open && (
         <div
+          ref={menu}
           className={
-            "execution-menu absolute left-[-7px] bottom-[calc(100%_+_12px)] z-[30] w-[182px] pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] [&_button]:flex [&_button]:items-center [&_button]:gap-[8px] [&_button]:pt-[9px] [&_button]:pr-[10px] [&_button]:pb-[9px] [&_button]:pl-[10px] [&_button]:w-full [&_button]:[border:0] [&_button]:rounded-[var(--menu-row-radius)] [&_button]:bg-transparent [&_button]:text-ink [&_button]:text-left [&_button]:cursor-pointer [&_button]:text-[12px] [&_button_>_svg]:shrink-0 [&_button_>_svg]:text-muted [&_button_span]:flex-1 [&_button:hover:not(:disabled)]:bg-accent-soft [&_button[aria-checked=true]]:bg-accent-soft [&_button[aria-checked=true]_>_svg]:text-accent [&_button:disabled]:opacity-[0.45] [&_button:disabled]:cursor-not-allowed [&_p]:text-[11px] [&_p]:leading-[1.6] [&_p]:mt-[8px] [&_p]:mr-[10px] [&_p]:mb-[8px] [&_p]:ml-[10px] [&_p]:text-text"
+            "execution-menu absolute left-[-7px] bottom-[calc(100%_+_12px)] z-[30] w-[340px] overflow-y-auto p-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] [&_p]:text-[12px] [&_p]:leading-[18px] [&_p]:my-[8px] [&_p]:mx-[12px] [&_p]:text-text"
           }
           role="menu"
           aria-label={t("permissions")}
+          onKeyDown={(event) => {
+            if (
+              event.nativeEvent.isComposing ||
+              !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+            )
+              return;
+            event.preventDefault();
+            const items = [
+              ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                '[role="menuitemradio"]:not(:disabled)',
+              ),
+            ];
+            const index = items.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            const next =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? items.length - 1
+                  : (index +
+                      (event.key === "ArrowDown" ? 1 : -1) +
+                      items.length) %
+                    items.length;
+            items[next]?.focus();
+          }}
         >
+          <div className="px-[12px] py-[8px] text-text text-[12px] leading-[18px]">
+            {t("permissions")}
+          </div>
           {(["read-only", "workspace", "full"] as const).map((mode) => (
             <button
               key={mode}
@@ -171,13 +240,9 @@ export function ExecutionControls({
                 !execution ||
                 (mode === "full" && !execution.fullAccessAvailable)
               }
-              title={t(
-                mode === "full"
-                  ? "permissionFullHint"
-                  : mode === "read-only"
-                    ? "permissionReadOnlyHint"
-                    : "permissionWorkspaceHint",
-              )}
+              aria-label={labels[mode]}
+              aria-describedby={`${descriptionId}-${mode}`}
+              className="flex items-start gap-[10px] w-full rounded-[var(--menu-row-radius)] bg-transparent px-[12px] py-[10px] text-left text-ink hover:bg-accent-soft aria-checked:bg-accent-soft aria-checked:text-accent disabled:opacity-[0.45] disabled:cursor-not-allowed"
               onClick={() => {
                 if (mode === "full" && execution?.mode !== "full") {
                   setOpen(false);
@@ -188,10 +253,22 @@ export function ExecutionControls({
             >
               {(() => {
                 const Icon = icons[mode];
-                return <Icon size={14} />;
+                return <Icon size={16} className="mt-[2px] shrink-0" />;
               })()}
-              <span>{labels[mode]}</span>
-              {execution?.mode === mode && <Check size={14} />}
+              <span className="flex flex-1 min-w-0 flex-col gap-[2px]">
+                <span className="text-[13px] leading-[20px]">
+                  {labels[mode]}
+                </span>
+                <span
+                  id={`${descriptionId}-${mode}`}
+                  className="text-text text-[12px] leading-[18px]"
+                >
+                  {descriptions[mode]}
+                </span>
+              </span>
+              <span className="flex items-center justify-center shrink-0 w-[16px] h-[20px] text-accent">
+                {execution?.mode === mode && <Check size={14} />}
+              </span>
             </button>
           ))}
           {status === "running" && <p>{t("permissionChangeHint")}</p>}
