@@ -79,6 +79,7 @@ beforeEach(async () => {
   );
   store.activate("fixture");
   service = new PiService(store, {
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     dataDir: join(directory, "pi"),
     workspace: join(directory, "workspace"),
@@ -201,6 +202,7 @@ it.each([
     if (mode === "full") {
       await service.dispose();
       service = new PiService(store, {
+        systemSkillRoot: join(directory, "system-skills"),
         globalSkillRoot: join(directory, "home-agents"),
         dataDir: join(directory, "pi"),
         workspace: join(directory, "workspace"),
@@ -433,6 +435,7 @@ it("loads native Skills, permits their references, and expands /skill commands w
 });
 it("shares configuration across projects and requires explicit trust for installing plugins", async () => {
   const registry = new WorkspaceRegistry(store, {
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
     dataDir: join(directory, "global"),
     workspace: join(directory, "first"),
@@ -462,6 +465,7 @@ it("shares configuration across projects and requires explicit trust for install
   }
   const app = createApp(store, {
     dataDir: join(directory, "api"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
   });
   try {
@@ -520,6 +524,7 @@ it("rejects invalid MCP and plugin sources and loads only explicitly configured 
     service.workspace,
     join(directory, "separate-agent"),
     join(directory, "home-agents"),
+    join(directory, "system-skills"),
   );
   expect(() =>
     integrations.save({
@@ -545,6 +550,9 @@ it("rejects invalid MCP and plugin sources and loads only explicitly configured 
   await integrations.skills.scan();
   expect(integrations.skills.skillSnapshot().map((s) => s.name)).toEqual([
     "fixture",
+    "review-agent",
+    "skill-creator",
+    "skill-installer",
   ]);
   expect(
     (
@@ -560,6 +568,7 @@ it("starts without a generated workspace while global integrations remain config
   const dataDir = join(directory, "fresh-app");
   const app = createApp(store, {
     dataDir,
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
   });
   try {

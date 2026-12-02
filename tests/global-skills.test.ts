@@ -8,11 +8,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { IntegrationStore } from "../apps/grimoire-agent/src/integrations/integrations";
+import {
+  builtinSkillNames,
+  defaultSystemSkillRoot,
+} from "../apps/grimoire-agent/src/builtin-skills";
 
 let directory: string;
 beforeEach(() => {
@@ -40,6 +45,7 @@ const create = (workspace = "workspace") => {
     root,
     join(directory, "integrations"),
     join(directory, "home", ".agents"),
+    join(directory, "system-skills"),
   );
 };
 
@@ -56,6 +62,7 @@ it("keeps project Skill snapshots independent while sharing global configuration
     {
       dataDir: join(directory, "data"),
       workspace: project,
+      systemSkillRoot: join(directory, "system-skills"),
       globalSkillRoot: join(directory, "global"),
     },
   );
@@ -82,14 +89,19 @@ it("keeps project Skill snapshots independent while sharing global configuration
       [second, "project-b-skill", secondPath],
     ] as const) {
       const snapshot = await service.integrationSnapshot();
-      expect(snapshot.skills.map((s) => s.name)).toEqual([name]);
+      expect(snapshot.skills.map((s) => s.name)).toEqual([
+        name,
+        ...builtinSkillNames,
+      ]);
       expect(
         snapshot.skills[0]?.filePath.replace(/^\/var\//, "/private/var/"),
       ).toBe(path.replace(/^\/var\//, "/private/var/"));
     }
     expect(
       (await registry.integrationSnapshot()).skills.map((s) => s.name).sort(),
-    ).toEqual(["project-a-skill", "project-b-skill"]);
+    ).toEqual(
+      [...builtinSkillNames, "project-a-skill", "project-b-skill"].sort(),
+    );
     expect(
       (await first.skills.readSkill(realpathSync(firstPath)))?.toString(),
     ).toContain("Fixture instructions");
@@ -99,10 +111,12 @@ it("keeps project Skill snapshots independent while sharing global configuration
         disabledSkills: ["project-a-skill"],
       }),
     );
-    expect(await first.availableSkills()).toEqual([]);
-    expect((await second.availableSkills()).map((s) => s.name)).toEqual([
-      "project-b-skill",
-    ]);
+    expect((await first.availableSkills()).map((s) => s.name)).toEqual(
+      builtinSkillNames,
+    );
+    expect((await second.availableSkills()).map((s) => s.name)).toEqual(
+      ["project-b-skill", ...builtinSkillNames].sort(),
+    );
   } finally {
     await registry.dispose();
   }
@@ -113,6 +127,8 @@ describe("global Skills", () => {
     const integrations = new IntegrationStore(
       directory,
       join(directory, "default-integrations"),
+      undefined,
+      join(directory, "system-skills"),
     );
     expect(integrations.globalSkillRoot).toBe(join(homedir(), ".agents"));
     expect(integrations.config()).not.toHaveProperty("loadGlobalSkills");
@@ -211,7 +227,9 @@ describe("global Skills", () => {
     const integrations = create();
     expect(existsSync(integrations.globalSkillRoot)).toBe(false);
     await integrations.skills.scan();
-    expect(integrations.skills.skillSnapshot()).toEqual([]);
+    expect(integrations.skills.skillSnapshot().map((s) => s.name)).toEqual(
+      builtinSkillNames,
+    );
     writeFileSync(
       join(integrations.agentDir, "grimoire-integrations.json"),
       JSON.stringify({ skillPaths: [], disabledSkills: [] }),
@@ -248,6 +266,7 @@ it("uses the same project Skill in the picker and native Pi commands with shared
     {
       dataDir: join(directory, "data"),
       workspace: project,
+      systemSkillRoot: join(directory, "system-skills"),
       globalSkillRoot: global,
     },
   );
@@ -301,6 +320,7 @@ it.each([true, false])(
       {
         dataDir: join(directory, "data"),
         workspace: project,
+        systemSkillRoot: join(directory, "system-skills"),
         globalSkillRoot: global,
       },
     );
@@ -361,3 +381,185 @@ it.each([true, false])(
     }
   },
 );
+
+describe("built-in Skills", () => {
+  const python = process.platform === "win32" ? "python" : "python3";
+  it.skipIf(spawnSync(python, ["--version"]).status !== 0)(
+    "keeps helper destinations discoverable when shell HOME is isolated",
+    async () => {
+      const integrations = create();
+      const userSkills = join(integrations.globalSkillRoot, "skills");
+      skill(userSkills, "installed-fixture");
+      const scripts = join(
+        integrations.systemSkillRoot,
+        "skill-installer",
+        "scripts",
+      );
+      const isolatedHome = join(directory, "shell-home");
+      mkdirSync(isolatedHome);
+      const result = JSON.parse(
+        execFileSync(
+          python,
+          [
+            "-B",
+            "-c",
+            `import importlib.util, json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+def load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, Path(sys.argv[1]) / filename)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+installer = load("installer", "install-skill-from-github.py")
+listing = load("listing", "list-skills.py")
+print(json.dumps({"destination": installer._default_dest(), "installed": sorted(listing._installed_skills())}))`,
+            scripts,
+          ],
+          {
+            env: {
+              ...process.env,
+              HOME: isolatedHome,
+              USERPROFILE: isolatedHome,
+            },
+            encoding: "utf8",
+          },
+        ),
+      );
+      expect(result).toEqual({
+        destination: userSkills,
+        installed: ["installed-fixture"],
+      });
+      expect(
+        (await integrations.skills.scan()).skills.map((s) => s.name),
+      ).toContain("installed-fixture");
+    },
+  );
+
+  it("uses the Grimoire system directory by default", () => {
+    expect(defaultSystemSkillRoot).toBe(
+      join(homedir(), ".grimoire", "skills", ".system"),
+    );
+  });
+
+  it("installs bundled resources, refreshes built-ins, and preserves disable choices", async () => {
+    const integrations = create();
+    const creator = join(integrations.systemSkillRoot, "skill-creator");
+    await integrations.skills.scan();
+    expect(
+      await integrations.skills.readSkill(join(creator, "SKILL.md")),
+    ).toBeDefined();
+    expect(
+      await integrations.skills.readSkill(
+        join(creator, "scripts", "init_skill.py"),
+      ),
+    ).toBeDefined();
+    expect(
+      await integrations.skills.readSkill(
+        join(creator, "references", "openai_yaml.md"),
+      ),
+    ).toBeDefined();
+    expect(existsSync(join(creator, "license.txt"))).toBe(true);
+    expect(integrations.config().skillPaths).toEqual([]);
+    const original = readFileSync(join(creator, "SKILL.md"), "utf8");
+    writeFileSync(join(creator, "SKILL.md"), "Stale bundled instructions");
+    integrations.save({
+      ...integrations.config(),
+      disabledSkills: ["skill-creator"],
+    });
+    const reopened = create();
+    expect(readFileSync(join(creator, "SKILL.md"), "utf8")).toBe(original);
+    const disabled = await reopened.skills.scan();
+    expect(disabled.skills.map((s) => s.name)).toEqual(
+      builtinSkillNames.filter((name) => name !== "skill-creator"),
+    );
+    expect(
+      disabled.snapshot.find((s) => s.name === "skill-creator")?.enabled,
+    ).toBe(false);
+    expect(
+      await reopened.skills.readSkill(join(creator, "SKILL.md")),
+    ).toBeUndefined();
+    reopened.save({ ...reopened.config(), disabledSkills: [] });
+    expect((await reopened.skills.scan()).skills.map((s) => s.name)).toEqual(
+      builtinSkillNames,
+    );
+  });
+
+  it("lets global and project Skills override a same-named built-in", async () => {
+    const integrations = create();
+    const global = skill(
+      integrations.globalSkillRoot,
+      "skill-creator",
+      "User creator",
+    );
+    expect(
+      (await integrations.skills.scan()).skills.find(
+        (s) => s.name === "skill-creator",
+      )?.filePath,
+    ).toBe(global);
+    const local = skill(
+      join(integrations.workspace, ".agents", "skills"),
+      "skill-creator",
+      "Project creator",
+    );
+    expect(
+      (await integrations.skills.scan()).skills.find(
+        (s) => s.name === "skill-creator",
+      )?.filePath,
+    ).toBe(local);
+  });
+
+  it("loads the built-in into a native Pi session and expands its invocation", async () => {
+    const workspace = join(directory, "project");
+    const registry = new WorkspaceRegistry(
+      new SettingsStore(join(directory, "providers.json")),
+      {
+        dataDir: join(directory, "data"),
+        workspace,
+        globalSkillRoot: join(directory, "global"),
+        systemSkillRoot: join(
+          directory,
+          "home",
+          ".grimoire",
+          "skills",
+          ".system",
+        ),
+      },
+    );
+    try {
+      const service = registry.service();
+      const selected = (await service.availableSkills()).find(
+        (s) => s.name === "skill-creator",
+      )!;
+      expect(selected.filePath).toContain(
+        ".grimoire/skills/.system/skill-creator/SKILL.md",
+      );
+      const supervisor = await service.supervisor();
+      const thread = await supervisor.createThread();
+      await supervisor.sendMessage(thread.metadata.id, {
+        content: "/skill:skill-creator Create a project review skill",
+      });
+      const deadline = Date.now() + 5000;
+      while (
+        (await supervisor.getThread(thread.metadata.id)).metadata.status ===
+        "running"
+      ) {
+        if (Date.now() > deadline)
+          throw new Error("Built-in Skill fixture did not settle");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const snapshot = await supervisor.getThread(thread.metadata.id);
+      const user = JSON.stringify(
+        snapshot.messages.find((m) => m.role === "user"),
+      );
+      expect(user).toContain(
+        "Create skills that give Grimoire useful, non-obvious guidance",
+      );
+      expect(user).toContain("Create a project review skill");
+      expect(user).toContain(".system/skill-creator");
+    } finally {
+      await registry.dispose();
+    }
+  });
+});

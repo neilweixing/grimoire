@@ -41,6 +41,7 @@ const preferencePending = new Map<
 >();
 const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
   dataDir: join(dataDir, "pi"),
+  systemSkillRoot: join(dataDir, "skills", ".system"),
   preferences,
   onPreferencesChange: (value) => {
     const id = ++nextRequest;

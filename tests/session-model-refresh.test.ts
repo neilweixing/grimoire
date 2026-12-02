@@ -66,6 +66,7 @@ beforeEach(async () => {
   app = createApp(settings, {
     workspace: join(root, "workspace"),
     dataDir: join(root, "data"),
+    systemSkillRoot: join(root, "system-skills"),
     globalSkillRoot: join(root, "empty-global"),
   });
 });

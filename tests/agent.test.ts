@@ -86,6 +86,7 @@ describe("Pi agent integration", () => {
         {
           dataDir: join(directory, "pi"),
           workspace: join(directory, "workspace"),
+          systemSkillRoot: join(directory, "system-skills"),
           globalSkillRoot: join(directory, "skills"),
         },
       );

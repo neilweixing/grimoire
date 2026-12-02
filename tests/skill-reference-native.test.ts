@@ -41,6 +41,7 @@ it.each([
       {
         workspace,
         dataDir: join(root, "data"),
+        systemSkillRoot: join(root, "system-skills"),
         globalSkillRoot: join(root, "global"),
       },
     );

@@ -112,6 +112,7 @@ it.each([
       service = new PiService(settings, {
         workspace,
         dataDir: join(directory, "pi"),
+        systemSkillRoot: join(directory, "system-skills"),
         globalSkillRoot: join(directory, "global"),
       });
       const current = service;

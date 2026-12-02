@@ -39,6 +39,7 @@ export class WorkspaceRegistry {
       integrationDir,
       integrationDir,
       options.globalSkillRoot,
+      options.systemSkillRoot,
     );
     this.path = join(this.dataDir, "workspaces.json");
     try {

@@ -35,7 +35,7 @@ The desktop app includes its runtime; no separate Node.js installation is needed
 2. Add an existing local project folder from the sidebar.
 3. Choose a model and describe what you want to do.
 
-You can attach local files, select Skills, and send follow-up instructions while a task is running. Type `$` to choose a Skill, or send `$skillname` followed by your task to invoke an enabled Skill directly. Projects and chat history are saved between launches. The desktop app notifies you when updates are available.
+You can attach local files, select Skills, and send follow-up instructions while a task is running. Type `$` to choose a Skill, or send `$skillname` followed by your task to invoke an enabled Skill directly. Grimoire includes `skill-creator` for creating Skills, `skill-installer` for installing Skills from GitHub, and `review-agent` for read-only code reviews. Invoke them with `$skill-name`. They are installed under `~/.grimoire/skills/.system/` and loaded by default; each can be disabled in **Settings → Skills**. The optional creation and installation helper scripts require Python 3, and creation validation also requires PyYAML. New user-wide Skills belong in `~/.agents/skills`, while project Skills belong in `.agents/skills`. Projects and chat history are saved between launches. The desktop app notifies you when updates are available.
 
 The desktop layout keeps the permanent sidebar against the window edge and joins the toolbar and body into one content surface with coordinated leading corners. Navigation uses accent-colored icons and semibold current items. Native macOS window controls and title-bar dragging remain available.
 

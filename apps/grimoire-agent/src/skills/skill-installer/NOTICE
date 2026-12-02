@@ -1,0 +1,5 @@
+Adapted from OpenAI Skill Installer.
+Source: https://github.com/openai/skills/tree/main/skills/.system/skill-installer
+Licensed under Apache-2.0; see LICENSE.txt.
+Grimoire changes SKILL.md, github_utils.py, list-skills.py, and
+install-skill-from-github.py for user Skill paths and host permission guidance.

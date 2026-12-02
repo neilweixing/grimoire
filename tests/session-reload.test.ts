@@ -17,6 +17,7 @@ beforeEach(() => {
   service = new PiService(settings, {
     workspace,
     dataDir: join(directory, "data"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "global"),
   });
 });

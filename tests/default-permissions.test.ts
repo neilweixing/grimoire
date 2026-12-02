@@ -15,6 +15,7 @@ beforeEach(() => {
   app = createApp(new SettingsStore(join(directory, "providers.json")), {
     dataDir: join(directory, "data"),
     workspace: join(directory, "project"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "skills"),
     preferences,
     allowFullAccess: true,
@@ -109,6 +110,7 @@ it("does not activate a full-access default when the server disables full access
   app = createApp(new SettingsStore(join(directory, "providers.json")), {
     dataDir: join(directory, "data"),
     workspace: join(directory, "project"),
+    systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "skills"),
     preferences,
     allowFullAccess: false,

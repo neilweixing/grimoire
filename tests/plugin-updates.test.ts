@@ -29,7 +29,12 @@ beforeEach(async () => {
   );
   vi.stubEnv("PI_OFFLINE", "");
   vi.stubEnv("GRIMOIRE_NPM_FIXTURE_LATEST", "1.0.0");
-  store = new IntegrationStore(workspace, agent, join(root, "home-agents"));
+  store = new IntegrationStore(
+    workspace,
+    agent,
+    join(root, "home-agents"),
+    join(root, "system-skills"),
+  );
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -127,6 +132,7 @@ it("does not cache a failed native check and permits retry", async () => {
 it("requires explicit trust for the API update operation", async () => {
   const app = createApp(new SettingsStore(join(root, "providers.json")), {
     dataDir: join(root, "api"),
+    systemSkillRoot: join(root, "system-skills"),
     globalSkillRoot: join(root, "home-agents"),
   });
   try {

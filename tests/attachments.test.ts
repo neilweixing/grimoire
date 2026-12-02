@@ -198,7 +198,12 @@ it("lists enabled project and global Skills without starting a model run", async
   }
   const service = new PiService(
     new SettingsStore(join(directory, "providers.json")),
-    { workspace, dataDir: join(directory, "data"), globalSkillRoot: global },
+    {
+      workspace,
+      dataDir: join(directory, "data"),
+      globalSkillRoot: global,
+      systemSkillRoot: join(directory, "system-skills"),
+    },
   );
   try {
     const names = (await service.availableSkills()).map((skill) => skill.name);

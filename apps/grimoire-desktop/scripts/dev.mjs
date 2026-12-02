@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, watch } from "node:fs";
+import { cpSync, readdirSync, watch } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
@@ -192,6 +192,11 @@ try {
       splitting: false,
       clean: false,
       sourcemap: true,
+      onSuccess: async () => {
+        cpSync(join(agent, "src/skills"), join(output, "skills"), {
+          recursive: true,
+        });
+      },
     });
   const queueBuild = () => {
     clearTimeout(buildTimer);
