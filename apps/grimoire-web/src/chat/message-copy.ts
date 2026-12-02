@@ -1,4 +1,8 @@
-import { splitAttachmentReferences } from "@grimoire/core";
+import {
+  parseSkillAlias,
+  parseSkillReference,
+  splitAttachmentReferences,
+} from "@grimoire/core";
 import { splitAssistantActivity } from "./assistant-activity";
 
 export function splitSkillInvocation(source: string, originalText?: unknown) {
@@ -6,8 +10,12 @@ export function splitSkillInvocation(source: string, originalText?: unknown) {
   if (!header) return null;
   if (typeof originalText === "string") {
     const command = `/skill:${header[1]}`;
-    if (originalText === command || originalText.startsWith(`${command} `)) {
-      const query = originalText.slice(command.length).trim();
+    const normalized =
+      parseSkillReference(originalText)?.command ??
+      parseSkillAlias(originalText)?.command ??
+      originalText;
+    if (normalized === command || normalized.startsWith(`${command} `)) {
+      const query = normalized.slice(command.length).trim();
       const suffix = `\n</skill>${query ? `\n\n${query}` : ""}`;
       if (source.endsWith(suffix))
         return {
@@ -24,6 +32,23 @@ export function splitSkillInvocation(source: string, originalText?: unknown) {
   return legacy
     ? { name: legacy[1]!, instructions: legacy[2]!, query: legacy[3] ?? "" }
     : null;
+}
+
+/** Present explicit selections before native expansion and in restored transcripts. */
+export function skillMessagePresentation(
+  source: string,
+  originalText?: string,
+): {
+  name: string;
+  query: string;
+  instructions?: string;
+} | null {
+  const expanded = splitSkillInvocation(source, originalText);
+  if (expanded) return expanded;
+  const original = originalText ?? source;
+  const command = parseSkillReference(original)?.command ?? original;
+  const match = /^\/skill:([^\s]+)(?:\s([\s\S]*))?$/u.exec(command);
+  return match ? { name: match[1]!, query: match[2] ?? "" } : null;
 }
 
 export function userCopyText(source: string, originalText?: unknown): string {
