@@ -9,6 +9,15 @@ import { useI18n } from "../i18n/i18n";
 import { api } from "../shared/api/api";
 import { PluginInstallDialog } from "./plugin-install-dialog";
 
+const parsePluginSource = (source: string) => {
+  if (!source.startsWith("npm:")) return { name: source, version: "" };
+  const text = source.slice(4);
+  const at = text.lastIndexOf("@");
+  return at > 0
+    ? { name: text.slice(0, at), version: text.slice(at + 1) }
+    : { name: text, version: "" };
+};
+
 export function Plugins() {
   const { t } = useI18n();
   const [snapshot, setSnapshot] = useState<IntegrationSnapshot>();
@@ -408,71 +417,95 @@ export function Plugins() {
                   </button>
                 </p>
               )}
-              {snapshot?.packages.map((pkg) => {
-                const update = updates.find(
-                  (entry) => entry.source === pkg.source,
-                );
-                return (
-                  <div
-                    className={
-                      "plugin-card flex items-start gap-[12px] pt-[16px] pr-0 pb-[16px] pl-0 [border-bottom:1px_solid_var(--border)] text-[12px] [&_>_svg]:shrink-0 [&_>_svg]:text-muted [&_>_.text-button]:shrink-0 [&_a]:[color:inherit] [&_a]:no-underline [&_a:hover]:[text-decoration:underline] [@media_(max-width:_600px)]:flex-wrap [@media_(max-width:_600px)]:[&_.integration-card-info]:[flex-basis:70%]"
-                    }
-                    key={pkg.source}
-                  >
-                    <Puzzle size={19} />
-                    <div
+              <div
+                className={
+                  "plugin-catalog-grid grid [grid-template-columns:repeat(auto-fill,_minmax(min(100%,_260px),_1fr))] gap-[16px]"
+                }
+              >
+                {snapshot?.packages.map((pkg) => {
+                  const { name, version } = parsePluginSource(pkg.source);
+                  const update = updates.find(
+                    (entry) => entry.source === pkg.source,
+                  );
+                  return (
+                    <article
                       className={
-                        "integration-card-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:[overflow-wrap:anywhere] [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-[6px] [&_p]:ml-0 [&_p]:text-text [&_p]:leading-[1.6] [&_p]:[overflow-wrap:anywhere] [&_.field-hint]:text-[10px] [&_code]:text-muted [&_code]:text-[11px]"
+                        "plugin-catalog-card flex flex-col min-w-0 gap-[24px] pt-[16px] pr-[16px] pb-[16px] pl-[16px] [border:1px_solid_var(--border)] rounded-[12px] bg-surface"
                       }
+                      key={pkg.source}
                     >
-                      <strong>{pkg.source.replace(/^npm:/, "")}</strong>
-                      <p
+                      <div
                         className={
-                          "plugin-installed-meta flex items-center flex-wrap gap-[8px]"
+                          "plugin-catalog-heading flex items-start gap-[12px] [&_>_svg]:shrink-0 [&_>_svg]:mt-[1px] [&_>_svg]:text-muted [&_h3]:min-w-0 [&_h3]:mt-0 [&_h3]:mr-0 [&_h3]:mb-0 [&_h3]:ml-0 [&_h3]:text-ink [&_h3]:text-[14px] [&_h3]:font-medium [&_h3]:leading-[20px] [&_h3]:[overflow-wrap:anywhere] [&_.plugin-card-status]:text-[12px] [&_.plugin-card-status]:leading-[18px] [&_.plugin-card-status]:font-normal [&_.plugin-card-status]:min-w-0 [&_.plugin-card-status]:[overflow-wrap:anywhere]"
                         }
                       >
-                        <span>
-                          {pkg.enabled ? t("enabled") : t("disabled")}
+                        <Puzzle size={18} aria-hidden="true" />
+                        <div className={"flex-1 min-w-0"}>
+                          <h3>{name}</h3>
+                          <span className={"plugin-card-status text-muted"}>
+                            {pkg.enabled ? t("enabled") : t("disabled")}
+                          </span>
+                        </div>
+                      </div>
+                      <div
+                        className={
+                          "plugin-catalog-footer flex items-center justify-between gap-[8px] mt-auto flex-wrap"
+                        }
+                      >
+                        <span
+                          className={
+                            "plugin-catalog-version min-w-0 text-muted text-[12px] leading-[18px] [overflow-wrap:anywhere]"
+                          }
+                        >
+                          {version}
                         </span>
-                      </p>
-                    </div>
-                    {update && (
-                      <button
-                        className={
-                          "text-button inline-flex items-center justify-center gap-[6px] align-middle whitespace-nowrap [&_>_svg]:block [&_>_svg]:shrink-0 plugin-update-button pt-[8px] pr-[12px] pb-[8px] pl-[12px] rounded-[8px] bg-accent-soft text-accent text-[14px] leading-[20px]"
-                        }
-                        disabled={pending}
-                        onClick={() => void action("update", pkg.source)}
-                      >
-                        {t("updatePlugin")}
-                      </button>
-                    )}
-                    <button
-                      className={
-                        "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
-                      }
-                      disabled={pending}
-                      onClick={() =>
-                        void action(
-                          pkg.enabled ? "disable" : "enable",
-                          pkg.source,
-                        )
-                      }
-                    >
-                      {pkg.enabled ? t("disablePlugin") : t("enableAndTrust")}
-                    </button>
-                    <button
-                      className={
-                        "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 danger"
-                      }
-                      disabled={pending}
-                      onClick={() => void action("remove", pkg.source)}
-                    >
-                      {t("remove")}
-                    </button>
-                  </div>
-                );
-              })}
+                        <div
+                          className={
+                            "plugin-card-actions flex min-w-0 max-w-full items-center justify-end flex-wrap gap-[6px]"
+                          }
+                        >
+                          {update && (
+                            <button
+                              className={
+                                "text-button inline-flex items-center justify-center gap-[6px] align-middle whitespace-nowrap [&_>_svg]:block [&_>_svg]:shrink-0 plugin-update-button pt-[5px] pr-[10px] pb-[5px] pl-[10px] rounded-[8px] bg-accent-soft text-accent text-[13px] leading-[18px]"
+                              }
+                              disabled={pending}
+                              onClick={() => void action("update", pkg.source)}
+                            >
+                              {t("updatePlugin")}
+                            </button>
+                          )}
+                          <button
+                            className={
+                              "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
+                            }
+                            disabled={pending}
+                            onClick={() =>
+                              void action(
+                                pkg.enabled ? "disable" : "enable",
+                                pkg.source,
+                              )
+                            }
+                          >
+                            {pkg.enabled
+                              ? t("disablePlugin")
+                              : t("enableAndTrust")}
+                          </button>
+                          <button
+                            className={
+                              "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 danger"
+                            }
+                            disabled={pending}
+                            onClick={() => void action("remove", pkg.source)}
+                          >
+                            {t("remove")}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             </>
           )}
 
