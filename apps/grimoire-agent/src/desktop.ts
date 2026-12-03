@@ -1,3 +1,4 @@
+import "./plugin-environment.js";
 import { browserDataContextSchema } from "@grimoire/core";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
