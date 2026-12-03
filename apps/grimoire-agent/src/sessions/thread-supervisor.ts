@@ -747,7 +747,11 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     while (host.reloading) await host.reloading;
     const apply = async () => {
       if (valid && !valid()) return;
-      this.extensions.onModelChange?.(threadId);
+      const snapshot = await host.native.getThread(threadId);
+      if (valid && !valid()) return;
+      // A live switch applies to subsequent requests without pausing the task.
+      if (snapshot.metadata.status !== "running")
+        this.extensions.onModelChange?.(threadId);
       await host.native.setModel(threadId, input);
     };
     // Native model changes can await auth and then mutate the session. Unlike a

@@ -42,6 +42,7 @@ let offeredQuestion: unknown;
 let malformedQuestionOptions: boolean;
 let generationRequests: number;
 let modelRequests: {
+  model: string;
   messages: { role: string; content: unknown }[];
   tools?: unknown[];
 }[];
@@ -869,6 +870,129 @@ it.each(["read-only", "full"] as const)(
     ).toBe(409);
   },
 );
+it.each(["response", "approval"] as const)(
+  "switches models during a running %s without interrupting the tool or another chat",
+  async (stage) => {
+    let releaseReply = () => {};
+    if (stage === "response")
+      firstReplyGate = new Promise<void>((resolve) => {
+        releaseReply = resolve;
+      });
+    const supervisor = await service.supervisor();
+    const thread = await supervisor.createThread();
+    const other = await supervisor.createThread();
+    try {
+      await supervisor.sendMessage(thread.metadata.id, {
+        content: "write approved.txt",
+      });
+      const pending = await waitFor(
+        () => supervisor.getThread(thread.metadata.id),
+        (snapshot) =>
+          stage === "response"
+            ? generationRequests === 1
+            : Boolean(snapshot.hostUiRequests?.length),
+      );
+      const request = pending.hostUiRequests?.[0];
+      const routes = piRoutes(() => service);
+      const response = await routes.request(
+        `/threads/${thread.metadata.id}/model`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: "fixture",
+            modelId: "another-model",
+          }),
+        },
+      );
+      expect(response.status).toBe(204);
+      const changed = await supervisor.getThread(thread.metadata.id);
+      expect(changed.metadata.status).toBe("running");
+      expect(changed.metadata.config?.modelId).toBe("another-model");
+      expect(
+        (await supervisor.getThread(other.metadata.id)).metadata.config
+          ?.modelId,
+      ).toBe("test-model");
+      if (request) expect(changed.hostUiRequests?.[0]?.id).toBe(request.id);
+      const invalid = await routes.request(
+        `/threads/${thread.metadata.id}/model`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: "fixture",
+            modelId: "not-configured",
+          }),
+        },
+      );
+      expect(invalid.status).toBe(403);
+      expect(
+        (await supervisor.getThread(thread.metadata.id)).metadata.config
+          ?.modelId,
+      ).toBe("another-model");
+      firstReplyGate = undefined;
+      releaseReply();
+      const approval = await waitFor(
+        () => supervisor.getThread(thread.metadata.id),
+        (value) => Boolean(value.hostUiRequests?.length),
+      );
+      await supervisor.respondToHostUiRequest(thread.metadata.id, {
+        requestId: approval.hostUiRequests![0]!.id,
+        confirmed: true,
+      });
+      const done = await waitFor(
+        () => supervisor.getThread(thread.metadata.id),
+        (value) => value.metadata.status === "idle",
+      );
+      expect(done.lastError).toBeUndefined();
+      expect(service.getMetrics(thread.metadata.id).at(-1)).toMatchObject({
+        model: "another-model",
+        providerId: "fixture",
+        contextWindow: 64000,
+        contextInputTokens: 100,
+        modelCalls: 2,
+      });
+      expect(readFileSync(join(directory, "approved.txt"), "utf8")).toBe(
+        "Approved code",
+      );
+      expect(
+        modelRequests
+          .filter((request) => request.tools?.length)
+          .map((request) => request.model),
+      ).toEqual(["test-model", "another-model"]);
+    } finally {
+      firstReplyGate = undefined;
+      releaseReply();
+    }
+  },
+);
+
+it("ignores a model refresh invalidated while reading the current snapshot", async () => {
+  const supervisor = await service.supervisor();
+  const thread = await supervisor.createThread();
+  const native = (supervisor as any).hosts.get(thread.metadata.id).native;
+  const getThread = native.getThread.bind(native);
+  let valid = true;
+  const snapshot = vi
+    .spyOn(native, "getThread")
+    .mockImplementationOnce(async (id) => {
+      valid = false;
+      return getThread(id);
+    });
+  try {
+    await supervisor.setModel(
+      thread.metadata.id,
+      { provider: "fixture", modelId: "another-model" },
+      () => valid,
+    );
+    expect(
+      (await supervisor.getThread(thread.metadata.id)).metadata.config?.modelId,
+    ).toBe("test-model");
+  } finally {
+    snapshot.mockRestore();
+  }
+});
+
 it("rejects approval and retains no write, then switches per-thread model and thinking settings", async () => {
   const supervisor = await service.supervisor();
   const thread = await supervisor.createThread();

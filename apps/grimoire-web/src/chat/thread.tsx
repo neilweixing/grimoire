@@ -1059,7 +1059,8 @@ export function ChatThread({
                       await onSelectModel(provider, modelId);
                     }}
                     onConfigureModel={onConfigureModel}
-                    pending={modelPending || running}
+                    pending={modelPending}
+                    running={running}
                   />
                   <ComposerSendControls disabled={sendDisabled} />
                 </div>

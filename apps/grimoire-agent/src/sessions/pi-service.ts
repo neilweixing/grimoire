@@ -395,9 +395,25 @@ export class PiService {
       });
       const observe = (event: AgentEvent, ctx: ExtensionContext) => {
         if (!isCurrent()) return;
-        this.collectors
-          .get(ctx.sessionManager.getSessionId())
-          ?.observe(event as AgentEvent);
+        const collector = this.collectors.get(
+          ctx.sessionManager.getSessionId(),
+        );
+        if (!collector) return;
+        if (
+          (event.type === "message_start" || event.type === "message_end") &&
+          event.message.role === "assistant"
+        ) {
+          const provider = this.providerFor(
+            event.message.provider,
+            event.message.model,
+          );
+          collector.setModel(
+            event.message.model,
+            event.message.provider,
+            modelContextWindow(provider),
+          );
+        }
+        collector.observe(event);
       };
       pi.on("turn_start", (event, ctx) => observe(event, ctx));
       pi.on("message_start", (event, ctx) => observe(event, ctx));

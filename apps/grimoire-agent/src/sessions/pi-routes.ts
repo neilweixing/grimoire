@@ -240,7 +240,6 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
       })
       .strict()
       .parse(await c.req.json());
-    await idle(c.req.param("id"), c);
     await service(c).setModel(c.req.param("id"), provider, modelId);
     return c.body(null, 204);
   });

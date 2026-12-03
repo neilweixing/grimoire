@@ -30,12 +30,20 @@ export class RunMetricsCollector {
   private contextInputTokens: number | null = null;
 
   constructor(
-    private readonly model: string,
-    private readonly providerId: string,
-    private readonly contextWindow: number | null,
+    private model: string,
+    private providerId: string,
+    private contextWindow: number | null,
     private readonly now = () => performance.now(),
   ) {
     this.startedAt = now();
+  }
+
+  setModel(model: string, providerId: string, contextWindow: number | null) {
+    if (model !== this.model || providerId !== this.providerId)
+      this.contextInputTokens = null;
+    this.model = model;
+    this.providerId = providerId;
+    this.contextWindow = contextWindow;
   }
 
   observeProviderEvent(event: unknown): void {
