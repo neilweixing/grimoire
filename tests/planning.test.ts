@@ -1,4 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+import type { PiClient } from "@assistant-ui/react-pi";
 import { registerSessionResourceCleanup } from "../apps/grimoire-agent/node_modules/@earendil-works/pi-ai/dist/session-resources.js";
 import {
   existsSync,
@@ -16,6 +18,13 @@ import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import type { TaskPlan } from "@grimoire/core";
 
+const require = createRequire(
+  new URL("../apps/grimoire-web/package.json", import.meta.url),
+);
+const { PiThreadController } = await import(
+  require.resolve("@assistant-ui/react-pi")
+);
+
 let root: string;
 let service: PiService;
 let settings: SettingsStore;
@@ -26,7 +35,7 @@ let ids: Map<string, string>;
 let complete: Set<string>;
 let gate: ((task: string, round: number) => Promise<void>) | undefined;
 let release: (() => void) | undefined;
-let failureMode: "blocked" | "denied" | "revision" | undefined;
+let failureMode: "blocked" | "denied" | "revision" | "search" | undefined;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function send(
@@ -99,6 +108,29 @@ beforeEach(async () => {
                 arguments: JSON.stringify({
                   path: "denied.txt",
                   content: "must not be written",
+                }),
+              },
+            },
+          ],
+        },
+        true,
+      );
+      return;
+    }
+    if (failureMode === "search" && round === 3) {
+      send(
+        response,
+        body.model,
+        {
+          tool_calls: [
+            {
+              index: 0,
+              id: "empty_search",
+              type: "function",
+              function: {
+                name: process.platform === "win32" ? "powershell" : "bash",
+                arguments: JSON.stringify({
+                  command: "rg missing-match source.txt",
                 }),
               },
             },
@@ -1192,7 +1224,144 @@ it("waits on a blocked step instead of repeatedly prompting the agent", async ()
     pauseReason: "waiting",
   });
   await delay(800);
-  expect(requests).toHaveLength(2);
+  expect(requests).toHaveLength(1);
+});
+
+it("keeps the plan active after a search returns no matches and preserves its error result", async () => {
+  failureMode = "search";
+  vi.spyOn(service.executor, "shellAvailable").mockReturnValue(true);
+  vi.spyOn(service.executor, "withAccess").mockReturnValue(service.executor);
+  const executing = vi
+    .spyOn(service.executor, "exec")
+    .mockResolvedValue({ exitCode: 1 });
+  let releaseResponse!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  gate = async (_task, round) => {
+    if (round === 4) await held;
+  };
+  try {
+    const id = await start();
+    const host = await service.supervisor();
+    await vi.waitFor(() => expect(requests).toHaveLength(4));
+    expect(executing).toHaveBeenCalledOnce();
+    expect(await plan(id)).toMatchObject({ status: "active" });
+    const current = await host.getThread(id);
+    expect(current.metadata.status).toBe("running");
+    expect(
+      current.messages.some(
+        (message) =>
+          message.role === "toolResult" &&
+          message.toolCallId === "empty_search" &&
+          message.isError,
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(requests[3]!.body.messages)).toContain(
+      "Command exited with code 1",
+    );
+    complete.add("ALPHA");
+    releaseResponse();
+    await vi.waitFor(async () =>
+      expect((await plan(id)).status).toBe("completed"),
+    );
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).toBe("idle"),
+    );
+  } finally {
+    releaseResponse();
+    vi.restoreAllMocks();
+  }
+});
+
+it("stops the current run on a denied action, retains the pause cause, and resumes only explicitly", async () => {
+  const id = await start();
+  const host = await service.supervisor();
+  const controller = new PiThreadController(
+    {
+      getThread: (threadId) => host.getThread(threadId),
+      subscribe: (threadId, listener, options) =>
+        host.subscribe(threadId, listener, options),
+    } as PiClient,
+    id,
+  );
+  await controller.load();
+  const disconnect = controller.connect();
+  failureMode = "denied";
+  service.policy.setMode(id, "read-only");
+  let releaseResponse!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  gate = async (_task, round) => {
+    if (round === 3) await held;
+  };
+  try {
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    expect((await host.getThread(id)).metadata.status).toBe("running");
+    await vi.waitFor(() =>
+      expect(controller.getState().runStatus).toBe("running"),
+    );
+    releaseResponse();
+    await vi.waitFor(async () =>
+      expect((await plan(id)).pauseReason).toBe("error"),
+    );
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).not.toBe("running"),
+    );
+    expect(await plan(id)).toMatchObject({
+      status: "paused",
+      pauseReason: "error",
+    });
+    await vi.waitFor(() =>
+      expect(controller.getState().runStatus).not.toBe("running"),
+    );
+    expect(requests).toHaveLength(3);
+    expect(existsSync(join(root, "workspace", "denied.txt"))).toBe(false);
+    await delay(600);
+    expect(requests).toHaveLength(3);
+    gate = undefined;
+    releaseResponse();
+    failureMode = undefined;
+    service.policy.setMode(id, "workspace");
+    complete.add("ALPHA");
+    const response = await piRoutes(() => service).request(
+      `/threads/${id}/plan/resume`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(204);
+    await vi.waitFor(async () =>
+      expect((await plan(id)).status).toBe("completed"),
+    );
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).toBe("idle"),
+    );
+  } finally {
+    releaseResponse();
+    disconnect();
+    controller.dispose();
+  }
+});
+
+it("stops the current run when a plan step becomes blocked", async () => {
+  const host = await service.supervisor();
+  const thread = await host.createThread();
+  const id = thread.metadata.id;
+  ids.set("ALPHA", id);
+  failureMode = "blocked";
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  gate = async (_task, round) => {
+    if (round === 2) await held;
+  };
+  await host.sendMessage(id, { content: "ALPHA: wait for required input" });
+  await vi.waitFor(async () => expect((await plan(id)).status).toBe("paused"));
+  await vi.waitFor(async () =>
+    expect((await host.getThread(id)).metadata.status).not.toBe("running"),
+  );
+  expect((await plan(id)).pauseReason).toBe("waiting");
+  expect(requests).toHaveLength(1);
 });
 
 it("does not automatically retry a denied action or write the file", async () => {
@@ -1203,9 +1372,12 @@ it("does not automatically retry a denied action or write the file", async () =>
     async () => expect((await plan(id)).pauseReason).toBe("error"),
     { timeout: 4000 },
   );
-  await vi.waitFor(() => expect(requests).toHaveLength(4));
+  const host = await service.supervisor();
+  await vi.waitFor(async () =>
+    expect((await host.getThread(id)).metadata.status).not.toBe("running"),
+  );
   await delay(800);
-  expect(requests).toHaveLength(4);
+  expect(requests).toHaveLength(3);
   expect(existsSync(join(root, "workspace", "denied.txt"))).toBe(false);
 });
 
