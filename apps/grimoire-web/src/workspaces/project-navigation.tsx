@@ -196,7 +196,7 @@ export function ProjectNavigation({
               {workspaces.map((workspace) => (
                 <div key={workspace.id}>
                   <div
-                    className={`flex items-center rounded-[8px] hover:bg-accent-soft focus-within:bg-accent-soft ${workspace.id === currentWorkspaceId ? "bg-nav-selected" : "bg-canvas"}`}
+                    className={`flex items-center rounded-[8px] ${workspace.id === currentWorkspaceId ? "bg-nav-selected" : "bg-canvas hover:bg-accent-soft focus-within:bg-accent-soft"}`}
                   >
                     <button
                       type="button"
