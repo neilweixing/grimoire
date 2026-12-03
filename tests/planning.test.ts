@@ -1069,6 +1069,45 @@ it("does not restart after stopping an automatic run already contacting the mode
   expect((await plan(id)).pauseReason).toBe("stopped");
 });
 
+it("switches models during an active plan without pausing its continuation", async () => {
+  const host = await service.supervisor();
+  const thread = await host.createThread();
+  const id = thread.metadata.id;
+  ids.set("ALPHA", id);
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  gate = async (_task, round) => {
+    if (round === 2) await pending;
+  };
+  await host.sendMessage(id, { content: "ALPHA: finish this task" });
+  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  const saved = await plan(id);
+  expect(saved.status).toBe("active");
+  const response = await piRoutes(() => service).request(
+    `/threads/${id}/model`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: "fixture", modelId: "model-b" }),
+    },
+  );
+  expect(response.status).toBe(204);
+  expect(await plan(id)).toMatchObject({
+    id: saved.id,
+    steps: saved.steps,
+    status: "active",
+  });
+  complete.add("ALPHA");
+  release?.();
+  await vi.waitFor(async () =>
+    expect((await host.getThread(id)).metadata.status).toBe("idle"),
+  );
+  expect((await plan(id)).status).toBe("completed");
+  expect(requests[1]!.body.model).toBe("model-a");
+  expect(requests[2]!.body.model).toBe("model-b");
+});
+
 it("keeps the plan on model change and continues only after an explicit user action", async () => {
   const id = await start();
   const host = await service.supervisor();

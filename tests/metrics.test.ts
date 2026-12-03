@@ -47,6 +47,28 @@ const messageWithMetrics = (
 });
 
 describe("provider-backed run metrics", () => {
+  it("refreshes model context after a live switch without discarding run totals", () => {
+    const collector = new RunMetricsCollector("model-a", "provider", 1000);
+    recordCall(collector, usage);
+    collector.setModel("model-b", "provider", 64000);
+    expect(collector.snapshot()).toMatchObject({
+      model: "model-b",
+      contextWindow: 64000,
+      contextInputTokens: null,
+      modelCalls: 1,
+      totalTokens: 120,
+    });
+    recordCall(collector, usage);
+    expect(collector.snapshot()).toMatchObject({
+      model: "model-b",
+      contextWindow: 64000,
+      contextInputTokens: 100,
+      modelCalls: 2,
+      totalTokens: 240,
+      usageComplete: true,
+    });
+  });
+
   it("counts calls and tools and calculates cache and context denominators", () => {
     const collector = new RunMetricsCollector(
       "model",
