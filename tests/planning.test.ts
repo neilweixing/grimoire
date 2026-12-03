@@ -38,6 +38,9 @@ let release: (() => void) | undefined;
 let nestedCode: string | undefined;
 let failureMode:
   | "blocked"
+  | "recover-blocked"
+  | "background-recovery"
+  | "blocked-denied"
   | "denied"
   | "revision"
   | "search"
@@ -119,8 +122,9 @@ beforeEach(async () => {
       return;
     }
     if (
-      (failureMode === "denied" || failureMode === "approval") &&
-      round === 3
+      ((failureMode === "denied" || failureMode === "approval") &&
+        round === 3) ||
+      (failureMode === "blocked-denied" && round === 2)
     ) {
       send(
         response,
@@ -170,9 +174,14 @@ beforeEach(async () => {
       return;
     }
     if (
-      ["search", "read", "invalid", "unknown", "external"].includes(
-        failureMode ?? "",
-      ) &&
+      [
+        "search",
+        "read",
+        "invalid",
+        "unknown",
+        "external",
+        "recover-blocked",
+      ].includes(failureMode ?? "") &&
       round === 3
     ) {
       send(
@@ -222,6 +231,48 @@ beforeEach(async () => {
       return;
     }
     const current = service.extensions.planning.getPlan(ids.get(task)!);
+    if (
+      (failureMode === "recover-blocked" && [4, 5, 6].includes(round)) ||
+      (failureMode === "background-recovery" && round === 3)
+    ) {
+      send(
+        response,
+        body.model,
+        {
+          tool_calls: [
+            {
+              index: 0,
+              id: `recover_${round}`,
+              type: "function",
+              function:
+                round === 5
+                  ? {
+                      name: "read",
+                      arguments: JSON.stringify({ path: "source.txt" }),
+                    }
+                  : {
+                      name: "update_plan",
+                      arguments: JSON.stringify({
+                        revision: current!.revision,
+                        title: current!.title,
+                        steps: current!.steps.map((step, index) => ({
+                          ...step,
+                          status:
+                            index === 0
+                              ? round === 4
+                                ? "blocked"
+                                : "in_progress"
+                              : step.status,
+                        })),
+                      }),
+                    },
+            },
+          ],
+        },
+        true,
+      );
+      return;
+    }
     if (failureMode === "revision" && round === 3) {
       send(
         response,
@@ -263,7 +314,13 @@ beforeEach(async () => {
                 {
                   id: "inspect",
                   title: `${task} inspect`,
-                  status: failureMode === "blocked" ? "blocked" : "in_progress",
+                  status: [
+                    "blocked",
+                    "blocked-denied",
+                    "background-recovery",
+                  ].includes(failureMode ?? "")
+                    ? "blocked"
+                    : "in_progress",
                 },
                 { id: "verify", title: `${task} verify`, status: "pending" },
               ],
@@ -1378,7 +1435,7 @@ it("waits on a blocked step instead of repeatedly prompting the agent", async ()
     pauseReason: "waiting",
   });
   await delay(800);
-  expect(requests).toHaveLength(1);
+  expect(requests).toHaveLength(2);
 });
 
 it.each([
@@ -1417,6 +1474,12 @@ it.each([
     code: 137,
     error: undefined,
     output: "Command exited with code 137",
+  },
+  {
+    mode: "search",
+    code: 255,
+    error: undefined,
+    output: "Command exited with code 255",
   },
   {
     mode: "search",
@@ -1564,7 +1627,7 @@ it("stops the current run on a denied action, retains the pause cause, and resum
   }
 });
 
-it("stops the current run when a plan step becomes blocked", async () => {
+it("lets a blocked run finish its explanation without aborting or starting another turn", async () => {
   const host = await service.supervisor();
   const thread = await host.createThread();
   const id = thread.metadata.id;
@@ -1578,11 +1641,163 @@ it("stops the current run when a plan step becomes blocked", async () => {
   };
   await host.sendMessage(id, { content: "ALPHA: wait for required input" });
   await vi.waitFor(async () => expect((await plan(id)).status).toBe("paused"));
+  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  expect((await host.getThread(id)).metadata.status).toBe("running");
+  release!();
+  await vi.waitFor(async () =>
+    expect((await host.getThread(id)).metadata.status).toBe("idle"),
+  );
+  expect((await plan(id)).pauseReason).toBe("waiting");
+  const messages = (await host.getThread(id)).messages;
+  expect(
+    messages.some(
+      (message) =>
+        message.role === "assistant" &&
+        "stopReason" in message &&
+        message.stopReason === "aborted",
+    ),
+  ).toBe(false);
+  expect(JSON.stringify(messages.at(-1))).toContain("Work checkpoint.");
+  await delay(800);
+  expect(requests).toHaveLength(2);
+});
+
+it.each(["message", "resume"] as const)(
+  "does not let a background message resume a settled blocked task before explicit %s",
+  async (resume) => {
+    let notify!: () => void;
+    service.extensions.factories.push((pi) => {
+      pi.on("session_start", () => {
+        notify = () =>
+          pi.sendMessage(
+            {
+              customType: "fixture:background",
+              content: "Background refresh completed.",
+              display: false,
+            },
+            { triggerTurn: true },
+          );
+      });
+    });
+    failureMode = "background-recovery";
+    const id = await start();
+    const host = await service.supervisor();
+    expect(await plan(id)).toMatchObject({
+      status: "paused",
+      pauseReason: "waiting",
+    });
+    notify();
+    await vi.waitFor(() => expect(requests).toHaveLength(4));
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).toBe("idle"),
+    );
+    expect(await plan(id)).toMatchObject({
+      status: "paused",
+      pauseReason: "waiting",
+    });
+    await delay(800);
+    expect(requests).toHaveLength(4);
+
+    complete.add("ALPHA");
+    if (resume === "message")
+      await host.sendMessage(id, { content: "ALPHA: continue the saved task" });
+    else
+      expect(
+        (
+          await piRoutes(() => service).request(`/threads/${id}/plan/resume`, {
+            method: "POST",
+          })
+        ).status,
+      ).toBe(204);
+    await vi.waitFor(async () =>
+      expect((await plan(id)).status).toBe("completed"),
+    );
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).toBe("idle"),
+    );
+  },
+);
+
+it("recovers from a failed command and blocked plan within the same run, then continues automatically", async () => {
+  failureMode = "recover-blocked";
+  writeFileSync(join(root, "workspace", "source.txt"), "Recovery evidence");
+  vi.spyOn(service.executor, "shellAvailable").mockReturnValue(true);
+  vi.spyOn(service.executor, "withAccess").mockReturnValue(service.executor);
+  const executing = vi
+    .spyOn(service.executor, "exec")
+    .mockImplementation(async (_command, _cwd, options) => {
+      options.onData(Buffer.from("Permission denied (publickey,password).\n"));
+      return { exitCode: 255 };
+    });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  gate = async (task, round) => {
+    if (round === 7) await held;
+    if (round === 8) complete.add(task);
+  };
+  try {
+    const id = await start();
+    const host = await service.supervisor();
+    await vi.waitFor(() => expect(requests).toHaveLength(7));
+    expect(await plan(id)).toMatchObject({
+      status: "active",
+      steps: [{ status: "in_progress" }, { status: "pending" }],
+    });
+    const snapshot = await host.getThread(id);
+    expect(snapshot.metadata.status).toBe("running");
+    expect(executing).toHaveBeenCalledOnce();
+    expect(JSON.stringify(requests[3]!.body.messages)).toContain(
+      "Permission denied (publickey,password).",
+    );
+    expect(
+      snapshot.messages.find(
+        (message) =>
+          message.role === "toolResult" && message.toolCallId === "recover_5",
+      ),
+    ).toMatchObject({ isError: false });
+    expect(
+      snapshot.messages.some(
+        (message) =>
+          message.role === "assistant" &&
+          "stopReason" in message &&
+          message.stopReason === "aborted",
+      ),
+    ).toBe(false);
+    release!();
+    await vi.waitFor(async () =>
+      expect((await plan(id)).status).toBe("completed"),
+    );
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).toBe("idle"),
+    );
+    expect(requests.length).toBeGreaterThanOrEqual(9);
+  } finally {
+    release!();
+    vi.restoreAllMocks();
+  }
+});
+
+it("still stops on an explicit permission denial while diagnosing a blocked plan", async () => {
+  const host = await service.supervisor();
+  const thread = await host.createThread();
+  const id = thread.metadata.id;
+  ids.set("ALPHA", id);
+  failureMode = "blocked-denied";
+  service.policy.setMode(id, "read-only");
+  await host.sendMessage(id, { content: "ALPHA: diagnose a blocked task" });
+  await vi.waitFor(async () =>
+    expect(await plan(id)).toMatchObject({
+      status: "paused",
+      pauseReason: "error",
+    }),
+  );
   await vi.waitFor(async () =>
     expect((await host.getThread(id)).metadata.status).not.toBe("running"),
   );
-  expect((await plan(id)).pauseReason).toBe("waiting");
-  expect(requests).toHaveLength(1);
+  expect(existsSync(join(root, "workspace", "denied.txt"))).toBe(false);
+  await delay(800);
+  expect(requests).toHaveLength(2);
 });
 
 it("does not automatically retry a denied action or write the file", async () => {

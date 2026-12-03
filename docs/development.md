@@ -228,9 +228,16 @@ Provider connections and temporary state use instance-specific resource IDs, so
 late cleanup of a stopped native session cannot close its replacement's resources.
 Persisted chat IDs, history, model configuration, and credentials remain shared
 through Pi's native APIs.
-Blocked steps and explicit host permission denials pause the plan and stop the
-current Pi run together. The pause reason is preserved until the user resumes
-or sends a new request. Ordinary tool errors, including nonzero shell exits,
+Blocked steps pause new automatic turns without interrupting the current Pi run.
+The agent can continue diagnosing a failure, ask for missing input, explain the
+blocker, or restore the step to in-progress and continue within the same authorized
+run. If the blocker remains when the agent finishes, settlement revokes the
+continuation permit and the plan waits for user input. Later background extension
+messages cannot restart automatic continuation; a new user message or Continue
+action is required. Explicit host permission denials still stop the
+current run, including while the agent is diagnosing a blocked step, and preserve
+the pause reason until the user resumes or sends a new request.
+Ordinary tool errors, including nonzero shell exits,
 missing commands or files, invalid arguments, and command timeouts, retain their
 error output and follow Pi's native recovery loop. Exit codes and output text do
 not decide whether the entire task must pause. Host permission decisions use a

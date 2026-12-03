@@ -88,11 +88,11 @@ The workflow takes behavioral inspiration from
 state transitions, session snapshots, and continuation after an unfinished run.
 The implementation is application-owned and does not load or patch that package.
 
-Plans resume only on an explicit user message or Continue action. Restoring a
-session or selecting a model never authorizes execution. Automatic continuation
-stops on cancellation, blocked steps, failed model runs, explicit host permission
-denials, three runs without step-status progress, or twenty automatic runs since
-the last user request.
+After a run ends with a paused plan, resume requires an explicit user message or
+Continue action. Restoring a session or selecting a model never authorizes
+execution. Automatic continuation stops on cancellation, blocked steps, failed
+model runs, explicit host permission denials, three runs without step-status
+progress, or twenty automatic runs since the last user request.
 Ordinary revisions do not reset those limits. Completion is the model's report
 based on actual execution results, not independent certification by the planner.
 
@@ -101,9 +101,16 @@ revision and snapshot so the model can correct the request. These validation
 failures and ordinary tool errors do not pause automatic continuation. Tool
 errors retain their native error state so the model can recover. Only typed host
 permission denials trigger the `onPermissionDenied` boundary; exit codes and
-output wording never decide whether the run must stop. Once a permission denial
-pauses the plan, the tool-call hook blocks further calls, including calls nested
-inside codemode, and aborts the native run before they execute. Preserve the
+output wording never decide whether the run must stop. A blocked step pauses new
+automatic turns without aborting the current native run or revoking its execution
+permit. The agent can investigate, ask for input, explain what is missing, or
+restore the step to in_progress and continue without another user message.
+Recovery preserves the existing automatic-run and no-progress limits. If the
+agent finishes with the step still blocked, settlement revokes its continuation
+permit. Later background extension messages cannot reactivate automatic work;
+a new user message or Continue action is required.
+Once a permission denial pauses the plan, the tool-call hook blocks further calls,
+including calls nested inside codemode, and aborts the native run before they execute. Preserve the
 original denial result before stopping sibling calls. Pausing after a denial
 also revokes the owning chat's outstanding approvals so concurrent codemode calls
 cannot stay pending or execute after a late approval.

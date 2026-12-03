@@ -151,7 +151,12 @@ export class PlanningExtension implements BuiltinExtension {
   }
   onPermissionDenied(id: string) {
     const session = this.sessions.get(id);
-    if (session?.plan?.status !== "active") return false;
+    if (
+      !session?.plan ||
+      (session.plan.status !== "active" &&
+        session.plan.pauseReason !== "waiting")
+    )
+      return false;
     this.pause(session, "error");
     return true;
   }
@@ -201,6 +206,14 @@ export class PlanningExtension implements BuiltinExtension {
   }
   onSettled(id: string) {
     const session = this.sessions.get(id);
+    if (
+      session?.plan?.status === "paused" &&
+      session.plan.pauseReason === "waiting"
+    ) {
+      // Recovery is allowed within this run, not in later background turns.
+      this.pause(session, "waiting");
+      return;
+    }
     if (
       !session?.plan ||
       !session.permit.authorized ||
@@ -330,7 +343,7 @@ export class PlanningExtension implements BuiltinExtension {
           "Task paused after permission was denied. Resume before executing more tools.",
       };
     });
-    pi.on("tool_result", (event, ctx) => {
+    pi.on("tool_result", (event) => {
       if (!isCurrent()) return;
       // Rejected plan data is recoverable; no action ran and no permission failed.
       if (
@@ -339,13 +352,8 @@ export class PlanningExtension implements BuiltinExtension {
           false
       )
         return { isError: true };
-      if (!bound) return;
-      if (event.toolName === "update_plan" && bound.plan?.status === "paused") {
-        ctx.abort();
-        return;
-      }
-      // Tool errors belong to Pi's native recovery loop. Only explicit host
-      // permission decisions and blocked plan steps stop an active run.
+      // Tool errors and blocked plan steps stay in Pi's native recovery loop.
+      // A waiting plan suppresses new automatic turns, not the current run.
     });
     pi.on("message_end", (event, ctx) => {
       if (
@@ -405,7 +413,7 @@ export class PlanningExtension implements BuiltinExtension {
       name: "update_plan",
       label: "Update plan",
       description:
-        "Create or revise the ordered task plan for this chat. Send the full list, keep stable step IDs and completed steps. Each step contains only id, title, and status. The revision argument is the CURRENT saved revision, not the next revision (0 for the first plan); a successful update returns the incremented revision. If rejected, use the returned current plan to correct your request. Only the first unfinished step may be in_progress or blocked. Report actual verification results or a blocking reason in your response. After finishing a plan, this tool can start a new goal using the last revision.",
+        "Create or revise the ordered task plan for this chat. Send the full list, keep stable step IDs and completed steps. Each step contains only id, title, and status. The revision argument is the CURRENT saved revision, not the next revision (0 for the first plan); a successful update returns the incremented revision. If rejected, use the returned current plan to correct your request. Only the first unfinished step may be in_progress or blocked. Use blocked only when required user input or an external prerequisite prevents further independent progress, not for an ordinary tool failure. A blocked step suppresses new automatic turns but does not cancel this run: continue diagnosis, ask for needed input, or explain the blocker. If resolved, set the step in_progress and continue. Report actual verification results or a blocking reason in your response. After finishing a plan, this tool can start a new goal using the last revision.",
       parameters: Type.Object(
         {
           revision: Type.Integer({ minimum: 0 }),
@@ -457,7 +465,8 @@ export class PlanningExtension implements BuiltinExtension {
           };
         session.plan = plan;
         pi.appendEntry(PLAN_ENTRY_TYPE, structuredClone(plan));
-        if (plan.status === "paused") session.continueAllowed = false;
+        if (plan.status === "paused" && plan.pauseReason !== "waiting")
+          session.continueAllowed = false;
         return {
           content: [{ type: "text", text: JSON.stringify(plan) }],
           details: { plan },
