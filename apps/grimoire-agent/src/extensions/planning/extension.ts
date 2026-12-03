@@ -10,6 +10,7 @@ import type {
   BuiltinExtensionFactory,
 } from "../lifecycle.js";
 import { planProgress, restorePlan, updatePlan } from "./state.js";
+import { isRecoverableShellResult } from "./tool-outcome.js";
 import { loadSystemPrompt } from "../../prompts/index.js";
 
 type Permit = {
@@ -308,7 +309,7 @@ export class PlanningExtension implements BuiltinExtension {
           : []),
       ],
     }));
-    pi.on("tool_result", (event) => {
+    pi.on("tool_result", (event, ctx) => {
       if (!isCurrent()) return;
       // Rejected plan data is recoverable; no action ran and no permission failed.
       if (
@@ -317,13 +318,20 @@ export class PlanningExtension implements BuiltinExtension {
           false
       )
         return { isError: true };
-      if (bound && event.isError) this.pause(bound, "error");
+      if (!bound) return;
+      if (event.toolName === "update_plan" && bound.plan?.status === "paused") {
+        ctx.abort();
+        return;
+      }
+      if (event.isError && !isRecoverableShellResult(event)) {
+        this.pause(bound, "error");
+        if (bound.plan?.status === "paused") ctx.abort();
+      }
     });
     pi.on("agent_end", (event) => {
       if (!isCurrent()) return;
       const session = bound;
-      if (!session || !session.plan || session.plan.status === "completed")
-        return;
+      if (!session || !session.plan || session.plan.status !== "active") return;
       const last = [...event.messages]
         .reverse()
         .find((message) => message.role === "assistant");
@@ -345,7 +353,13 @@ export class PlanningExtension implements BuiltinExtension {
       }
     });
     pi.on("agent_settled", (event) => {
-      if (isCurrent() && bound && event.aborted) this.pause(bound, "stopped");
+      if (
+        isCurrent() &&
+        bound &&
+        event.aborted &&
+        bound.plan?.status !== "paused"
+      )
+        this.pause(bound, "stopped");
     });
     pi.on("session_shutdown", (_event, ctx) => {
       if (bound) this.clearTimer(bound);
