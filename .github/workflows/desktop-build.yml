@@ -49,6 +49,21 @@ jobs:
       - run: pnpm exec vitest run tests/shell-environment.test.ts
       - name: Verify Windows desktop staging
         run: pnpm desktop:build
+      - name: Build unpacked Windows app
+        run: pnpm --filter grimoire-desktop exec node scripts/build-installer.mjs --win --x64 --dir --publish never
+      - name: Verify Windows packaged startup
+        run: pnpm desktop:smoke
+      - name: Upload Windows startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-startup-smoke
+          path: |
+            release/smoke-*.json
+            release/smoke-*.json.png
+            release/smoke-*.json.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   package:
     name: ${{ matrix.name }}
@@ -154,6 +169,7 @@ jobs:
           path: |
             release/smoke-*.json
             release/smoke-*.json.png
+            release/smoke-*.json.log
           if-no-files-found: ignore
           retention-days: 7
 

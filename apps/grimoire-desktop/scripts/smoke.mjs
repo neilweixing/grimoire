@@ -1,5 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -33,6 +39,11 @@ const code = await new Promise((done, fail) => {
   child.once("exit", done);
   child.once("error", fail);
 }).finally(() => clearTimeout(timeout));
+const desktopLog = join(data, "logs", "desktop.log");
+if (existsSync(desktopLog)) {
+  copyFileSync(desktopLog, `${report}.log`);
+  if (code !== 0) process.stderr.write(readFileSync(desktopLog, "utf8"));
+}
 assert.equal(code, 0, "Desktop app failed its startup smoke test");
 const result = JSON.parse(readFileSync(report, "utf8"));
 assert.equal(result.packaged, true);
