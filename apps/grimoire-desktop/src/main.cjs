@@ -649,6 +649,8 @@ async function smokeTest() {
 }
 
 function fail(error) {
+  if (quitting) return;
+  quitting = true;
   log(error.stack || String(error));
   if (smokeFile)
     writeFileSync(smokeFile, JSON.stringify({ error: String(error) }));

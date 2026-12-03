@@ -51,7 +51,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run tests/shell-environment.test.ts
+      - run: pnpm exec vitest run tests/shell-environment.test.ts tests/builtin-skills.test.ts
       - name: Verify Windows desktop staging
         run: pnpm desktop:build
       - name: Build unpacked Windows app
