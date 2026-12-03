@@ -313,7 +313,7 @@ macOS or Linux:
 
 ```bash
 mkdir -p "$HOME/.grimoire/agent"
-cp -a -n "$HOME/.grimoire/pi/integrations/." "$HOME/.grimoire/agent/"
+rsync -a --ignore-existing "$HOME/.grimoire/pi/integrations/" "$HOME/.grimoire/agent/"
 ```
 
 Windows PowerShell:
