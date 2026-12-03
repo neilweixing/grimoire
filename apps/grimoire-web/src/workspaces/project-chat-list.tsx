@@ -34,7 +34,7 @@ export function ProjectChatList({
         {visible.map((chat) => (
           <li
             key={chat.id}
-            className="project-thread-row group/chat-row flex items-center rounded-[8px] text-ink hover:bg-chat-selected focus-within:bg-chat-selected [&:has(.project-thread.selected)]:bg-chat-selected"
+            className="project-thread-row group/chat-row flex items-center rounded-[8px] text-ink hover:bg-nav-hover focus-within:bg-nav-hover [&:has(.project-thread.selected)]:bg-chat-selected"
           >
             <button
               type="button"
@@ -64,7 +64,7 @@ export function ProjectChatList({
           type="button"
           aria-expanded={showAll}
           aria-controls={listId}
-          className="flex items-center gap-[6px] w-full min-w-0 py-[6px] pr-[9px] pl-[48px] rounded-[8px] bg-transparent text-muted text-left text-[13px] leading-[20px] hover:bg-accent-soft hover:text-text focus-visible:bg-accent-soft"
+          className="flex items-center gap-[6px] w-full min-w-0 py-[6px] pr-[9px] pl-[48px] rounded-[8px] bg-transparent text-muted text-left text-[13px] leading-[20px] hover:bg-nav-hover hover:text-text focus-visible:bg-nav-hover"
           onClick={() => setShowAll((value) => !value)}
         >
           {t(showAll ? "showFewerProjectChats" : "showAllProjectChats")}
