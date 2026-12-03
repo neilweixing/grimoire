@@ -18,6 +18,7 @@
   --color-accent-border: var(--accent-border);
   --color-border: var(--border);
   --color-sidebar: var(--sidebar);
+  --color-nav-selected: var(--nav-selected);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --animate-grimoire-spin: grimoire-spin 1.2s linear infinite;
@@ -37,6 +38,7 @@
     --muted: #8b7c6e;
     --border: #e7dfd5;
     --sidebar: #f3eee7;
+    --nav-selected: #e7e2da;
     --canvas: #fcfaf7;
     --surface: #fffdf9;
     --font-size-sidebar: 13px;
@@ -66,6 +68,7 @@
     --accent-border: #528bcc;
     --border: #3e4451;
     --sidebar: #21252b;
+    --nav-selected: #303640;
     --canvas: #282c34;
     --surface: #2c313a;
     --menu-shadow: 0 8px 28px #00000050;

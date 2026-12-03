@@ -123,7 +123,7 @@ Use `min-width: 0` in shrinking flex/grid content. Sidebar names and trigger val
 
 ### Projects hover interaction
 
-The collapsed rail uses `--sidebar`; its temporary Projects panel uses the lighter `--canvas`, and the current project uses `--surface`. Preserve this three-level surface hierarchy in both themes, with primary names in `--ink`, supporting labels in `--text`, and the existing accent treatment for the current chat.
+The collapsed rail uses `--sidebar`; its temporary Projects panel uses the lighter `--canvas`, and the current project uses `--nav-selected` in both the permanent sidebar and floating panel: `#e7e2da` in light mode (slightly darker than the sidebar) and `#303640` in dark mode. Keep unselected project rows transparent against their parent and retain hover/focus feedback. Preserve this navigation hierarchy in both themes, with primary names in `--ink`, supporting labels in `--text`, and the existing accent treatment for the current chat.
 
 - Keep the logo decorative. Hover the existing Projects icon for 200ms to open the project/chat hierarchy without expanding the permanent sidebar or moving keyboard focus. Recent is excluded. Clicking Projects retains its existing permanent-sidebar expansion behavior.
 - The visible panel starts 5px beyond the measured rail edge, with 280px content width, 8px top/bottom margins, and the shared 10px menu radius. On macOS, the top margin begins below the 48px native title-bar strip. Clamp the panel to the viewport. Measure the rail edge rather than assuming the web and macOS rail widths match.
