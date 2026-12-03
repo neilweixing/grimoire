@@ -32,6 +32,41 @@ afterEach(async () => {
   await registry.dispose();
   rmSync(directory, { recursive: true, force: true });
 });
+it("shares the configured Pi root across projects and retains it when removing a project", async () => {
+  await registry.dispose();
+  const integrationDir = join(directory, ".grimoire", "agent");
+  registry = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      dataDir: join(directory, "data"),
+      integrationDir,
+      workspace: join(directory, "project-a"),
+      globalSkillRoot: join(directory, "home-agents"),
+      systemSkillRoot: join(directory, "system-skills"),
+    },
+  );
+  const folder = join(directory, "project-b");
+  mkdirSync(folder);
+  const second = registry.service(registry.add(folder).id);
+  expect(registry.service().integrations).toBe(second.integrations);
+  expect(second.integrations.agentDir).toBe(integrationDir);
+  await registry.integrations.nativeSettings.flush();
+  registry.integrations.save({
+    mcp: { mcpServers: {} },
+    skillPaths: [],
+    disabledSkills: [],
+  });
+  expect(() => registry.add(integrationDir)).toThrow("state directories");
+  mkdirSync(join(integrationDir, "npm"));
+  expect(() => registry.add(join(integrationDir, "npm"))).toThrow(
+    "state directories",
+  );
+  await registry.remove("default");
+  expect(existsSync(join(integrationDir, "grimoire-integrations.json"))).toBe(
+    true,
+  );
+  expect(second.integrations.agentDir).toBe(integrationDir);
+});
 it("binds each session to a registered folder and refuses cross-workspace thread access", async () => {
   const projectB = join(directory, "project-b");
   mkdirSync(projectB);
@@ -202,7 +237,9 @@ it("deletes project chats and metadata, preserves code and other projects, and s
   );
   await registry.remove("default");
   expect(() => registry.service("default")).toThrow("not found");
-  expect(existsSync(join(directory, "data", "agent"))).toBe(false);
+  expect(existsSync(join(directory, "data", "workspaces", "default"))).toBe(
+    false,
+  );
   expect(readFileSync(join(directory, "project-a", "code.ts"), "utf8")).toBe(
     "project A",
   );

@@ -34,7 +34,9 @@ export class WorkspaceRegistry {
   ) {
     this.dataDir = resolve(options.dataDir ?? defaultPiDataDir);
     mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
-    const integrationDir = join(this.dataDir, "integrations");
+    const integrationDir = resolve(
+      options.integrationDir ?? join(this.dataDir, "integrations"),
+    );
     this.integrations = new IntegrationStore(
       integrationDir,
       integrationDir,
@@ -94,7 +96,14 @@ export class WorkspaceRegistry {
       return existing;
     }
     const statePath = relative(realpathSync(this.dataDir), canonical);
+    const integrationPath = relative(
+      realpathSync(this.integrations.agentDir),
+      canonical,
+    );
     if (
+      (!isAbsolute(integrationPath) &&
+        integrationPath !== ".." &&
+        !integrationPath.startsWith(`..${sep}`)) ||
       !statePath ||
       [
         "agent",
@@ -103,6 +112,13 @@ export class WorkspaceRegistry {
         "metrics",
         "titles",
         "imports",
+        "config",
+        "desktop",
+        "logs",
+        "updates",
+        "skills",
+        "migrations",
+        "attachments",
       ].some(
         (name) => statePath === name || statePath.startsWith(`${name}${sep}`),
       )
@@ -138,10 +154,7 @@ export class WorkspaceRegistry {
       this.services.delete(id);
       const entry = this.entries.find((entry) => entry.id === id)!;
       if (this.options.clearBrowserData) {
-        const stateDir =
-          id === "default"
-            ? this.dataDir
-            : join(this.dataDir, "workspaces", id);
+        const stateDir = join(this.dataDir, "workspaces", id);
         // Legacy browser partitions have no ownership index. Resolve them from
         // native session IDs before deleting the project's private session store.
         const sessionRoot = join(stateDir, "agent", "sessions");
@@ -169,22 +182,10 @@ export class WorkspaceRegistry {
         });
       }
       // Remove application-owned state only. The registered source folder is retained.
-      if (id === "default") {
-        for (const name of [
-          "agent",
-          "metrics",
-          "titles",
-          "imports",
-          "shell",
-          "audit.jsonl",
-          "permissions.json",
-        ])
-          rmSync(join(this.dataDir, name), { recursive: true, force: true });
-      } else
-        rmSync(join(this.dataDir, "workspaces", id), {
-          recursive: true,
-          force: true,
-        });
+      rmSync(join(this.dataDir, "workspaces", id), {
+        recursive: true,
+        force: true,
+      });
       this.persist(this.entries.filter((entry) => entry.id !== id));
     } finally {
       this.removing.delete(id);
@@ -213,10 +214,7 @@ export class WorkspaceRegistry {
         integrationsUpdating: () => this.updatingIntegrations,
         workspace: entry.path,
         executor: id === "default" ? this.options.executor : undefined,
-        dataDir:
-          id === "default"
-            ? this.dataDir
-            : join(this.dataDir, "workspaces", id),
+        dataDir: join(this.dataDir, "workspaces", id),
       });
       this.services.set(id, service);
     }

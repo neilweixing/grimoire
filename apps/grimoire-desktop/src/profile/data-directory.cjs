@@ -11,12 +11,7 @@ const {
 const { homedir } = require("node:os");
 const { join, resolve } = require("node:path");
 
-const entries = [
-  "providers.json",
-  "pi",
-  "preferences.json",
-  "browser-settings.json",
-];
+const entries = ["providers.json", "preferences.json", "browser-settings.json"];
 
 function desktopDataDirectory({
   override,
@@ -39,7 +34,8 @@ function migrateDesktopData(legacy, target) {
     [
       "providers.json",
       "config/providers.json",
-      "pi",
+      "workspaces",
+      "workspaces.json",
       "migrations/legacy-profile.json",
     ].some((name) => existsSync(join(target, name)))
   )

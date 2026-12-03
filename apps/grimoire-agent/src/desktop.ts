@@ -10,6 +10,7 @@ import { SettingsStore } from "./providers/settings.js";
 import { NativeSandboxExecutor } from "./execution/sandbox.js";
 import { createShellEnvironment } from "./execution/shell-environment.js";
 import type { BrowserRequest } from "@grimoire/core";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 type ParentPort = {
   postMessage(message: unknown): void;
@@ -41,7 +42,8 @@ const preferencePending = new Map<
   { resolve(): void; reject(error: Error): void }
 >();
 const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
-  dataDir: join(dataDir, "pi"),
+  dataDir,
+  integrationDir: getAgentDir(),
   systemSkillRoot: join(dataDir, "skills", ".system"),
   preferences,
   onPreferencesChange: (value) => {

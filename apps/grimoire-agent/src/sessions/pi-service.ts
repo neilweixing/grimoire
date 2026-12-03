@@ -64,6 +64,7 @@ import { BuiltinExtensions } from "../extensions/index.js";
 
 export type PiServiceOptions = {
   dataDir?: string;
+  integrationDir?: string;
   workspace?: string;
   globalSkillRoot?: string;
   systemSkillRoot?: string;
@@ -166,7 +167,7 @@ export class PiService {
       options.integrations ??
       new IntegrationStore(
         this.workspace,
-        this.agentDir,
+        options.integrationDir ?? this.agentDir,
         options.globalSkillRoot,
         options.systemSkillRoot,
       );
