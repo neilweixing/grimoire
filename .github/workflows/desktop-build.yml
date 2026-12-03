@@ -140,6 +140,9 @@ jobs:
         run: pnpm --filter grimoire-desktop exec node scripts/build-installer.mjs --${{ matrix.platform }} ${{ matrix.target }} --${{ matrix.arch }} --publish never
       - name: Verify update manifests and payloads
         run: pnpm --filter grimoire-desktop run verify:updates
+      - name: Verify macOS bundle signatures in application and installers
+        if: runner.os == 'macOS'
+        run: pnpm --filter grimoire-desktop run verify:signatures
       - name: Verify independent browser sessions
         run: pnpm --filter grimoire-desktop run browser:smoke
       - name: Install MSI for startup verification

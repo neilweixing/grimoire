@@ -1,24 +1,19 @@
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
+import { installerOptions } from "./installer-config.mjs";
 
 const require = createRequire(import.meta.url);
-const env = { ...process.env };
-// Empty optional CI secrets must be absent: electron-builder treats CSC_LINK="" as a file path.
-for (const name of [
-  "CSC_LINK",
-  "CSC_KEY_PASSWORD",
-  "WIN_CSC_LINK",
-  "WIN_CSC_KEY_PASSWORD",
-  "APPLE_ID",
-  "APPLE_APP_SPECIFIC_PASSWORD",
-  "APPLE_TEAM_ID",
-])
-  if (!env[name]) delete env[name];
+const options = installerOptions(
+  process.argv.slice(2),
+  process.env,
+  process.platform,
+  require("../package.json").build?.mac?.identity,
+);
 const result = spawnSync(
   process.execPath,
-  [require.resolve("electron-builder/cli.js"), ...process.argv.slice(2)],
+  [require.resolve("electron-builder/cli.js"), ...options.args],
   {
-    env,
+    env: options.env,
     stdio: "inherit",
   },
 );
