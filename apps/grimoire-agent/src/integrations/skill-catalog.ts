@@ -26,6 +26,13 @@ export class SkillCatalog {
   private get preferences() {
     return this.integrations.skillPreferences();
   }
+  private get globalSkillPaths() {
+    // Prefer the standard directory while retaining legacy .agents layouts.
+    return [
+      join(this.integrations.globalSkillRoot, "skills"),
+      this.integrations.globalSkillRoot,
+    ].filter(existsSync);
+  }
   selectSkills(base: { skills: Skill[]; diagnostics: ResourceDiagnostic[] }) {
     const workspace = this.workspace;
     const paths = [
@@ -33,7 +40,7 @@ export class SkillCatalog {
       join(workspace, ".pi", "skills"),
       join(workspace, ".agents", "skills"),
       ...this.preferences.skillPaths.map((p) => this.integrations.resolve(p)),
-      this.integrations.globalSkillRoot,
+      ...this.globalSkillPaths,
       this.integrations.systemSkillRoot,
     ].filter(existsSync);
     const extra = loadSkills({
@@ -65,8 +72,20 @@ export class SkillCatalog {
       diagnostics: this.diagnostics,
     };
   }
-  skillSnapshot() {
-    return this.skills.map((s) => ({
+  globalSkillSnapshot() {
+    const { skills } = loadSkills({
+      cwd: this.workspace,
+      agentDir: this.integrations.agentDir,
+      skillPaths: this.globalSkillPaths,
+      includeDefaults: false,
+    });
+    const root = join(this.integrations.globalSkillRoot, "skills");
+    return this.skillSnapshot(
+      skills.filter((skill) => within(root, skill.filePath)),
+    );
+  }
+  skillSnapshot(skills = this.skills) {
+    return skills.map((s) => ({
       name: s.name,
       description: s.description,
       filePath: s.filePath,

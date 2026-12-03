@@ -232,18 +232,13 @@ export class WorkspaceRegistry {
         service.integrationSnapshot(),
       ),
     );
-    const skills = new Map(
-      [
-        ...snapshots.flatMap((snapshot) => snapshot.skills),
-        ...this.integrations.skills.skillSnapshot(),
-      ].map((skill) => [skill.name, skill]),
-    );
+    const skills = this.integrations.skills.globalSkillSnapshot();
     const tools = new Map(
       snapshots.flatMap((s) => s.tools).map((tool) => [tool.name, tool]),
     );
     return {
       config: this.integrations.config(),
-      skills: [...skills.values()],
+      skills,
       diagnostics: [
         ...this.integrations.skills.issues(),
         ...snapshots.flatMap((s) => s.diagnostics),
