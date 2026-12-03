@@ -60,28 +60,30 @@ function seed() {
   writeFileSync(join(legacy, "SingletonLock"), "old runtime lock");
 }
 
-it("copies settings and complete sessions while preserving the original profile", () => {
+it("copies settings without importing obsolete Pi state and preserves the original profile", () => {
   seed();
   expect(migrateDesktopData(legacy, target)).toBe(true);
-  for (const name of [
-    "providers.json",
-    "browser-settings.json",
-    "pi/workspaces/project/agent/sessions/chat.jsonl",
-  ])
+  for (const name of ["providers.json", "browser-settings.json"])
     expect(readFileSync(join(target, name), "utf8")).toBe(
       readFileSync(join(legacy, name), "utf8"),
     );
   expect(existsSync(join(target, "SingletonLock"))).toBe(false);
+  expect(existsSync(join(target, "pi"))).toBe(false);
+  expect(
+    readFileSync(
+      join(legacy, "pi/workspaces/project/agent/sessions/chat.jsonl"),
+      "utf8",
+    ),
+  ).toBe("session fixture");
   expect(existsSync(join(target, ".desktop-data-migrated.json"))).toBe(true);
   expect(existsSync(join(target, ".desktop-data-migration-pending.json"))).toBe(
     false,
   );
 });
 
-it("does not resurrect deleted conversations on subsequent launches", () => {
+it("does not import obsolete conversations on subsequent launches", () => {
   seed();
   migrateDesktopData(legacy, target);
-  rmSync(join(target, "pi"), { recursive: true });
   expect(migrateDesktopData(legacy, target)).toBe(false);
   expect(existsSync(join(target, "pi"))).toBe(false);
 });
@@ -111,7 +113,7 @@ it("resumes an interrupted migration without overwriting already published data"
   );
   expect(
     existsSync(join(target, "pi/workspaces/project/agent/sessions/chat.jsonl")),
-  ).toBe(true);
+  ).toBe(false);
 });
 
 it("supports an unrelated existing attachments directory without moving or deleting it", () => {
@@ -133,6 +135,13 @@ it("handles first launch and identical locations without inventing legacy data",
 it("organizes the flat profile while preserving sessions, attachments, and unknown files", () => {
   seed();
   migrateDesktopData(legacy, target);
+  mkdirSync(join(target, "workspaces/project/agent/sessions"), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(target, "workspaces/project/agent/sessions/chat.jsonl"),
+    "session fixture",
+  );
   writeFileSync(join(target, "preferences.json"), '{"appearance":"dark"}');
   writeFileSync(join(target, "desktop.log"), "old log");
   writeFileSync(join(target, "Cookies"), "cookie database");
@@ -160,7 +169,7 @@ it("organizes the flat profile while preserving sessions, attachments, and unkno
   );
   expect(
     readFileSync(
-      join(target, "pi/workspaces/project/agent/sessions/chat.jsonl"),
+      join(target, "workspaces/project/agent/sessions/chat.jsonl"),
       "utf8",
     ),
   ).toBe("session fixture");

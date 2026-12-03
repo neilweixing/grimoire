@@ -185,7 +185,7 @@ const en = {
   mcpConfigHint:
     "For HTTP use url and headers. For stdio use command, args, env and cwd. Exposure supports direct, deferred, codemode and hidden.",
   skillsHint:
-    "Automatically scans project .pi/skills, .agents/skills and installed Pi packages. Type $skillname followed by your task, or let the model select a skill.",
+    "Automatically scans project .agents/skills, Pi-compatible .pi/skills and installed Pi packages. Type $skillname followed by your task, or let the model select a skill.",
   skillDirectories: "Additional Skill directories",
   skillDirectoriesPlaceholder: "One folder or SKILL.md path per line",
   noSkills: "No Skills discovered.",
@@ -664,7 +664,7 @@ const zh: Record<TranslationKey, string> = {
   mcpConfigHint:
     "HTTP 使用 url、headers；stdio 使用 command、args、env 和 cwd。exposure 支持 direct、deferred、codemode 和 hidden。",
   skillsHint:
-    "自动扫描项目中的 .pi/skills、.agents/skills 及已安装的 Pi 插件。输入 $技能名 加任务即可调用，也可让模型选择技能。",
+    "自动扫描项目中的 .agents/skills，兼容 Pi 的 .pi/skills，并加载已安装的 Pi 插件。输入 $技能名 加任务即可调用，也可让模型选择技能。",
   skillDirectories: "额外 Skill 目录",
   skillDirectoriesPlaceholder: "每行填写一个目录或 SKILL.md 路径",
   noSkills: "尚未发现 Skill。",
