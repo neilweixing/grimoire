@@ -19,6 +19,7 @@
   --color-border: var(--border);
   --color-sidebar: var(--sidebar);
   --color-nav-selected: var(--nav-selected);
+  --color-chat-selected: var(--chat-selected);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --animate-grimoire-spin: grimoire-spin 1.2s linear infinite;
@@ -39,6 +40,7 @@
     --border: #e7dfd5;
     --sidebar: #f3eee7;
     --nav-selected: #e7e2da;
+    --chat-selected: #eee9e2;
     --canvas: #fcfaf7;
     --surface: #fffdf9;
     --diff-removed-bg: #fff0ee;
@@ -54,6 +56,11 @@
       "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
       "Noto Sans CJK SC", "WenQuanYi Micro Hei", monospace;
     --content-radius: 12px;
+    --content-background: radial-gradient(
+      ellipse at 50% 35%,
+      var(--theme-main-glow, #fffdf9) 0%,
+      var(--canvas) 75%
+    );
     --menu-radius: 10px;
     --menu-shadow: 0 8px 28px #40383018;
     --menu-row-radius: 6px;
@@ -73,6 +80,7 @@
     --border: #3e4451;
     --sidebar: #21252b;
     --nav-selected: #303640;
+    --chat-selected: #3a414c;
     --canvas: #282c34;
     --surface: #2c313a;
     --diff-removed-bg: #412b30;

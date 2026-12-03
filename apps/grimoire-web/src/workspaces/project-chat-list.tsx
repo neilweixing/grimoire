@@ -34,7 +34,7 @@ export function ProjectChatList({
         {visible.map((chat) => (
           <li
             key={chat.id}
-            className="project-thread-row group/chat-row flex items-center rounded-[8px] text-ink hover:bg-accent-soft focus-within:bg-accent-soft [&:has(.project-thread.selected)]:bg-accent-soft"
+            className="project-thread-row group/chat-row flex items-center rounded-[8px] text-ink hover:bg-chat-selected focus-within:bg-chat-selected [&:has(.project-thread.selected)]:bg-chat-selected"
           >
             <button
               type="button"

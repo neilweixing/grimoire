@@ -474,7 +474,7 @@ function WorkspaceApp({
         </aside>
         <main
           className={
-            "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
+            "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:var(--content-background)]"
           }
         >
           <BrowserTopbar
@@ -805,7 +805,7 @@ function EmptyProjects({
       </aside>
       <main
         className={
-          "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:radial-gradient(_ellipse_at_50%_35%,_var(--theme-main-glow,_#fffdf9)_0%,_var(--canvas)_75%_)]"
+          "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:var(--content-background)]"
         }
       >
         <BrowserTopbar
