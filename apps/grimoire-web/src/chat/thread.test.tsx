@@ -18,6 +18,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 type Stage =
   | "running"
   | "waiting"
+  | "parallel"
+  | "concurrent"
+  | "separated"
   | "thinking"
   | "empty"
   | "reasoning"
@@ -61,11 +64,16 @@ function Fixture({ stage }: { stage: Stage }) {
                       toolCallId: "read",
                       toolName: "read",
                       args: { path: "package.json" },
-                      result: "{}",
+                      ...(["parallel", "concurrent"].includes(stage)
+                        ? {}
+                        : { result: "{}" }),
                       ...(["recovering", "recovered"].includes(stage)
                         ? { isError: true }
                         : {}),
                     },
+                    ...(stage === "separated"
+                      ? [{ type: "text" as const, text: "Verify the changes" }]
+                      : []),
                     {
                       type: "tool-call",
                       toolCallId: "checks",
@@ -73,6 +81,7 @@ function Fixture({ stage }: { stage: Stage }) {
                       args: { command: "pnpm typecheck" },
                       ...([
                         "thinking",
+                        "parallel",
                         "done",
                         "recovering",
                         "recovered",
@@ -150,6 +159,68 @@ function commandDetails() {
     (element) => element.textContent?.includes("pnpm typecheck"),
   )!;
 }
+
+describe("continuous tool groups", () => {
+  it("shows one current summary and expands both completed and running calls", async () => {
+    await render("running");
+    expect(container.querySelectorAll(".tool-batch")).toHaveLength(1);
+    const group = container.querySelector<HTMLDetailsElement>(".tool-batch")!;
+    expect(group.querySelector(":scope > summary")!.textContent).toContain(
+      "正在运行命令",
+    );
+    expect(group.querySelector(":scope > summary")!.textContent).toContain(
+      "pnpm typecheck",
+    );
+    expect(group.querySelector(":scope > summary")!.textContent).not.toContain(
+      "并行",
+    );
+    await toggle(group, true);
+    expect(group.querySelectorAll(".tool-call")).toHaveLength(2);
+    expect(group.querySelector('[data-state="success"]')).not.toBeNull();
+    expect(group.querySelector('[data-state="running"]')).not.toBeNull();
+  });
+
+  it("summarizes a running call even when a later parallel call has completed", async () => {
+    await render("parallel");
+    expect(container.querySelectorAll(".tool-batch")).toHaveLength(1);
+    const summary = container.querySelector(".tool-batch > summary")!;
+    expect(summary.textContent).toContain("package.json");
+    expect(summary.textContent).not.toContain("pnpm typecheck");
+    expect(summary.textContent).not.toContain("项进行中");
+    expect(summary.querySelector(".lucide-file-text")).not.toBeNull();
+  });
+
+  it("counts only unfinished calls as concurrent", async () => {
+    await render("concurrent");
+    expect(container.querySelectorAll(".tool-batch")).toHaveLength(1);
+    expect(
+      container.querySelector(".tool-batch > summary")!.textContent,
+    ).toContain("2 项进行中");
+  });
+
+  it("keeps separate groups on either side of a progress message", async () => {
+    await render("separated");
+    expect(container.querySelectorAll(".tool-batch")).toHaveLength(2);
+    const activity = container.querySelector(".tool-activity-content")!;
+    expect(activity.textContent!.indexOf("package.json")).toBeLessThan(
+      activity.textContent!.indexOf("Verify the changes"),
+    );
+    expect(activity.textContent!.indexOf("Verify the changes")).toBeLessThan(
+      activity.textContent!.indexOf("pnpm typecheck"),
+    );
+  });
+
+  it("keeps approval waiting in the same group as completed calls", async () => {
+    await render("waiting");
+    expect(container.querySelectorAll(".tool-batch")).toHaveLength(1);
+    const group = container.querySelector<HTMLDetailsElement>(".tool-batch")!;
+    expect(group.querySelector(":scope > summary")!.textContent).toContain(
+      "等待",
+    );
+    await toggle(group, true);
+    expect(group.querySelectorAll(".tool-call")).toHaveLength(2);
+  });
+});
 
 describe("tool disclosure continuity", () => {
   it("keeps the group and command details open when a completed call merges into history", async () => {
