@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      verify_windows_msi:
+        description: Build and install a Windows MSI for startup diagnostics without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +57,29 @@ jobs:
       - name: Build unpacked Windows app
         run: pnpm --filter grimoire-desktop exec node scripts/build-installer.mjs --win --x64 --dir --publish never
       - name: Verify Windows packaged startup
+        run: pnpm desktop:smoke
+      - name: Build diagnostic Windows MSI
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_windows_msi
+        run: pnpm --filter grimoire-desktop exec node scripts/build-installer.mjs --win msi --x64 --publish never
+      - name: Install diagnostic Windows MSI
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_windows_msi
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem release/*.msi | Select-Object -First 1
+          $installDir = Join-Path $env:RUNNER_TEMP 'Grimoire-installed'
+          $log = Join-Path $env:RUNNER_TEMP 'Grimoire-msi.log'
+          $arguments = @('/i', "`"$($msi.FullName)`"", '/qn', '/norestart', "APPLICATIONFOLDER=`"$installDir`"", '/L*v', "`"$log`"")
+          $installer = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
+          if ($installer.ExitCode -notin @(0, 3010)) {
+            Get-Content $log -Tail 100
+            throw "MSI installation failed: $($installer.ExitCode)"
+          }
+          $executable = Join-Path $installDir 'Grimoire.exe'
+          if (!(Test-Path $executable)) { throw "Installed application not found: $executable" }
+          "GRIMOIRE_SMOKE_APP_PATH=$executable" >> $env:GITHUB_ENV
+          "GRIMOIRE_SMOKE_VARIANT=msi" >> $env:GITHUB_ENV
+      - name: Verify installed diagnostic Windows MSI
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_windows_msi
         run: pnpm desktop:smoke
       - name: Upload Windows startup diagnostics
         if: always()
