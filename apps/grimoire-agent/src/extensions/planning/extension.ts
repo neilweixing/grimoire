@@ -10,7 +10,6 @@ import type {
   BuiltinExtensionFactory,
 } from "../lifecycle.js";
 import { planProgress, restorePlan, updatePlan } from "./state.js";
-import { isRecoverableShellResult } from "./tool-outcome.js";
 import { loadSystemPrompt } from "../../prompts/index.js";
 
 type Permit = {
@@ -149,6 +148,12 @@ export class PlanningExtension implements BuiltinExtension {
     const session = this.sessions.get(id);
     if (session) this.pause(session, "stopped");
     this.pauseHandoff(id, "stopped");
+  }
+  onPermissionDenied(id: string) {
+    const session = this.sessions.get(id);
+    if (session?.plan?.status !== "active") return false;
+    this.pause(session, "error");
+    return true;
   }
   onModelChange(id: string) {
     const session = this.sessions.get(id);
@@ -309,6 +314,22 @@ export class PlanningExtension implements BuiltinExtension {
           : []),
       ],
     }));
+    pi.on("tool_call", (_event, ctx) => {
+      if (
+        !isCurrent() ||
+        bound?.plan?.status !== "paused" ||
+        bound.plan.pauseReason !== "error"
+      )
+        return;
+      // Nested calls have no message_end. Stop them before execution, after
+      // the original denial has been returned to its caller and recorded.
+      ctx.abort();
+      return {
+        block: true,
+        reason:
+          "Task paused after permission was denied. Resume before executing more tools.",
+      };
+    });
     pi.on("tool_result", (event, ctx) => {
       if (!isCurrent()) return;
       // Rejected plan data is recoverable; no action ran and no permission failed.
@@ -323,10 +344,23 @@ export class PlanningExtension implements BuiltinExtension {
         ctx.abort();
         return;
       }
-      if (event.isError && !isRecoverableShellResult(event)) {
-        this.pause(bound, "error");
-        if (bound.plan?.status === "paused") ctx.abort();
-      }
+      // Tool errors belong to Pi's native recovery loop. Only explicit host
+      // permission decisions and blocked plan steps stop an active run.
+    });
+    pi.on("message_end", (event, ctx) => {
+      if (
+        !isCurrent() ||
+        event.message.role !== "toolResult" ||
+        ctx.signal?.aborted
+      )
+        return;
+      // Preserve the denied tool's actual result before aborting sibling calls.
+      // Before-call denials never reach Pi's tool_result extension hook.
+      if (
+        bound?.plan?.status === "paused" &&
+        bound.plan.pauseReason === "error"
+      )
+        ctx.abort();
     });
     pi.on("agent_end", (event) => {
       if (!isCurrent()) return;

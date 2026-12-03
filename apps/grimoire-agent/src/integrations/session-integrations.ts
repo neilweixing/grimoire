@@ -30,6 +30,7 @@ export class SessionIntegrations {
     private readonly workspace: string,
     private readonly policy: PermissionPolicy,
     private readonly audit: AuditLog,
+    private readonly onPermissionDenied?: (id: string) => void,
   ) {}
   attach(
     pi: ExtensionAPI,
@@ -102,12 +103,13 @@ export class SessionIntegrations {
       const args = structuredClone(event.input);
       const log = (outcome: string) =>
         this.audit.record(id, event.toolCallId, event.toolName, args, outcome);
+      const deny = (reason: string) => {
+        if (isCurrent() && !ctx.signal?.aborted) this.onPermissionDenied?.(id);
+        return { block: true, reason };
+      };
       if (decision === "deny") {
         log("denied");
-        return {
-          block: true,
-          reason: `Permission denied: ${event.toolName} in ${mode} mode.`,
-        };
+        return deny(`Permission denied: ${event.toolName} in ${mode} mode.`);
       }
       if (decision === "ask") {
         log("approval-requested");
@@ -133,11 +135,9 @@ export class SessionIntegrations {
           ));
         if (!approved || ctx.signal?.aborted || permissionChange.aborted) {
           log("denied");
-          return {
-            block: true,
-            reason:
-              "Approval denied, cancelled, expired, or permissions changed.",
-          };
+          return deny(
+            "Approval denied, cancelled, expired, or permissions changed.",
+          );
         }
         log("approved");
       }
@@ -147,10 +147,7 @@ export class SessionIntegrations {
         this.policy.mode(id) !== mode
       ) {
         log("denied");
-        return {
-          block: true,
-          reason: "Operation cancelled or permissions changed.",
-        };
+        return deny("Operation cancelled or permissions changed.");
       }
     });
     pi.on("tool_result", (event, ctx) => {

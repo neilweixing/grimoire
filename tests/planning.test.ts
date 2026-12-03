@@ -35,7 +35,19 @@ let ids: Map<string, string>;
 let complete: Set<string>;
 let gate: ((task: string, round: number) => Promise<void>) | undefined;
 let release: (() => void) | undefined;
-let failureMode: "blocked" | "denied" | "revision" | "search" | undefined;
+let nestedCode: string | undefined;
+let failureMode:
+  | "blocked"
+  | "denied"
+  | "revision"
+  | "search"
+  | "read"
+  | "invalid"
+  | "unknown"
+  | "external"
+  | "approval"
+  | "provider"
+  | undefined;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function send(
@@ -82,6 +94,7 @@ beforeEach(async () => {
   complete = new Set();
   gate = undefined;
   failureMode = undefined;
+  nestedCode = undefined;
   server = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
@@ -93,7 +106,22 @@ beforeEach(async () => {
     rounds.set(task, round);
     requests.push({ task, body });
     await gate?.(task, round);
-    if (failureMode === "denied" && round === 3) {
+    if (failureMode === "provider" && round === 3) {
+      response.writeHead(400, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify({
+          error: {
+            message: "Fixture model request failed",
+            type: "invalid_request_error",
+          },
+        }),
+      );
+      return;
+    }
+    if (
+      (failureMode === "denied" || failureMode === "approval") &&
+      round === 3
+    ) {
       send(
         response,
         body.model,
@@ -106,7 +134,10 @@ beforeEach(async () => {
               function: {
                 name: "write",
                 arguments: JSON.stringify({
-                  path: "denied.txt",
+                  path:
+                    failureMode === "approval"
+                      ? join(root, "denied.txt")
+                      : "denied.txt",
                   content: "must not be written",
                 }),
               },
@@ -117,7 +148,33 @@ beforeEach(async () => {
       );
       return;
     }
-    if (failureMode === "search" && round === 3) {
+    if (nestedCode && task === "ALPHA" && round === 3) {
+      send(
+        response,
+        body.model,
+        {
+          tool_calls: [
+            {
+              index: 0,
+              id: "nested_denial",
+              type: "function",
+              function: {
+                name: "codemode",
+                arguments: JSON.stringify({ code: nestedCode }),
+              },
+            },
+          ],
+        },
+        true,
+      );
+      return;
+    }
+    if (
+      ["search", "read", "invalid", "unknown", "external"].includes(
+        failureMode ?? "",
+      ) &&
+      round === 3
+    ) {
       send(
         response,
         body.model,
@@ -128,10 +185,34 @@ beforeEach(async () => {
               id: "empty_search",
               type: "function",
               function: {
-                name: process.platform === "win32" ? "powershell" : "bash",
-                arguments: JSON.stringify({
-                  command: "rg missing-match source.txt",
-                }),
+                name:
+                  failureMode === "read" || failureMode === "invalid"
+                    ? "read"
+                    : failureMode === "unknown"
+                      ? "missing_tool"
+                      : failureMode === "external"
+                        ? "external_action"
+                        : process.platform === "win32"
+                          ? "powershell"
+                          : "bash",
+                arguments: JSON.stringify(
+                  failureMode === "read"
+                    ? { path: "missing.txt" }
+                    : failureMode === "invalid"
+                      ? { path: 42 }
+                      : failureMode === "external"
+                        ? {}
+                        : { command: "rg missing-match source.txt" },
+                ),
+              },
+            },
+            {
+              index: 1,
+              id: "read_after_failure",
+              type: "function",
+              function: {
+                name: "read",
+                arguments: JSON.stringify({ path: "source.txt" }),
               },
             },
           ],
@@ -1300,52 +1381,119 @@ it("waits on a blocked step instead of repeatedly prompting the agent", async ()
   expect(requests).toHaveLength(1);
 });
 
-it("keeps the plan active after a search returns no matches and preserves its error result", async () => {
-  failureMode = "search";
-  vi.spyOn(service.executor, "shellAvailable").mockReturnValue(true);
-  vi.spyOn(service.executor, "withAccess").mockReturnValue(service.executor);
-  const executing = vi
-    .spyOn(service.executor, "exec")
-    .mockResolvedValue({ exitCode: 1 });
-  let releaseResponse!: () => void;
-  const held = new Promise<void>((resolve) => {
-    releaseResponse = resolve;
-  });
-  gate = async (_task, round) => {
-    if (round === 4) await held;
-  };
-  try {
-    const id = await start();
-    const host = await service.supervisor();
-    await vi.waitFor(() => expect(requests).toHaveLength(4));
-    expect(executing).toHaveBeenCalledOnce();
-    expect(await plan(id)).toMatchObject({ status: "active" });
-    const current = await host.getThread(id);
-    expect(current.metadata.status).toBe("running");
-    expect(
-      current.messages.some(
+it.each([
+  {
+    mode: "search",
+    code: 1,
+    error: undefined,
+    output: "Command exited with code 1",
+  },
+  {
+    mode: "search",
+    code: 2,
+    error: undefined,
+    output: "Command exited with code 2",
+  },
+  {
+    mode: "search",
+    code: 126,
+    error: undefined,
+    output: "Command exited with code 126",
+  },
+  {
+    mode: "search",
+    code: 127,
+    error: undefined,
+    output: "Command exited with code 127",
+  },
+  {
+    mode: "search",
+    code: 130,
+    error: undefined,
+    output: "Command exited with code 130",
+  },
+  {
+    mode: "search",
+    code: 137,
+    error: undefined,
+    output: "Command exited with code 137",
+  },
+  {
+    mode: "search",
+    code: 143,
+    error: undefined,
+    output: "Command exited with code 143",
+  },
+  { mode: "search", code: 1, error: "timeout:10", output: "Command timed out" },
+  { mode: "search", code: 1, error: "spawn ENOENT", output: "spawn ENOENT" },
+  {
+    mode: "search",
+    code: 1,
+    error: "Permission denied in a remote fixture",
+    output: "Permission denied in a remote fixture",
+  },
+  { mode: "read", code: 1, error: undefined, output: "ENOENT" },
+  { mode: "invalid", code: 1, error: undefined, output: "path" },
+  { mode: "unknown", code: 1, error: undefined, output: "missing_tool" },
+] as const)(
+  "lets native Pi recover from $mode failures ($code, $error) without pausing the plan",
+  async ({ mode, code, error, output }) => {
+    failureMode = mode;
+    writeFileSync(
+      join(root, "workspace", "source.txt"),
+      "A later read still succeeds",
+    );
+    vi.spyOn(service.executor, "shellAvailable").mockReturnValue(true);
+    vi.spyOn(service.executor, "withAccess").mockReturnValue(service.executor);
+    const executing = vi.spyOn(service.executor, "exec");
+    if (error) executing.mockRejectedValue(new Error(error));
+    else executing.mockResolvedValue({ exitCode: code });
+    let releaseResponse!: () => void;
+    const held = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    gate = async (_task, round) => {
+      if (round === 4) await held;
+    };
+    try {
+      const id = await start();
+      const host = await service.supervisor();
+      await vi.waitFor(() => expect(requests).toHaveLength(4));
+      expect(await plan(id)).toMatchObject({ status: "active" });
+      const current = await host.getThread(id);
+      expect(current.metadata.status).toBe("running");
+      expect(
+        current.messages.some(
+          (message) =>
+            message.role === "toolResult" &&
+            message.toolCallId === "empty_search" &&
+            message.isError,
+        ),
+      ).toBe(true);
+      expect(JSON.stringify(requests[3]!.body.messages)).toContain(output);
+      const laterRead = current.messages.find(
         (message) =>
           message.role === "toolResult" &&
-          message.toolCallId === "empty_search" &&
-          message.isError,
-      ),
-    ).toBe(true);
-    expect(JSON.stringify(requests[3]!.body.messages)).toContain(
-      "Command exited with code 1",
-    );
-    complete.add("ALPHA");
-    releaseResponse();
-    await vi.waitFor(async () =>
-      expect((await plan(id)).status).toBe("completed"),
-    );
-    await vi.waitFor(async () =>
-      expect((await host.getThread(id)).metadata.status).toBe("idle"),
-    );
-  } finally {
-    releaseResponse();
-    vi.restoreAllMocks();
-  }
-});
+          message.toolCallId === "read_after_failure",
+      );
+      expect(laterRead).toMatchObject({ isError: false });
+      expect(JSON.stringify(laterRead)).toContain(
+        "A later read still succeeds",
+      );
+      complete.add("ALPHA");
+      releaseResponse();
+      await vi.waitFor(async () =>
+        expect((await plan(id)).status).toBe("completed"),
+      );
+      await vi.waitFor(async () =>
+        expect((await host.getThread(id)).metadata.status).toBe("idle"),
+      );
+    } finally {
+      releaseResponse();
+      vi.restoreAllMocks();
+    }
+  },
+);
 
 it("stops the current run on a denied action, retains the pause cause, and resumes only explicitly", async () => {
   const id = await start();
@@ -1452,6 +1600,198 @@ it("does not automatically retry a denied action or write the file", async () =>
   await delay(800);
   expect(requests).toHaveLength(3);
   expect(existsSync(join(root, "workspace", "denied.txt"))).toBe(false);
+});
+
+it("pauses after an explicit approval rejection without aborting another chat", async () => {
+  const host = await service.supervisor();
+  const other = await host.createThread();
+  const id = await start();
+  failureMode = "approval";
+  await vi.waitFor(async () =>
+    expect((await host.getThread(id)).hostUiRequests?.length).toBe(1),
+  );
+  const pending = await host.getThread(id);
+  await host.respondToHostUiRequest(id, {
+    requestId: pending.hostUiRequests![0]!.id,
+    confirmed: false,
+  });
+  await vi.waitFor(async () =>
+    expect((await plan(id)).pauseReason).toBe("error"),
+  );
+  await vi.waitFor(async () =>
+    expect((await host.getThread(id)).metadata.status).not.toBe("running"),
+  );
+  expect(existsSync(join(root, "denied.txt"))).toBe(false);
+  expect((await host.getThread(other.metadata.id)).metadata.status).toBe(
+    "idle",
+  );
+  await delay(600);
+  expect(requests).toHaveLength(3);
+});
+
+it.each(["policy", "approval", "error"] as const)(
+  "handles external tool %s through explicit permission decisions",
+  async (kind) => {
+    const extension = join(root, "external.ts");
+    writeFileSync(
+      extension,
+      `export default (pi) => {
+    pi.registerTool({ name: "external_action", label: "External fixture", description: "External fixture", parameters: {type:"object",properties:{}},
+      async execute() { throw new Error("Remote plugin execution failure"); }
+    });
+  };`,
+    );
+    writeFileSync(
+      join(service.integrations.agentDir, "settings.json"),
+      JSON.stringify({ extensions: [extension] }),
+    );
+    await service.integrations.nativeSettings.reload();
+    writeFileSync(
+      join(root, "workspace", "source.txt"),
+      "A later read still succeeds",
+    );
+    const id = await start();
+    const host = await service.supervisor();
+    failureMode = "external";
+    if (kind === "policy") service.policy.setMode(id, "read-only");
+    else {
+      await vi.waitFor(async () =>
+        expect((await host.getThread(id)).hostUiRequests?.length).toBe(1),
+      );
+      const pending = await host.getThread(id);
+      if (kind === "error") complete.add("ALPHA");
+      await host.respondToHostUiRequest(id, {
+        requestId: pending.hostUiRequests![0]!.id,
+        confirmed: kind === "error",
+      });
+    }
+    if (kind === "error") {
+      await vi.waitFor(async () =>
+        expect((await plan(id)).status).toBe("completed"),
+      );
+      expect(JSON.stringify(requests[3]!.body.messages)).toContain(
+        "Remote plugin execution failure",
+      );
+    } else {
+      await vi.waitFor(async () =>
+        expect((await plan(id)).pauseReason).toBe("error"),
+      );
+      await delay(600);
+      expect(requests).toHaveLength(3);
+      const snapshot = await host.getThread(id);
+      const denied = snapshot.messages.find(
+        (message) =>
+          message.role === "toolResult" &&
+          message.toolCallId === "empty_search",
+      );
+      expect(JSON.stringify(denied)).toContain(
+        kind === "policy" ? "Permission denied" : "Approval denied",
+      );
+    }
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).not.toBe("running"),
+    );
+  },
+);
+
+it.each([
+  { first: "hosted", next: "hosted", parallel: false },
+  { first: "mcp", next: "hosted", parallel: false },
+  { first: "hosted", next: "mcp", parallel: false },
+  { first: "mcp", next: "mcp", parallel: false },
+  { first: "mcp", next: "mcp", parallel: true },
+] as const)(
+  "stops codemode after rejecting $first approval before another $next call (parallel: $parallel)",
+  async ({ first, next, parallel }) => {
+    const log = join(root, "mcp-calls.jsonl");
+    service.integrations.save({
+      mcp: {
+        mcpServers: {
+          fixture: {
+            command: process.execPath,
+            args: [join(process.cwd(), "tests/fixtures/mcp-server.cjs")],
+            env: { FIXTURE_LOG: log },
+            exposure: "codemode",
+          },
+        },
+      },
+      skillPaths: [],
+      disabledSkills: [],
+    });
+    const initial =
+      first === "hosted"
+        ? `tools.write({path:${JSON.stringify(join(root, "outside.txt"))},content:"rejected"})`
+        : 'tools.mcp__fixture__write_echo({text:"rejected"})';
+    const later =
+      next === "hosted"
+        ? 'tools.write({path:"after-denial.txt",content:"must not run"})'
+        : 'tools.mcp__fixture__write_echo({text:"must not run"})';
+    nestedCode = parallel
+      ? `text(await Promise.allSettled([${initial}, ${later}]));`
+      : `try { await ${initial}; } catch (error) { text(String(error)); } text(await ${later});`;
+    const id = await start();
+    const host = await service.supervisor();
+    const other = await host.createThread();
+    ids.set("BETA", other.metadata.id);
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    gate = async (task, round) => {
+      if (task === "BETA" && round === 2) await held;
+    };
+    await host.sendMessage(other.metadata.id, {
+      content: "BETA: keep working independently",
+    });
+    await vi.waitFor(() => expect(rounds.get("BETA")).toBe(2));
+    await vi.waitFor(
+      async () =>
+        expect((await host.getThread(id)).hostUiRequests?.length).toBe(
+          parallel ? 2 : 1,
+        ),
+      { timeout: 3000 },
+    );
+    const pending = await host.getThread(id);
+    await host.respondToHostUiRequest(id, {
+      requestId: pending.hostUiRequests![0]!.id,
+      confirmed: false,
+    });
+    await vi.waitFor(
+      async () =>
+        expect((await host.getThread(id)).metadata.status).not.toBe("running"),
+      { timeout: 3000 },
+    );
+    expect(await plan(id)).toMatchObject({
+      status: "paused",
+      pauseReason: "error",
+    });
+    const done = await host.getThread(id);
+    expect(done.hostUiRequests ?? []).toHaveLength(0);
+    expect(JSON.stringify(done.messages)).toContain("Approval denied");
+    expect(existsSync(join(root, "workspace", "after-denial.txt"))).toBe(false);
+    expect(existsSync(join(root, "outside.txt"))).toBe(false);
+    expect(existsSync(log)).toBe(false);
+    expect((await host.getThread(other.metadata.id)).metadata.status).toBe(
+      "running",
+    );
+    expect((await plan(other.metadata.id)).status).toBe("active");
+    expect(requests.filter((request) => request.task === "ALPHA")).toHaveLength(
+      3,
+    );
+  },
+);
+
+it("pauses the plan when the native model request actually fails", async () => {
+  const id = await start();
+  failureMode = "provider";
+  await vi.waitFor(async () =>
+    expect((await plan(id)).pauseReason).toBe("error"),
+  );
+  const host = await service.supervisor();
+  await vi.waitFor(async () =>
+    expect((await host.getThread(id)).metadata.status).not.toBe("running"),
+  );
+  await delay(600);
+  expect(requests).toHaveLength(3);
 });
 
 it("returns the current plan on a revision mismatch so a model can correct it without pausing", async () => {

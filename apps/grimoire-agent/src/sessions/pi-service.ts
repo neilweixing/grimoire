@@ -176,6 +176,7 @@ export class PiService {
       this.workspace,
       this.policy,
       this.audit,
+      (id) => this.onPermissionDenied(id),
     );
   }
   execution(threadId?: string) {
@@ -191,13 +192,17 @@ export class PiService {
       fullAccessAvailable: this.policy.allowFullAccess,
     };
   }
+  private onPermissionDenied(id: string) {
+    if (this.extensions.onPermissionDenied(id))
+      this.policy.cancelPendingApprovals(id);
+  }
   private defaultPermissionMode(): PermissionMode {
     const mode = this.options.defaultPermissionMode?.() ?? "workspace";
     return mode === "full" && !this.policy.allowFullAccess ? "workspace" : mode;
   }
   private executorFor = (mode: PermissionMode) =>
     mode === "full" ? this.fullExecutor : this.executor;
-  private tools() {
+  private tools(isCurrent = () => true) {
     return createHostedTools({
       workspace: this.workspace,
       skills: this.skills,
@@ -205,6 +210,9 @@ export class PiService {
       executorFor: this.executorFor,
       audit: this.audit,
       browser: this.options.browser,
+      onPermissionDenied: (id) => {
+        if (isCurrent()) this.onPermissionDenied(id);
+      },
     });
   }
   async supervisor(): Promise<GrimoireThreadSupervisor> {
@@ -513,7 +521,7 @@ export class PiService {
             await reload(options);
           };
           await resourceLoader.reload();
-          const tools = this.tools();
+          const tools = this.tools(isCurrent);
           return {
             settingsManager,
             resourceLoader,

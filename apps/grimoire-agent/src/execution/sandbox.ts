@@ -21,7 +21,7 @@ import {
   type BashOperations,
 } from "@earendil-works/pi-coding-agent";
 import { wrapSandboxCommand } from "./sandbox-runtime.js";
-import { PolicyError } from "./policy-error.js";
+import { PermissionDeniedError, PolicyError } from "./policy-error.js";
 
 export type SandboxAccess = {
   readOnly?: boolean;
@@ -119,13 +119,17 @@ export class NativeSandboxExecutor implements SandboxExecutor {
       !inside(this.root, absolute) &&
       !this.accessScope.writePaths?.some((entry) => inside(entry, absolute))
     )
-      throw new PolicyError("Path is outside the configured workspace.");
+      throw new PermissionDeniedError(
+        "Path is outside the configured workspace.",
+      );
     try {
       const info = await lstat(absolute);
       if (!this.unrestricted && info.isFile() && info.nlink > 1)
-        throw new PolicyError("Linked files require explicit approval.");
+        throw new PermissionDeniedError(
+          "Linked files require explicit approval.",
+        );
       if (!info.isDirectory() && !info.isFile())
-        throw new PolicyError("Special files are not allowed.");
+        throw new PermissionDeniedError("Special files are not allowed.");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -153,7 +157,9 @@ export class NativeSandboxExecutor implements SandboxExecutor {
   }
   async writeFile(path: string, content: string) {
     if (this.accessScope.readOnly)
-      throw new PolicyError("File writes are disabled in read-only mode.");
+      throw new PermissionDeniedError(
+        "File writes are disabled in read-only mode.",
+      );
     if (Buffer.byteLength(content) > 1024 * 1024)
       throw new PolicyError("File exceeds the 1 MiB write limit.");
     const safe = await this.checkPath(path);
@@ -163,7 +169,9 @@ export class NativeSandboxExecutor implements SandboxExecutor {
   }
   async mkdir(path: string) {
     if (this.accessScope.readOnly)
-      throw new PolicyError("File writes are disabled in read-only mode.");
+      throw new PermissionDeniedError(
+        "File writes are disabled in read-only mode.",
+      );
     await mkdir(await this.checkPath(path), { recursive: true });
   }
   async access(path: string) {

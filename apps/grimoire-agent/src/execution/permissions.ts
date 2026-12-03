@@ -13,7 +13,7 @@ import type { PermissionMode } from "@grimoire/core";
 import { NetworkConfigSchema } from "@anthropic-ai/sandbox-runtime";
 import { canonicalPath, type SandboxExecutor } from "./sandbox.js";
 
-import { PolicyError } from "./policy-error.js";
+import { PermissionDeniedError, PolicyError } from "./policy-error.js";
 export { PolicyError } from "./policy-error.js";
 export const executionContext = new AsyncLocalStorage<SandboxExecutor>();
 
@@ -62,6 +62,9 @@ export class PermissionPolicy {
     const change = this.changes.get(threadId);
     this.changes.delete(threadId);
     change?.abort();
+  }
+  cancelPendingApprovals(threadId: string) {
+    this.invalidate(threadId);
   }
   setMode(threadId: string, mode: PermissionMode, acknowledged = false) {
     if (mode === "full" && (!this.allowFullAccess || !acknowledged))
@@ -167,6 +170,7 @@ export function protectTool<T extends HostedTool>(
   executorFor: (mode: PermissionMode) => SandboxExecutor,
   audit: AuditLog,
   checkReadPath?: (path: string) => Promise<string | undefined>,
+  onPermissionDenied?: (threadId: string) => void,
 ): T {
   return {
     ...tool,
@@ -183,7 +187,7 @@ export function protectTool<T extends HostedTool>(
         signal?.throwIfAborted();
         let decision = policy.decide(threadId, tool.name);
         if (decision === "deny")
-          throw new PolicyError(
+          throw new PermissionDeniedError(
             `Permission denied: ${tool.name} in ${mode} mode.`,
           );
         if (
@@ -235,7 +239,7 @@ export function protectTool<T extends HostedTool>(
           ),
         );
         if (mode === "read-only" && (network || writePaths.length))
-          throw new PolicyError(
+          throw new PermissionDeniedError(
             "Read-only mode does not allow network access or additional write paths.",
           );
         let target: string | undefined;
@@ -290,9 +294,13 @@ export function protectTool<T extends HostedTool>(
               },
             ));
           if (permissionChange.aborted)
-            throw new PolicyError("Permission mode changed. Please retry.");
+            throw new PermissionDeniedError(
+              "Permission mode changed. Please retry.",
+            );
           if (!approved)
-            throw new PolicyError("Approval denied, cancelled, or expired.");
+            throw new PermissionDeniedError(
+              "Approval denied, cancelled, or expired.",
+            );
           log("approved");
         }
         signal?.throwIfAborted();
@@ -315,7 +323,9 @@ export function protectTool<T extends HostedTool>(
             writePaths,
           });
         if (permissionChange.aborted || policy.mode(threadId) !== mode)
-          throw new PolicyError("Permission mode changed. Please retry.");
+          throw new PermissionDeniedError(
+            "Permission mode changed. Please retry.",
+          );
         // An executing tool keeps its captured executor and original run signal.
         const result = await executionContext.run(executor, () =>
           tool.execute(id, args, signal, update, ctx),
@@ -324,6 +334,8 @@ export function protectTool<T extends HostedTool>(
         return result;
       } catch (error) {
         log(error instanceof PolicyError ? "denied" : "failed");
+        if (error instanceof PermissionDeniedError && !signal?.aborted)
+          onPermissionDenied?.(threadId);
         throw error;
       }
     },
