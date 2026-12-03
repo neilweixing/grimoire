@@ -62,6 +62,8 @@ Pi stores and refreshes OAuth credentials in `provider-auth.json` beside the pro
 
 Project files and chat history stay on your computer. Prompts, code, and tool results included in a request are sent to your selected model provider; connected tools may also send data to their configured services. Provider keys are stored locally, outside your source folders.
 
+Grimoire sets `PI_CODING_AGENT_DIR` to `~/.grimoire/agent/` before loading plugins, replacing Pi's default `~/.pi/agent/` while preserving the remaining path. On Windows this is `%USERPROFILE%\.grimoire\agent\`; custom desktop profiles use their own `agent/` directory. Plugins that use Pi's `getAgentDir()` or honor `PI_CODING_AGENT_DIR` follow this location. For example, current pi-mem stores `~/.pi/agent/memory/` under `~/.grimoire/agent/memory/` instead. An explicitly set `PI_CODING_AGENT_DIR` or a plugin-specific path such as `PI_MEMORY_DIR` takes precedence for plugins that support it. Plugin installation and existing Grimoire configuration locations are unchanged. Plugins that hard-code `~/.pi` or project-relative `.pi/` paths need their own configuration or upstream support. Existing files under `~/.pi` are not migrated automatically.
+
 Deleting a project from Grimoire removes its chats and application data while keeping the local source folder.
 
 ## Run from source
