@@ -148,6 +148,38 @@ Each workspace is bound to one existing local folder on the Agent server. The si
 
 Workspace separation is an application boundary for one local user, not multi-user account isolation. Explicitly acknowledged full access allows tools to leave their workspace.
 
+## Markdown rendering
+
+Chat text uses `@assistant-ui/react-markdown` and its public component and plugin
+hooks in `apps/grimoire-web/src/chat/markdown.tsx`. CommonMark and GFM include
+tables, task lists, strikethrough, autolinks, and footnotes. Sanitized IDs retain
+working fragment links and accessible footnote references.
+
+Code fences have one shared frame with a language label and a copy action that
+copies the original code, including whitespace and newlines. Shiki loads on demand
+and uses GitHub Light or One Dark Pro tokens; unknown languages retain plain text.
+`diff` and `patch` fences use a side-by-side view with old/new file names, real
+line numbers, context, and aligned additions/deletions. Complete multi-file patches
+and small +/- snippets are supported; incomplete, malformed, or non-text patches
+retain their raw source. Narrow panes scroll without widening the application.
+
+`remark-math` and `rehype-katex` render inline and display formulas with bundled
+KaTeX CSS/fonts. Pi-independent Markdown preprocessing normalizes LaTeX bracket
+delimiters and model math tags while leaving currency and code unchanged. KaTeX
+trust remains disabled. `rehype-raw` parses HTML, then `rehype-sanitize` removes
+unsafe elements, event handlers, styles, and URLs before math rendering.
+
+Mermaid loads on demand for `mermaid` fences. Streaming diagrams keep their source
+until the reply settles; successful diagrams expose their source in a disclosure,
+and errors retain readable source. Rendering is serialized because Mermaid has
+global configuration, with per-diagram appearance and stale-response guards.
+Strict security is enabled, and diagram configuration cannot override security,
+sanitization, or application theme CSS. Code, SVGs, and fonts remain local assets.
+
+The chat main panel and browser drawer share `--content-background`. Project
+selection uses `--nav-selected`; chat selection uses the lighter neutral
+`--chat-selected` in both appearances, including the floating Projects panel.
+
 ## Task planning
 
 The agent is guided to use `update_plan` when multiple substantial outcomes or
@@ -194,9 +226,14 @@ Provider connections and temporary state use instance-specific resource IDs, so
 late cleanup of a stopped native session cannot close its replacement's resources.
 Persisted chat IDs, history, model configuration, and credentials remain shared
 through Pi's native APIs.
-Automatic continuation also pauses on blocked steps, errors/denied tools, repeated lack of
-step-status progress, or its run limit. Completion reflects the agent's report
-and should be backed by the actual verification results shown in the conversation.
+Blocked steps and tool execution or permission failures pause the plan and stop
+the current Pi run together. The pause reason is preserved until the user resumes
+or sends a new request. Ordinary shell exit codes (1–125), including searches with
+no matches, remain error results for the model to interpret and recover from;
+permission diagnostics, launch failures, signals, and timeouts still stop work.
+Automatic continuation also pauses after repeated lack of step-status progress
+or its run limit. Completion reflects the agent's report and should be backed by
+the actual verification results shown in the conversation.
 
 Application-owned extensions are registered under
 [`apps/grimoire-agent/src/extensions/`](../apps/grimoire-agent/src/extensions/README.md),

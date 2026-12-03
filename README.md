@@ -18,6 +18,15 @@ Grimoire is a desktop coding agent for working on local projects through convers
 - **Use the built-in browser.** Preview local apps and let the agent navigate and interact with pages in the desktop app.
 - **Make it comfortable.** Use English or Simplified Chinese, with light and dark appearances.
 
+Searches with no matches let the agent continue working. When a blocked plan step
+or a tool execution or permission failure pauses a task, the current run stops too;
+use Continue or send a new request to resume.
+
+Replies support syntax-highlighted code with per-block copying, side-by-side
+`diff`/`patch` blocks, mathematical formulas, Mermaid diagrams, tables, task lists,
+footnotes, and filtered HTML such as collapsible details. Code and diagrams adapt
+to the selected appearance; diagram source stays available for copying.
+
 ## Download
 
 Get the desktop app from [GitHub Releases](https://github.com/neilweixing/grimoire/releases).
@@ -39,7 +48,7 @@ You can attach local files, select Skills, and send follow-up instructions while
 
 The desktop layout keeps the permanent sidebar against the window edge and joins the toolbar and body into one content surface with coordinated leading corners. Navigation uses accent-colored icons and semibold current items. Native macOS window controls and title-bar dragging remain available.
 
-With the sidebar collapsed, hover over the Projects icon to browse projects and their chats in a floating sidebar. It fills the available height with 8px top and bottom margins and rounded corners, keeping clear of the macOS title bar. Its leading edge stays 5px beyond the collapsed icon rail, with a transparent pointer bridge across the gap. Moving into the panel keeps it open; leaving closes it after a short delay. Press Arrow Down on the Projects icon to browse with the keyboard; Escape and clicking outside dismiss the panel. Clicking Projects still expands the sidebar. The logo is decorative and no longer expands the sidebar. Permanent navigation has a deeper background, the floating panel uses a lighter content background, and the current project has a distinct neutral surface; selected chats retain their accent highlight.
+With the sidebar collapsed, hover over the Projects icon to browse projects and their chats in a floating sidebar. It fills the available height with 8px top and bottom margins and rounded corners, keeping clear of the macOS title bar. Its leading edge stays 5px beyond the collapsed icon rail, with a transparent pointer bridge across the gap. Moving into the panel keeps it open; leaving closes it after a short delay. Press Arrow Down on the Projects icon to browse with the keyboard; Escape and clicking outside dismiss the panel. Clicking Projects still expands the sidebar. The logo is decorative and no longer expands the sidebar. Permanent navigation has a deeper background, the floating panel uses a lighter content background, and the current project has a distinct neutral surface. Selected chats use a lighter neutral highlight than their selected project in both appearances. The chat body and right browser drawer share the same background, separated by a border.
 
 ## Use a ChatGPT subscription
 
