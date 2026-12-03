@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  BookOpen,
+  Layers,
   ChevronRight,
   LoaderCircle,
   Pencil,
@@ -323,28 +323,16 @@ export function IntegrationSettings({
                 "integration-card flex items-center gap-[12px] pt-[16px] pr-0 pb-[16px] pl-0 [border-bottom:1px_solid_var(--border)] text-[12px] [&_>_svg]:shrink-0 [&_>_svg]:text-muted"
               }
             >
-              <BookOpen size={17} />
+              <Layers size={16} />
               <div
                 className={
                   "integration-card-info flex-1 min-w-0 [&_strong]:text-ink [&_strong]:font-medium [&_strong]:text-[13px] [&_strong]:leading-[20px] [&_strong]:[overflow-wrap:anywhere] [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-[6px] [&_p]:ml-0 [&_p]:text-text [&_p]:leading-[18px] [&_p]:[overflow-wrap:anywhere] [&_.field-hint]:text-[12px] [&_code]:text-muted [&_code]:text-[12px]"
                 }
               >
                 <strong>{skill.name}</strong>
-                <p
-                  className={"field-hint text-[12px] text-text leading-[18px]"}
-                  title={skill.filePath}
-                >
-                  {skill.filePath}
+                <p className="text-[12px] text-text leading-[18px]">
+                  {skill.description}
                 </p>
-                {!skill.modelInvocable && (
-                  <span
-                    className={
-                      "field-hint text-[12px] text-text leading-[18px]"
-                    }
-                  >
-                    {t("skillExplicitOnly")}
-                  </span>
-                )}
               </div>
               <button
                 className={

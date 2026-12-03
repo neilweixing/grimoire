@@ -99,9 +99,7 @@ it("keeps project Skill snapshots independent while sharing global configuration
     }
     expect(
       (await registry.integrationSnapshot()).skills.map((s) => s.name).sort(),
-    ).toEqual(
-      [...builtinSkillNames, "project-a-skill", "project-b-skill"].sort(),
-    );
+    ).toEqual([]);
     expect(
       (await first.skills.readSkill(realpathSync(firstPath)))?.toString(),
     ).toContain("Fixture instructions");
@@ -120,6 +118,176 @@ it("keeps project Skill snapshots independent while sharing global configuration
   } finally {
     await registry.dispose();
   }
+});
+
+it("lists only user-wide Skills in settings while retaining session Skills", async () => {
+  const project = join(directory, "project");
+  const globalRoot = join(directory, "home", ".agents");
+  const global = skill(
+    join(globalRoot, "skills"),
+    "shared-fixture",
+    "Global content",
+  );
+  skill(join(globalRoot, "skills", "nested"), "nested-fixture");
+  skill(join(globalRoot, "outside-skills"), "outside-fixture");
+  const local = skill(
+    join(project, ".agents", "skills"),
+    "shared-fixture",
+    "Project content",
+  );
+  skill(join(project, ".pi", "skills"), "project-only");
+  const custom = skill(join(directory, "custom"), "custom-fixture");
+  const registry = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      dataDir: join(directory, "data"),
+      workspace: project,
+      globalSkillRoot: globalRoot,
+      systemSkillRoot: join(directory, "system-skills"),
+    },
+  );
+  try {
+    registry.integrations.save({
+      ...registry.integrations.config(),
+      skillPaths: [custom],
+    });
+    const first = await registry.integrationSnapshot();
+    expect(first.skills.map((s) => s.name).sort()).toEqual([
+      "nested-fixture",
+      "shared-fixture",
+    ]);
+    expect(
+      first.skills.find((s) => s.name === "shared-fixture")?.filePath,
+    ).toBe(global);
+    const service = registry.service("default");
+    const choices = await service.availableSkills();
+    expect(choices.find((s) => s.name === "shared-fixture")?.filePath).toBe(
+      realpathSync(local),
+    );
+    expect(choices.map((s) => s.name)).toEqual(
+      expect.arrayContaining([
+        "project-only",
+        "custom-fixture",
+        ...builtinSkillNames,
+      ]),
+    );
+    expect((await registry.integrationSnapshot()).skills).toEqual(first.skills);
+    await registry.changeIntegrations(() =>
+      registry.integrations.save({
+        ...registry.integrations.config(),
+        disabledSkills: ["shared-fixture"],
+      }),
+    );
+    expect(
+      (await registry.integrationSnapshot()).skills.find(
+        (s) => s.name === "shared-fixture",
+      )?.enabled,
+    ).toBe(false);
+    expect((await service.availableSkills()).map((s) => s.name)).not.toContain(
+      "shared-fixture",
+    );
+    expect(readFileSync(global, "utf8")).toContain("Global content");
+  } finally {
+    await registry.dispose();
+  }
+});
+
+it("uses flat global Markdown Skills in settings, the picker, and native commands", async () => {
+  const globalRoot = join(directory, "home", ".agents");
+  const skillDir = join(globalRoot, "skills");
+  mkdirSync(skillDir, { recursive: true });
+  const path = join(skillDir, "flat.md");
+  writeFileSync(
+    path,
+    "---\nname: flat-fixture\ndescription: Flat global Skill\n---\nFlat global instructions",
+  );
+  const registry = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      dataDir: join(directory, "data"),
+      workspace: join(directory, "project"),
+      globalSkillRoot: globalRoot,
+      systemSkillRoot: join(directory, "system-skills"),
+    },
+  );
+  try {
+    const listed = (await registry.integrationSnapshot()).skills;
+    expect(listed.find((s) => s.name === "flat-fixture")).toMatchObject({
+      filePath: path,
+      enabled: true,
+    });
+    const service = registry.service("default");
+    expect(
+      (await service.availableSkills()).find((s) => s.name === "flat-fixture"),
+    ).toEqual(listed[0]);
+    const supervisor = await service.supervisor();
+    const thread = await supervisor.createThread();
+    await supervisor.sendMessage(thread.metadata.id, {
+      content: "/skill:flat-fixture Task",
+    });
+    const deadline = Date.now() + 5000;
+    while (
+      (await supervisor.getThread(thread.metadata.id)).metadata.status ===
+      "running"
+    ) {
+      if (Date.now() > deadline)
+        throw new Error("Flat Skill fixture did not settle");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const transcript = await supervisor.getThread(thread.metadata.id);
+    expect(
+      JSON.stringify(transcript.messages.find((m) => m.role === "user")),
+    ).toContain("Flat global instructions");
+    await registry.changeIntegrations(() =>
+      registry.integrations.save({
+        ...registry.integrations.config(),
+        disabledSkills: ["flat-fixture"],
+      }),
+    );
+    expect((await registry.integrationSnapshot()).skills[0]?.enabled).toBe(
+      false,
+    );
+    expect((await service.availableSkills()).map((s) => s.name)).not.toContain(
+      "flat-fixture",
+    );
+  } finally {
+    await registry.dispose();
+  }
+});
+
+it("uses the global skills directory as the ignore-rule root in both catalogs", async () => {
+  const integrations = create();
+  const root = integrations.globalSkillRoot;
+  const path = skill(join(root, "skills"), "visible-fixture");
+  skill(join(root, "skills"), "ignored-fixture");
+  writeFileSync(join(root, ".gitignore"), "skills/\n");
+  writeFileSync(join(root, "skills", ".gitignore"), "ignored-fixture/\n");
+  const listed = integrations.skills.globalSkillSnapshot();
+  expect(listed.map((s) => s.name)).toEqual(["visible-fixture"]);
+  const session = await integrations.skills.scan();
+  expect(
+    session.snapshot.find((s) => s.name === "visible-fixture")?.filePath,
+  ).toBe(path);
+  expect(session.snapshot.map((s) => s.name)).not.toContain("ignored-fixture");
+});
+
+it("prefers canonical global Skills over same-named legacy Skills in both catalogs", async () => {
+  const integrations = create();
+  const root = integrations.globalSkillRoot;
+  const canonical = skill(
+    join(root, "skills"),
+    "shared-fixture",
+    "Canonical global instructions",
+  );
+  skill(join(root, "a-legacy"), "shared-fixture", "Legacy global instructions");
+  expect(integrations.skills.globalSkillSnapshot()[0]?.filePath).toBe(
+    canonical,
+  );
+  expect(
+    (await integrations.skills.scan()).snapshot.find(
+      (s) => s.name === "shared-fixture",
+    )?.filePath,
+  ).toBe(canonical);
 });
 
 describe("global Skills", () => {
@@ -226,6 +394,7 @@ describe("global Skills", () => {
   it("loads global Skills with legacy preferences and tolerates a missing folder", async () => {
     const integrations = create();
     expect(existsSync(integrations.globalSkillRoot)).toBe(false);
+    expect(integrations.skills.globalSkillSnapshot()).toEqual([]);
     await integrations.skills.scan();
     expect(integrations.skills.skillSnapshot().map((s) => s.name)).toEqual(
       builtinSkillNames,

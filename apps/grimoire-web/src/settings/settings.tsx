@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
   Plug,
-  BookOpen,
+  Layers,
 } from "lucide-react";
 import {
   type ProviderInput,
@@ -145,7 +145,7 @@ export function Settings({
                 aria-current={section === key ? "page" : undefined}
                 onClick={() => setSection(key)}
               >
-                {key === "mcp" ? <Plug size={17} /> : <BookOpen size={17} />}{" "}
+                {key === "mcp" ? <Plug size={17} /> : <Layers size={17} />}{" "}
                 {t(key === "mcp" ? "mcpSettings" : "skillsSettings")}{" "}
                 <ChevronRight size={14} />
               </button>
