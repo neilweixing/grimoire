@@ -28,6 +28,12 @@ export class BuiltinExtensions implements ExtensionLifecycle {
   onCancel(threadId: string) {
     for (const extension of this.extensions) extension.onCancel?.(threadId);
   }
+  onPermissionDenied(threadId: string) {
+    let paused = false;
+    for (const extension of this.extensions)
+      paused = extension.onPermissionDenied?.(threadId) === true || paused;
+    return paused;
+  }
   onModelChange(threadId: string) {
     for (const extension of this.extensions)
       extension.onModelChange?.(threadId);

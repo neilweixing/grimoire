@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PermissionDeniedError } from "../apps/grimoire-agent/src/execution/policy-error";
 import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/execution/sandbox";
 import {
   AuditLog,
@@ -28,7 +29,7 @@ beforeEach(() => {
   policy = new PermissionPolicy();
 });
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
-function setup(confirm: () => Promise<boolean>) {
+function setup(confirm: () => Promise<boolean>, onDenied = vi.fn()) {
   const execute = vi.fn(
     async (_id: string, args: { path: string; content: string }) => {
       await executionContext.getStore()!.writeFile(args.path, args.content);
@@ -55,6 +56,8 @@ function setup(confirm: () => Promise<boolean>) {
         ? new NativeSandboxExecutor(executor.root, true)
         : executor,
     new AuditLog(join(directory, "audit.jsonl")),
+    undefined,
+    onDenied,
   );
   const ctx = {
     hasUI: true,
@@ -65,7 +68,7 @@ function setup(confirm: () => Promise<boolean>) {
     args: { path: string; content: string },
     signal = new AbortController().signal,
   ) => tool.execute("call-1", args, signal, undefined, ctx as never);
-  return { execute, run, ctx };
+  return { execute, run, ctx, onDenied };
 }
 it("binds approval to a copied argument snapshot and hashes audit data", async () => {
   const args = {
@@ -417,3 +420,40 @@ it("permits real HTTP requests without network declarations and keeps concurrent
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }, 20000);
+
+it("notifies the host only for typed permission denials", async () => {
+  const { run, onDenied } = setup(async () => false);
+  await expect(
+    run({ path: join(directory, "denied.txt"), content: "blocked" }),
+  ).rejects.toBeInstanceOf(PermissionDeniedError);
+  expect(onDenied).toHaveBeenCalledExactlyOnceWith("thread");
+});
+it("does not classify an ordinary tool exception by its wording", async () => {
+  const { execute, run, onDenied } = setup(async () => true);
+  execute.mockRejectedValueOnce(
+    new Error("Permission denied in remote tool output"),
+  );
+  await expect(run({ path: "remote.txt", content: "fixture" })).rejects.toThrow(
+    "Permission denied",
+  );
+  expect(onDenied).not.toHaveBeenCalled();
+});
+it("does not turn a user cancellation into a permission-denial notification", async () => {
+  const { run, onDenied } = setup(async () => false);
+  const controller = new AbortController();
+  controller.abort();
+  await expect(
+    run({ path: "cancelled.txt", content: "fixture" }, controller.signal),
+  ).rejects.toThrow();
+  expect(onDenied).not.toHaveBeenCalled();
+});
+
+it("cancels pending approvals only for the paused chat without changing its mode", () => {
+  const pending = policy.changeSignal("thread");
+  const other = policy.changeSignal("other");
+  policy.cancelPendingApprovals("thread");
+  expect(pending.aborted).toBe(true);
+  expect(other.aborted).toBe(false);
+  expect(policy.mode("thread")).toBe("workspace");
+  expect(policy.changeSignal("thread").aborted).toBe(false);
+});

@@ -11,6 +11,8 @@ export interface BuiltinExtension {
   onUserMessage?(threadId: string): void | (() => void);
   onCancel?(threadId: string): void;
   onModelChange?(threadId: string): void;
+  /** Return true when this denial pauses an active task. */
+  onPermissionDenied?(threadId: string): boolean;
   onReload?(threadId: string, preserveTask?: boolean): void;
   onQueueCleared?(threadId: string): void;
   onSettled?(threadId: string): void;
@@ -22,6 +24,7 @@ export type ExtensionLifecycle = Pick<
   | "onUserMessage"
   | "onCancel"
   | "onModelChange"
+  | "onPermissionDenied"
   | "onReload"
   | "onQueueCleared"
   | "onSettled"

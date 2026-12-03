@@ -2,8 +2,8 @@
 
 Application-owned Pi extensions live here. Register each extension once in
 `index.ts`; keep its tools, state rules, and event handlers in its own directory.
-The host forwards user-message, cancellation, model-change, reload, settled, and
-close boundaries through `lifecycle.ts`. Execution remains in Pi's native agent loop.
+The host forwards user-message, cancellation, model-change, permission-denial,
+reload, settled, and close boundaries through `lifecycle.ts`. Execution remains in Pi's native agent loop.
 
 Extension instances belong to a `PiService`. Conversation state must additionally
 be scoped by Pi session ID. Do not store a mutable active conversation at module
@@ -90,12 +90,20 @@ The implementation is application-owned and does not load or patch that package.
 
 Plans resume only on an explicit user message or Continue action. Restoring a
 session or selecting a model never authorizes execution. Automatic continuation
-stops on cancellation, blocked steps, errors/denied tools, three runs without
-step-status progress, or twenty automatic runs since the last user request.
+stops on cancellation, blocked steps, failed model runs, explicit host permission
+denials, three runs without step-status progress, or twenty automatic runs since
+the last user request.
 Ordinary revisions do not reset those limits. Completion is the model's report
 based on actual execution results, not independent certification by the planner.
 
 A rejected plan update leaves the saved plan unchanged and returns its current
 revision and snapshot so the model can correct the request. These validation
-failures do not pause automatic continuation; execution failures and denied
-actions still do.
+failures and ordinary tool errors do not pause automatic continuation. Tool
+errors retain their native error state so the model can recover. Only typed host
+permission denials trigger the `onPermissionDenied` boundary; exit codes and
+output wording never decide whether the run must stop. Once a permission denial
+pauses the plan, the tool-call hook blocks further calls, including calls nested
+inside codemode, and aborts the native run before they execute. Preserve the
+original denial result before stopping sibling calls. Pausing after a denial
+also revokes the owning chat's outstanding approvals so concurrent codemode calls
+cannot stay pending or execute after a late approval.
