@@ -41,6 +41,10 @@
     --nav-selected: #e7e2da;
     --canvas: #fcfaf7;
     --surface: #fffdf9;
+    --diff-removed-bg: #fff0ee;
+    --diff-removed-text: #9c2a25;
+    --diff-added-bg: #edf7ed;
+    --diff-added-text: #256b35;
     --font-size-sidebar: 13px;
     --font-size-conversation: 14px;
     --line-height-conversation: 24px;
@@ -71,6 +75,10 @@
     --nav-selected: #303640;
     --canvas: #282c34;
     --surface: #2c313a;
+    --diff-removed-bg: #412b30;
+    --diff-removed-text: #f0a3a3;
+    --diff-added-bg: #283b30;
+    --diff-added-text: #a2d6a0;
     --menu-shadow: 0 8px 28px #00000050;
     --switch-thumb: #abb2bf;
     --switch-thumb-on: #1f2329;
