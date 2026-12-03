@@ -301,7 +301,13 @@ function ToolBatch({
         components={assistantParts}
       />
     );
-  const kind = toolActivityKind(tools.at(-1)!.toolName);
+  const pendingTools = tools.filter((tool) =>
+    waiting
+      ? tool.status.type === "requires-action"
+      : tool.status.type === "running",
+  );
+  const latest = pendingTools.at(-1) ?? tools.at(-1)!;
+  const kind = toolActivityKind(latest.toolName);
   const Icon =
     kind === "command"
       ? Terminal
@@ -310,7 +316,6 @@ function ToolBatch({
         : kind === "tool"
           ? Wrench
           : FileText;
-  const latest = tools.at(-1)!;
   const description = summarizeToolActivity(latest.toolName, latest.args);
   const failed = latest.isError || latest.status.type === "incomplete";
   const running = latest.status.type === "running";
@@ -348,9 +353,12 @@ function ToolBatch({
         >
           {label}
         </span>
-        {current && tools.length > 1 && (
+        {current && pendingTools.length > 1 && (
           <span className="shrink-0 text-muted">
-            {t("activityConcurrent").replace("{count}", String(tools.length))}
+            {t("activityConcurrent").replace(
+              "{count}",
+              String(pendingTools.length),
+            )}
           </span>
         )}
         <ChevronRight
@@ -375,26 +383,8 @@ function ToolBatch({
   );
 }
 
-function CurrentActivity({
-  phase,
-  indices,
-  parts,
-}: {
-  phase: ActivityPhase;
-  indices: readonly number[];
-  parts: readonly PartState[];
-}) {
+function CurrentActivity({ phase }: { phase: ActivityPhase }) {
   const { t } = useI18n();
-  if (phase === "settled") return null;
-  if (indices.length)
-    return (
-      <ToolBatch
-        parts={parts}
-        indices={indices}
-        current
-        waiting={phase === "waiting"}
-      />
-    );
   if (phase !== "waiting") return null;
   return (
     <div
@@ -737,10 +727,7 @@ export function AssistantMessage() {
   const parts = useAuiState((state) => state.message.parts);
   const view = splitAssistantActivity(parts, status);
   const copyText = assistantCopyText(parts, status);
-  const history = view.activity.filter(
-    (index) => !view.currentTools.includes(index),
-  );
-  const groups = groupAssistantActivity(parts, history);
+  const groups = groupAssistantActivity(parts, view.activity);
   const dataOnly = useAuiState(
     (state) =>
       state.message.content.length > 0 &&
@@ -789,6 +776,15 @@ export function AssistantMessage() {
                     key={group.indices[0]}
                     indices={group.indices}
                     parts={parts}
+                    current={group.indices.some((index) =>
+                      view.currentTools.includes(index),
+                    )}
+                    waiting={
+                      view.phase === "waiting" &&
+                      group.indices.some((index) =>
+                        view.currentTools.includes(index),
+                      )
+                    }
                     active={
                       view.phase !== "settled" &&
                       view.phase !== "waiting" &&
@@ -814,11 +810,7 @@ export function AssistantMessage() {
               />
             ))}
           </div>
-          <CurrentActivity
-            phase={view.phase}
-            indices={view.currentTools}
-            parts={parts}
-          />
+          {!view.currentTools.length && <CurrentActivity phase={view.phase} />}
           {status?.type === "incomplete" && status.reason === "error" && (
             <div
               className={

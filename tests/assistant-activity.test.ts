@@ -149,18 +149,15 @@ describe("assistant activity presentation", () => {
     ]);
   });
 
-  it("keeps current calls out of completed groups and ignores empty progress", () => {
+  it("groups completed and running calls together and ignores empty progress", () => {
     const parts = [
       tool("one"),
       text("  "),
       tool("two", "step", { result: undefined, status: running }),
     ];
     const view = splitAssistantActivity(parts, running);
-    const history = view.activity.filter(
-      (index) => !view.currentTools.includes(index),
-    );
-    expect(groupAssistantActivity(parts, history)).toEqual([
-      { type: "tools", indices: [0] },
+    expect(groupAssistantActivity(parts, view.activity)).toEqual([
+      { type: "tools", indices: [0, 2] },
     ]);
   });
 
