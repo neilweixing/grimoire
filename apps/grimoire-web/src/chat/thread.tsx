@@ -859,7 +859,6 @@ export function ChatThread({
   const workspace = useWorkspace();
   const aui = useAui();
   const viewport = useRef<HTMLDivElement>(null);
-  const running = useAuiState((state) => state.thread.isRunning);
   const extras = usePiRuntimeExtras();
   const metrics = usePiMetrics();
   const config = extras.metadata.config;
@@ -1031,14 +1030,15 @@ export function ChatThread({
                     settings={currentSettings}
                     thinkingLevel={currentThinking ?? "off"}
                     onThinkingLevelChange={async (level) => {
-                      if (level === "max") {
+                      if (level === "max" || extras.status === "running") {
                         const id = await ensureThread();
                         await workspaceApi(
                           workspace.id,
                           `/pi/threads/${id}/thinking`,
                           { method: "POST", body: JSON.stringify({ level }) },
                         );
-                        await extras.refresh();
+                        // Native thinking events preserve the streaming message.
+                        if (extras.status !== "running") await extras.refresh();
                       } else await extras.setThinkingLevel(level);
                     }}
                     onSelectModel={async (provider, modelId) => {
@@ -1047,7 +1047,6 @@ export function ChatThread({
                     }}
                     onConfigureModel={onConfigureModel}
                     pending={modelPending}
-                    running={running}
                   />
                   <ComposerSendControls disabled={sendDisabled} />
                 </div>

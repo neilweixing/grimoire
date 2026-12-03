@@ -620,7 +620,12 @@ export class PiService {
       );
     // Rebind the latest capabilities before Pi clamps the requested level.
     this.syncProviders();
-    if (provider)
+    const current = this.sessionIntegrations.runtime(threadId)?.model();
+    const latest =
+      provider && this.modelRuntime?.getModel(provider.id, provider.model);
+    // Re-selecting an unchanged model emits a transcript snapshot, which drops
+    // the client's in-flight text. Native thinking events update only metadata.
+    if (provider && JSON.stringify(current) !== JSON.stringify(latest))
       await supervisor.setModel(threadId, {
         provider: provider.id,
         modelId: provider.model,
