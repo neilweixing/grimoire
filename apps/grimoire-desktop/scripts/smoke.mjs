@@ -23,7 +23,7 @@ if (!existsSync(executable))
 mkdirSync(release, { recursive: true });
 const report = resolve(
   release,
-  `smoke-${process.platform}-${process.arch}${process.env.GRIMOIRE_SMOKE_VARIANT === "nsis" ? "-nsis" : ""}.json`,
+  `smoke-${process.platform}-${process.arch}${["msi", "nsis"].includes(process.env.GRIMOIRE_SMOKE_VARIANT) ? `-${process.env.GRIMOIRE_SMOKE_VARIANT}` : ""}.json`,
 );
 const data = mkdtempSync(join(tmpdir(), "grimoire-smoke-"));
 const child = spawn(executable, [], {
