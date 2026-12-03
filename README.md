@@ -11,7 +11,7 @@ Grimoire is a desktop coding agent for working on local projects through convers
 ## What you can do
 
 - **Work on your projects.** Open a local folder and keep separate chats for different tasks. Switch chats while work continues.
-- **Choose your models.** Connect providers with your own API keys, a custom endpoint, or your ChatGPT subscription through OpenAI Codex, then choose a model and its supported thinking depth.
+- **Choose your models.** Connect providers with your own API keys, a custom endpoint, or your ChatGPT subscription through OpenAI Codex, then choose a model and its supported thinking depth, including during execution.
 - **Follow the work.** See progress, inspect tool calls and results, and pause or stop a task. Complex tasks can use a short plan that tracks major phases; clear, localized changes need no plan.
 - **Control access.** Choose Read only, Ask for approval, or Full access, including during a run. Changes apply to subsequent tool calls; running operations keep their current permissions.
 - **Extend your agent.** Connect MCP servers, use project and global Skills, and install Pi plugins.

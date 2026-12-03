@@ -39,11 +39,8 @@ export class SessionIntegrations {
   ) {
     pi.registerCommand(this.controlCommand, {
       description: "Apply host session configuration through native Pi actions",
-      handler: async (args, ctx) => {
-        if (!ctx.isIdle())
-          throw new Error(
-            "Stop the running task before changing its configuration.",
-          );
+      handler: async (args) => {
+        // Pi runs extension commands immediately, including during a live run.
         if (args.startsWith("thinking "))
           pi.setThinkingLevel(thinkingLevelSchema.parse(args.slice(9)));
         else throw new Error("Unknown host session action.");

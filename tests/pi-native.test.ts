@@ -43,6 +43,7 @@ let malformedQuestionOptions: boolean;
 let generationRequests: number;
 let modelRequests: {
   model: string;
+  reasoning_effort?: string;
   messages: { role: string; content: unknown }[];
   tools?: unknown[];
 }[];
@@ -961,6 +962,125 @@ it.each(["response", "approval"] as const)(
           .map((request) => request.model),
       ).toEqual(["test-model", "another-model"]);
     } finally {
+      firstReplyGate = undefined;
+      releaseReply();
+    }
+  },
+);
+
+it.each([
+  { stage: "response", level: "high" },
+  { stage: "approval", level: "high" },
+  { stage: "response", level: "max" },
+  { stage: "approval", level: "max" },
+] as const)(
+  "switches thinking to $level during $stage without interrupting the run",
+  async ({ stage, level }) => {
+    const provider = settings.get("fixture")!;
+    settings.save(
+      {
+        ...provider,
+        modelOverrides: {
+          ...provider.modelOverrides,
+          "test-model": { thinkingLevels: ["off", "high", "max"] },
+        },
+      },
+      provider.id,
+    );
+    let releaseReply = () => {};
+    if (stage === "response")
+      firstReplyGate = new Promise<void>((resolve) => {
+        releaseReply = resolve;
+      });
+    const host = await service.supervisor();
+    const thread = await host.createThread();
+    const other = await host.createThread();
+    const id = thread.metadata.id;
+    const events: string[] = [];
+    const unsubscribe = host.subscribe(id, (event) => {
+      events.push(event.type);
+    });
+    try {
+      await host.sendMessage(id, { content: "write approved.txt" });
+      const pending = await waitFor(
+        () => host.getThread(id),
+        (value) =>
+          stage === "response"
+            ? generationRequests === 1
+            : Boolean(value.hostUiRequests?.length),
+      );
+      const before = events.length;
+      const response = await piRoutes(() => service).request(
+        `/threads/${id}/thinking`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ level }),
+        },
+      );
+      expect(response.status).toBe(204);
+      const changed = await host.getThread(id);
+      expect(changed.metadata.status).toBe("running");
+      expect(changed.metadata.config?.thinkingLevel).toBe(level);
+      expect(changed.messages).toEqual(pending.messages);
+      expect(changed.metadata.queuedMessages).toEqual(
+        pending.metadata.queuedMessages,
+      );
+      expect(changed.hostUiRequests).toEqual(pending.hostUiRequests);
+      expect(events.slice(before)).not.toContain("agent_end");
+      expect(events.slice(before)).not.toContain("snapshot");
+      expect(events.slice(before)).toContain("thinking_level_changed");
+      expect(
+        (await host.getThread(other.metadata.id)).metadata.config
+          ?.thinkingLevel,
+      ).toBe("off");
+      const unsupported = await piRoutes(() => service).request(
+        `/threads/${id}/thinking`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ level: "low" }),
+        },
+      );
+      expect(unsupported.status).toBe(403);
+      expect((await host.getThread(id)).metadata.config?.thinkingLevel).toBe(
+        level,
+      );
+      firstReplyGate = undefined;
+      releaseReply();
+      const approval = await waitFor(
+        () => host.getThread(id),
+        (value) => Boolean(value.hostUiRequests?.length),
+      );
+      await host.respondToHostUiRequest(id, {
+        requestId: approval.hostUiRequests![0]!.id,
+        confirmed: true,
+      });
+      const done = await waitFor(
+        () => host.getThread(id),
+        (value) => value.metadata.status === "idle",
+      );
+      expect(done.lastError).toBeUndefined();
+      expect(readFileSync(join(directory, "approved.txt"), "utf8")).toBe(
+        "Approved code",
+      );
+      const requests = modelRequests.filter((request) => request.tools?.length);
+      expect(requests).toHaveLength(2);
+      expect(requests[0]!.reasoning_effort).toBeUndefined();
+      expect(requests[1]!.reasoning_effort).toBe(level);
+      await service.dispose();
+      service = new PiService(settings, {
+        systemSkillRoot: join(directory, "system-skills"),
+        globalSkillRoot: join(directory, "home-agents"),
+        dataDir: join(directory, "pi"),
+        workspace: join(directory, "workspace"),
+      });
+      expect(
+        (await (await service.supervisor()).getThread(id)).metadata.config
+          ?.thinkingLevel,
+      ).toBe(level);
+    } finally {
+      unsubscribe();
       firstReplyGate = undefined;
       releaseReply();
     }

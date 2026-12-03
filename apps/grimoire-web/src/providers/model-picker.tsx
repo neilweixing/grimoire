@@ -34,7 +34,6 @@ export function ModelPicker({
   onSelectModel,
   onConfigureModel,
   pending,
-  running = false,
 }: {
   settings: ProviderSettings;
   thinkingLevel: ThinkingLevel;
@@ -42,7 +41,6 @@ export function ModelPicker({
   onSelectModel: (providerId: string, model: string) => Promise<void>;
   onConfigureModel: () => void;
   pending: boolean;
-  running?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -190,7 +188,7 @@ export function ModelPicker({
               <Menu.Item
                 className="thinking-menu-trigger"
                 data-model-page="thinking"
-                disabled={isDemo || busy || running || !levels.length}
+                disabled={isDemo || busy || !levels.length}
                 onSelect={(event) => {
                   event.preventDefault();
                   navigate("thinking");
@@ -291,7 +289,7 @@ export function ModelPicker({
                       <Menu.RadioItem
                         key={level}
                         value={level}
-                        disabled={busy || running}
+                        disabled={busy}
                         onSelect={(event) => {
                           event.preventDefault();
                           void select(() => onThinkingLevelChange(level));

@@ -796,12 +796,10 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     });
   }
   override async setThinkingLevel(threadId: string, level: ThinkingLevel) {
-    const native = this.host(threadId).native;
+    const host = this.host(threadId);
+    while (host.reloading) await host.reloading;
+    const native = host.native;
     if (level !== "max") return native.setThinkingLevel(threadId, level);
-    if ((await native.getThread(threadId)).metadata.status === "running")
-      throw new Error(
-        "Stop the running task before changing its configuration.",
-      );
     await native.sendMessage(threadId, {
       content: "/" + this.controlCommand + " thinking max",
     });

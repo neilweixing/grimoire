@@ -10,7 +10,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const settings: ProviderSettings = {
   activeProviderId: "fixture",
   activeModel: "model-a",
-  thinkingLevels: ["off", "high"],
+  thinkingLevels: ["off", "high", "max"],
   providers: [
     {
       id: "fixture",
@@ -29,7 +29,10 @@ afterEach(async () => {
   container?.remove();
   root = undefined;
 });
-async function render(select = vi.fn(async () => {})) {
+async function render(
+  select = vi.fn(async () => {}),
+  think = vi.fn(async (_level: string) => {}),
+) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -39,11 +42,10 @@ async function render(select = vi.fn(async () => {})) {
         <ModelPicker
           settings={settings}
           thinkingLevel="off"
-          onThinkingLevelChange={() => {}}
+          onThinkingLevelChange={think}
           onSelectModel={select}
           onConfigureModel={() => {}}
           pending={false}
-          running
         />
       </I18nProvider>,
     ),
@@ -57,7 +59,7 @@ async function render(select = vi.fn(async () => {})) {
   });
   return trigger;
 }
-it("allows selecting a model during execution while keeping thinking changes disabled", async () => {
+it("allows selecting a model during execution", async () => {
   const select = vi.fn(async () => {});
   const trigger = await render(select);
   expect(trigger.disabled).toBe(false);
@@ -65,7 +67,7 @@ it("allows selecting a model during execution while keeping thinking changes dis
     document
       .querySelector('[data-model-page="thinking"]')
       ?.getAttribute("aria-disabled"),
-  ).toBe("true");
+  ).not.toBe("true");
   const models = document.querySelector<HTMLElement>(
     '[data-model-page="models"]',
   )!;
@@ -96,4 +98,74 @@ it("retains a failed running selection for retry without closing the menu", asyn
   );
   expect(document.querySelector('[role="menu"]')).not.toBeNull();
   expect(container.textContent).toContain("model-a");
+});
+
+it.each(["high", "max"])(
+  "allows selecting %s thinking during execution",
+  async (level) => {
+    const think = vi.fn(async (_level: string) => {});
+    const trigger = await render(undefined, think);
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>('[data-model-page="thinking"]')!
+        .click(),
+    );
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ].find((el) => el.textContent?.toLowerCase() === level)!;
+    expect(option.getAttribute("aria-disabled")).not.toBe("true");
+    await act(async () => option.click());
+    expect(think).toHaveBeenCalledWith(level);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+  },
+);
+it("retains failed thinking selection for retry", async () => {
+  const think = vi.fn(async () => {
+    throw new Error("Thinking unavailable");
+  });
+  await render(undefined, think);
+  await act(async () =>
+    document
+      .querySelector<HTMLElement>('[data-model-page="thinking"]')!
+      .click(),
+  );
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+  ].find((el) => el.textContent === "High")!;
+  await act(async () => option.click());
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "Thinking unavailable",
+  );
+  expect(document.querySelector('[role="menu"]')).not.toBeNull();
+});
+
+it("blocks duplicate changes while thinking selection is pending", async () => {
+  let finish = () => {};
+  const think = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  try {
+    await render(undefined, think);
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>('[data-model-page="thinking"]')!
+        .click(),
+    );
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ].find((el) => el.textContent === "High")!;
+    await act(async () => option.click());
+    expect(think).toHaveBeenCalledTimes(1);
+    expect(option.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => option.click());
+    expect(think).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  } finally {
+    await act(async () => finish());
+  }
 });

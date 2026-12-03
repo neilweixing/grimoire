@@ -1140,6 +1140,79 @@ it("switches models during an active plan without pausing its continuation", asy
   expect(requests[2]!.body.model).toBe("model-b");
 });
 
+it.each([
+  { level: "high", stop: false },
+  { level: "max", stop: false },
+  { level: "off", stop: false },
+  { level: "max", stop: true },
+] as const)(
+  "switches thinking to $level during an active plan and preserves manual stop ($stop)",
+  async ({ level, stop }) => {
+    const provider = settings.get("fixture")!;
+    settings.save(
+      {
+        ...provider,
+        modelOverrides: {
+          "model-a": { thinkingLevels: ["off", "high", "max"] },
+        },
+      },
+      provider.id,
+    );
+    const host = await service.supervisor();
+    const thread = await host.createThread();
+    const id = thread.metadata.id;
+    ids.set("ALPHA", id);
+    if (level === "off") await service.setThinking(id, "high");
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    gate = async (_task, round) => {
+      if (round === 2) await pending;
+    };
+    await host.sendMessage(id, { content: "ALPHA: finish this task" });
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    const saved = await plan(id);
+    expect(saved.status).toBe("active");
+    const response = await piRoutes(() => service).request(
+      `/threads/${id}/thinking`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ level }),
+      },
+    );
+    expect(response.status).toBe(204);
+    expect(await plan(id)).toMatchObject({
+      id: saved.id,
+      steps: saved.steps,
+      status: "active",
+    });
+    expect((await host.getThread(id)).metadata.status).toBe("running");
+    if (stop) await host.cancelRun(id);
+    complete.add("ALPHA");
+    release?.();
+    await vi.waitFor(async () =>
+      expect((await host.getThread(id)).metadata.status).toBe("idle"),
+    );
+    if (stop) {
+      await delay(350);
+      expect(await plan(id)).toMatchObject({
+        status: "paused",
+        pauseReason: "stopped",
+      });
+      expect(requests).toHaveLength(2);
+    } else {
+      expect((await plan(id)).status).toBe("completed");
+      expect(requests[1]!.body.reasoning_effort).toBe(
+        level === "off" ? "high" : undefined,
+      );
+      expect(requests[2]!.body.reasoning_effort).toBe(
+        level === "off" ? undefined : level,
+      );
+    }
+  },
+);
+
 it("keeps the plan on model change and continues only after an explicit user action", async () => {
   const id = await start();
   const host = await service.supervisor();

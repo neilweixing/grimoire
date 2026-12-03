@@ -248,7 +248,6 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
       .object({ level: thinkingLevelSchema })
       .strict()
       .parse(await c.req.json());
-    await idle(c.req.param("id"), c);
     await service(c).setThinking(c.req.param("id"), level);
     return c.body(null, 204);
   });
