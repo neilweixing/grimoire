@@ -151,7 +151,7 @@ export function ProjectNavigation({
       <button
         ref={trigger}
         type="button"
-        className="icon-button inline-flex items-center justify-center shrink-0 w-[40px] h-[40px] rounded-[9px] bg-transparent text-accent hover:bg-accent-soft aria-expanded:bg-accent-soft"
+        className="icon-button inline-flex items-center justify-center shrink-0 w-[40px] h-[40px] rounded-[9px] bg-transparent text-accent hover:bg-nav-hover aria-expanded:bg-nav-hover"
         aria-label={t("projects")}
         aria-haspopup="dialog"
         aria-controls={open ? id : undefined}
@@ -196,7 +196,7 @@ export function ProjectNavigation({
               {workspaces.map((workspace) => (
                 <div key={workspace.id}>
                   <div
-                    className={`flex items-center rounded-[8px] ${workspace.id === currentWorkspaceId ? "bg-nav-selected" : "bg-canvas hover:bg-accent-soft focus-within:bg-accent-soft"}`}
+                    className={`flex items-center rounded-[8px] ${workspace.id === currentWorkspaceId ? "bg-nav-selected" : "bg-transparent hover:bg-nav-hover focus-within:bg-nav-hover"}`}
                   >
                     <button
                       type="button"
@@ -270,7 +270,7 @@ export function ProjectNavigation({
               {!workspaces.length && onAddProject && (
                 <button
                   type="button"
-                  className="w-full rounded-[8px] bg-transparent px-[12px] py-[8px] text-left text-ink text-[13px] leading-[20px] aria-[current=page]:font-semibold hover:bg-accent-soft"
+                  className="w-full rounded-[8px] bg-transparent px-[12px] py-[8px] text-left text-ink text-[13px] leading-[20px] aria-[current=page]:font-semibold hover:bg-nav-hover"
                   onClick={() => {
                     dismiss();
                     onAddProject();

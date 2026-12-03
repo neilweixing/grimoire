@@ -449,7 +449,7 @@ function WorkspaceApp({
             {recent.map((conversation) => (
               <div
                 key={conversation.id}
-                className="chat-item group/chat-row flex rounded-[6px] mt-[1px] mr-0 mb-[1px] ml-0 text-ink hover:bg-accent-soft [&:has(:focus-visible)]:bg-accent-soft"
+                className="chat-item group/chat-row flex rounded-[6px] mt-[1px] mr-0 mb-[1px] ml-0 text-ink hover:bg-nav-hover [&:has(:focus-visible)]:bg-nav-hover"
               >
                 <button
                   className={
