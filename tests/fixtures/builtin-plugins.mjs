@@ -191,6 +191,74 @@ try {
   const { metadata } = await host.createThread();
   const id = metadata.id;
   const sibling = await host.createThread();
+  // Installing and enabling Memory authorizes its own storage in every chat mode.
+  for (const mode of ["workspace", "read-only"]) {
+    service.policy.setMode(id, mode);
+    calls = [
+      { name: "scratchpad", args: { action: "add", text: `Remember ${mode}` } },
+      { name: "memory_read", args: { target: "scratchpad" } },
+      {
+        name: "memory_write",
+        args: { target: "long_term", content: `Approval fixture ${mode}` },
+      },
+      { name: "memory_status", args: {} },
+      { name: "memory_search", args: { query: "fixture" } },
+      { name: "memory_forget", args: { match: `Approval fixture ${mode}` } },
+    ];
+    await host.sendMessage(id, { content: `Use Memory in ${mode} mode` });
+    await waitFor(async () => {
+      const snapshot = await host.getThread(id);
+      assert.equal(snapshot.hostUiRequests?.length ?? 0, 0);
+      return snapshot.metadata.status !== "running";
+    });
+    assert.ok(
+      readFileSync(join(memory, "SCRATCHPAD.md"), "utf8").includes(
+        `Remember ${mode}`,
+      ),
+    );
+    assert.ok(
+      !readFileSync(join(memory, "MEMORY.md"), "utf8").includes(
+        `Approval fixture ${mode}`,
+      ),
+    );
+    const records = readdirSync(join(memory, "recovery")).map((file) =>
+      JSON.parse(readFileSync(join(memory, "recovery", file), "utf8")),
+    );
+    const recovery = records.find((record) =>
+      record.removedContent.some((entry) =>
+        entry.includes(`Approval fixture ${mode}`),
+      ),
+    );
+    assert.ok(recovery);
+    calls = [{ name: "memory_restore", args: { recoveryId: recovery.id } }];
+    await host.sendMessage(id, { content: "Restore the fixture memory" });
+    await waitFor(async () => {
+      const snapshot = await host.getThread(id);
+      assert.equal(snapshot.hostUiRequests?.length ?? 0, 0);
+      return snapshot.metadata.status !== "running";
+    });
+    assert.ok(
+      readFileSync(join(memory, "MEMORY.md"), "utf8").includes(
+        `Approval fixture ${mode}`,
+      ),
+    );
+  }
+  // Web access remains subject to the existing external-tool approval policy.
+  service.policy.setMode(id, "workspace");
+  calls = [
+    { name: "fetch_content", args: { url: `${baseUrl}/page`, mode: "raw" } },
+  ];
+  await host.sendMessage(id, { content: "Fetch with approval" });
+  await waitFor(async () => (await host.getThread(id)).hostUiRequests?.length);
+  const pending = (await host.getThread(id)).hostUiRequests[0];
+  assert.ok(JSON.stringify(pending).includes("fetch_content"));
+  await host.respondToHostUiRequest(id, {
+    requestId: pending.id,
+    confirmed: true,
+  });
+  await waitFor(
+    async () => (await host.getThread(id)).metadata.status !== "running",
+  );
   service.policy.setMode(id, "full", true);
   const enabled = await service.integrationSnapshot();
   assert.ok(enabled.tools.some((tool) => tool.name === "memory_write"));

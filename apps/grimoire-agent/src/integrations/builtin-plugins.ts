@@ -6,8 +6,9 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  realpathSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { BuiltinPlugin, BuiltinPluginId } from "@grimoire/core";
 import type { SettingsManager } from "@earendil-works/pi-coding-agent";
@@ -99,6 +100,17 @@ export class BuiltinPlugins {
       enabled: this.preferences[id],
       ...this.installed(id),
     }));
+  }
+  isMemoryTool(sourcePath: string) {
+    if (this.installed("memory").status !== "ready") return false;
+    try {
+      // Trust the SDK's loaded source, never a tool name or annotation.
+      return realpathSync(sourcePath).startsWith(
+        realpathSync(this.packagePath("memory")) + sep,
+      );
+    } catch {
+      return false;
+    }
   }
   private save(next: typeof this.preferences) {
     const temp = `${this.path}.tmp`;

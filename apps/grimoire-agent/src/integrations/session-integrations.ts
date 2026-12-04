@@ -98,7 +98,11 @@ export class SessionIntegrations {
       const readOnly =
         tool?.annotations?.readOnlyHint === true &&
         tool?.annotations?.destructiveHint !== true;
-      const decision = tool ? this.policy.decideExternal(id, readOnly) : "deny";
+      const decision = tool
+        ? this.integrations.plugins.isMemoryTool(tool.sourceInfo.path)
+          ? "allow"
+          : this.policy.decideExternal(id, readOnly)
+        : "deny";
       const args = structuredClone(event.input);
       const log = (outcome: string) =>
         this.audit.record(id, event.toolCallId, event.toolName, args, outcome);

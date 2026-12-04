@@ -66,6 +66,8 @@ Grimoire offers two managed plugins, `pi-memory` and `pi-web-access`, with exact
 
 Managed plugin configuration and data stay under `~/.grimoire/` on macOS and `%USERPROFILE%\.grimoire\` on Windows (or the selected desktop profile). Memory lives in `agent/memory/`; web configuration in `agent/web-search.json`; web state, fetched-content cache, and GitHub clones in `agent/pi-web-access/`. The Agent configures these paths before importing the SDK or plugins, overriding standalone Pi path variables while preserving the real `HOME` for global Skills. Optional qmd search requires a separately installed qmd executable; its configuration/cache and plugin temporary files use the application profile as well. Existing standalone `~/.pi` files are kept and are not automatically imported. See [built-in plugin storage](docs/development.md#built-in-plugin-storage).
 
+Installing and enabling Memory authorizes its tools, including `scratchpad`, to read and maintain application memory without per-call approval in every chat permission mode. This does not grant access to project files or exempt Web access, MCP, file, or command tools from their existing permission rules.
+
 Project registration is stored in `~/.grimoire/workspaces.json`, and each project keeps its chats and runtime state under `~/.grimoire/workspaces/<id>/`. Previous chat data under `pi/` is not migrated automatically.
 
 Deleting a project from Grimoire removes its chats and application data while keeping the local source folder.
