@@ -11,7 +11,6 @@ import {
 import { I18nProvider } from "../i18n/i18n";
 import { AssistantMessage } from "./thread";
 import { ActivityTimingProvider } from "./activity-timing";
-import type { TaskPlan } from "@grimoire/core";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -349,7 +348,7 @@ describe("activity disclosure lifecycle", () => {
   });
 });
 
-const savedPlan: TaskPlan = {
+const savedPlan = {
   id: "48a314ee-689a-4a8a-9810-512fd48b389a",
   revision: 2,
   title: "Saved task progress",
@@ -416,9 +415,9 @@ function PlanHistoryFixture({ rejected = false }: { rejected?: boolean }) {
   );
 }
 
-describe("task plan history in native tool message parts", () => {
+describe("historical tool records", () => {
   it.each([false, true])(
-    "renders accepted steps as read-only history and leaves rejected updates as errors (rejected: %s)",
+    "keeps removed plan tools as ordinary read-only history (rejected: %s)",
     async (rejected) => {
       container = document.createElement("div");
       document.body.append(container);
@@ -426,31 +425,18 @@ describe("task plan history in native tool message parts", () => {
       await act(async () =>
         root!.render(<PlanHistoryFixture rejected={rejected} />),
       );
-      expect(
-        container.querySelector<HTMLDetailsElement>(".tool-activity")!.open,
-      ).toBe(false);
       await toggle(container.querySelector(".tool-activity")!, true);
-      expect(container.querySelector(".tool-batch")).toBeNull();
+      const group = container.querySelector<HTMLDetailsElement>(".tool-batch");
+      if (group) await toggle(group, true);
       const call = container.querySelector<HTMLDetailsElement>(".tool-call")!;
       await toggle(call, true);
-      expect(container.querySelectorAll(".tool-call li")).toHaveLength(
-        rejected ? 0 : 2,
+      expect(call.dataset.state).toBe(rejected ? "failed" : "success");
+      expect(call.querySelector(".tool-output")!.textContent).toContain(
+        "Saved task progress",
       );
-      if (rejected) {
-        expect(call.dataset.state).toBe("failed");
-        expect(
-          JSON.parse(call.querySelector(".tool-output")!.textContent!).accepted,
-        ).toBe(false);
-      } else {
-        expect(call.querySelector("summary")!.textContent).toContain(
-          "2/2 · Saved task progress",
-        );
-        expect(call.textContent).toContain("Inspect the code");
-        expect(call.textContent).toContain("Verify the result");
-        expect(call.textContent).not.toContain("Unaccepted draft title");
-        expect(call.querySelector("button")).toBeNull();
-        expect(call.querySelector(".tool-output")).toBeNull();
-      }
+      expect(call.querySelectorAll("li")).toHaveLength(0);
+      expect(call.querySelector("button")).toBeNull();
+      expect(container.textContent).toContain("Final answer");
     },
   );
 });

@@ -30,7 +30,6 @@ export class SessionIntegrations {
     private readonly workspace: string,
     private readonly policy: PermissionPolicy,
     private readonly audit: AuditLog,
-    private readonly onPermissionDenied?: (id: string) => void,
   ) {}
   attach(
     pi: ExtensionAPI,
@@ -104,7 +103,6 @@ export class SessionIntegrations {
       const log = (outcome: string) =>
         this.audit.record(id, event.toolCallId, event.toolName, args, outcome);
       const deny = (reason: string) => {
-        if (isCurrent() && !ctx.signal?.aborted) this.onPermissionDenied?.(id);
         return { block: true, reason };
       };
       if (decision === "deny") {

@@ -63,9 +63,7 @@ export class PermissionPolicy {
     this.changes.delete(threadId);
     change?.abort();
   }
-  cancelPendingApprovals(threadId: string) {
-    this.invalidate(threadId);
-  }
+
   setMode(threadId: string, mode: PermissionMode, acknowledged = false) {
     if (mode === "full" && (!this.allowFullAccess || !acknowledged))
       throw new PolicyError(
@@ -170,7 +168,6 @@ export function protectTool<T extends HostedTool>(
   executorFor: (mode: PermissionMode) => SandboxExecutor,
   audit: AuditLog,
   checkReadPath?: (path: string) => Promise<string | undefined>,
-  onPermissionDenied?: (threadId: string) => void,
 ): T {
   return {
     ...tool,
@@ -334,8 +331,6 @@ export function protectTool<T extends HostedTool>(
         return result;
       } catch (error) {
         log(error instanceof PolicyError ? "denied" : "failed");
-        if (error instanceof PermissionDeniedError && !signal?.aborted)
-          onPermissionDenied?.(threadId);
         throw error;
       }
     },

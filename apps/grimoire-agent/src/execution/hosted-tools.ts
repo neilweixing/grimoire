@@ -33,7 +33,6 @@ type HostedToolsOptions = {
   executorFor: (mode: PermissionMode) => SandboxExecutor;
   audit: AuditLog;
   browser?: BrowserBridge;
-  onPermissionDenied?: (threadId: string) => void;
 };
 
 export function createHostedTools({
@@ -43,7 +42,6 @@ export function createHostedTools({
   executorFor,
   audit,
   browser,
-  onPermissionDenied,
 }: HostedToolsOptions): HostedTool[] {
   const current = () => {
     const executor = executionContext.getStore();
@@ -142,13 +140,8 @@ export function createHostedTools({
     });
   }
   return definitions.map((tool) =>
-    protectTool(
-      tool,
-      policy,
-      executorFor,
-      audit,
-      (path) => skills.skillPath(path),
-      onPermissionDenied,
+    protectTool(tool, policy, executorFor, audit, (path) =>
+      skills.skillPath(path),
     ),
   );
 }

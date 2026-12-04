@@ -31,22 +31,14 @@ it("keeps extension-generated input separate from the host command that triggere
       globalSkillRoot: join(root, "empty-global"),
     },
   );
-  const extension = join(root, "forward.ts");
-  writeFileSync(
-    extension,
-    `export default (pi) => {
-      pi.registerCommand("forward", {
-        description: "Send an extension-authored message",
-        handler: async () => {
-          pi.sendUserMessage("Extension-authored prompt");
-        },
-      });
-    };`,
-  );
-  writeFileSync(
-    join(service.integrations.agentDir, "settings.json"),
-    JSON.stringify({ extensions: [extension] }),
-  );
+  service.extensionFactories.push((pi) => {
+    pi.registerCommand("forward", {
+      description: "Send an extension-authored message",
+      handler: async () => {
+        pi.sendUserMessage("Extension-authored prompt");
+      },
+    });
+  });
   try {
     await service.integrations.nativeSettings.reload();
     const supervisor = await service.supervisor();

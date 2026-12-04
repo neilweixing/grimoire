@@ -3,14 +3,13 @@ import { PiThreadSupervisor } from "@assistant-ui/react-pi/node";
 import type { PiClientEvent, PiThreadSnapshot } from "@assistant-ui/react-pi";
 import { GrimoireThreadSupervisor } from "./thread-supervisor";
 import { InputSources } from "./input-sources";
-import type { ExtensionLifecycle } from "../extensions/lifecycle";
 
 const supervisors: GrimoireThreadSupervisor[] = [];
 afterEach(async () => {
   for (const supervisor of supervisors.splice(0)) await supervisor.dispose();
   vi.restoreAllMocks();
 });
-async function fixture(extensions: ExtensionLifecycle = {}) {
+async function fixture() {
   const listeners = new Map<string, Set<(event: PiClientEvent) => void>>();
   vi.spyOn(PiThreadSupervisor.prototype, "getThread").mockResolvedValue({
     metadata: { id: "thread", status: "running" },
@@ -40,7 +39,6 @@ async function fixture(extensions: ExtensionLifecycle = {}) {
     new InputSources(),
     "fixture",
     () => {},
-    extensions,
   );
   supervisors.push(supervisor);
   await supervisor.sendMessage("thread", { content: "Start" });
@@ -207,22 +205,6 @@ it("drops a send stopped before its queue action starts", async () => {
   });
   await supervisor.cancelRun("thread");
   await waiting;
-  expect(send).toHaveBeenCalledOnce();
-});
-
-it("cancels native work and invalidates waiting input even if an extension cannot save its pause", async () => {
-  const failure = new Error("Plan persistence failed");
-  const { supervisor, cancel, send } = await fixture({
-    onCancel: () => {
-      throw failure;
-    },
-  });
-  const waiting = supervisor.sendMessage("thread", {
-    content: "Must not start",
-  });
-  await expect(supervisor.cancelRun("thread")).rejects.toBe(failure);
-  await waiting;
-  expect(cancel).toHaveBeenCalledOnce();
   expect(send).toHaveBeenCalledOnce();
 });
 
@@ -415,20 +397,11 @@ it("waits for an already-started model refresh before fresh input after Stop", a
 });
 
 it("serializes recovery per chat and returns each recovered lane only once", async () => {
-  const onQueueCleared = vi.fn().mockImplementationOnce(() => {
-    throw new Error("Take-back completion failed");
-  });
-  const { supervisor, send, clear } = await fixture({ onQueueCleared });
-  clear
-    .mockReset()
-    .mockResolvedValue({ steering: ["Urgent"], followUp: ["Queued"] });
-  await expect(supervisor.clearQueue("thread")).rejects.toThrow(
-    "Take-back completion failed",
-  );
+  const { supervisor, send, clear } = await fixture();
   let release!: () => void;
   const gate = new Promise<{ steering: string[]; followUp: string[] }>(
     (resolve) => {
-      release = () => resolve({ steering: [], followUp: [] });
+      release = () => resolve({ steering: [], followUp: ["Correction"] });
     },
   );
   clear
@@ -446,7 +419,7 @@ it("serializes recovery per chat and returns each recovered lane only once", asy
     expect(clear).toHaveBeenCalledTimes(2);
     release();
     expect(await Promise.all([first, second])).toEqual([
-      { steering: ["Urgent"], followUp: ["Queued"] },
+      { steering: [], followUp: ["Correction"] },
       { steering: [], followUp: [] },
     ]);
     expect(send).toHaveBeenCalledOnce();
@@ -493,4 +466,105 @@ it("keeps host input recoverable when native queue retrieval fails", async () =>
     release();
     await pending;
   }
+});
+
+it("mirrors native recovery without publishing a transient error or retaining it after success", async () => {
+  const { supervisor, emit } = await fixture();
+  const events: PiClientEvent[] = [];
+  const unsubscribe = supervisor.subscribe("thread", (event) =>
+    events.push(event),
+  );
+  const error = "fetch failed: read ECONNRESET";
+  const failed = {
+    role: "assistant",
+    stopReason: "error",
+    errorMessage: error,
+  };
+  emit({ type: "message_end", message: failed as never });
+  emit({ type: "agent_end", willRetry: true });
+  emit({ type: "error", error });
+  vi.mocked(PiThreadSupervisor.prototype.getThread).mockResolvedValue({
+    metadata: { id: "thread", status: "failed" },
+    messages: [failed],
+    lastError: error,
+  } as PiThreadSnapshot);
+  expect(await supervisor.getThread("thread")).toMatchObject({
+    metadata: { status: "running" },
+    lastError: undefined,
+  });
+  expect(events.some((event) => event.type === "error")).toBe(false);
+  const succeeded = { role: "assistant", stopReason: "stop", content: [] };
+  emit({ type: "message_end", message: succeeded as never });
+  emit({ type: "auto_retry_end", success: true });
+  emit({ type: "agent_end" });
+  emit({ type: "agent_settled" });
+  vi.mocked(PiThreadSupervisor.prototype.getThread).mockResolvedValue({
+    metadata: { id: "thread", status: "failed" },
+    messages: [failed, succeeded],
+    lastError: error,
+  } as PiThreadSnapshot);
+  expect(await supervisor.getThread("thread")).toMatchObject({
+    metadata: { status: "idle" },
+    lastError: undefined,
+  });
+  unsubscribe();
+});
+it("keeps Stop during a native retry idle while preserving unrelated errors", async () => {
+  const { supervisor, emit } = await fixture();
+  const error = "fetch failed: read ECONNRESET";
+  const failed = {
+    role: "assistant",
+    stopReason: "error",
+    errorMessage: error,
+  };
+  emit({ type: "message_end", message: failed as never });
+  emit({ type: "agent_end", willRetry: true });
+  await supervisor.cancelRun("thread");
+  vi.mocked(PiThreadSupervisor.prototype.getThread).mockResolvedValue({
+    metadata: { id: "thread", status: "failed" },
+    messages: [failed],
+    lastError: error,
+  } as PiThreadSnapshot);
+  expect(await supervisor.getThread("thread")).toMatchObject({
+    metadata: { status: "idle" },
+    lastError: undefined,
+  });
+  vi.mocked(PiThreadSupervisor.prototype.getThread).mockResolvedValue({
+    metadata: { id: "thread", status: "failed" },
+    messages: [failed],
+    lastError: "Other failure",
+  } as PiThreadSnapshot);
+  expect((await supervisor.getThread("thread")).lastError).toBe(
+    "Other failure",
+  );
+});
+
+it("publishes the final native failure to every client even if one throws", async () => {
+  const { supervisor, emit } = await fixture();
+  const broken = supervisor.subscribe("thread", (event) => {
+    if (event.type === "error") throw new Error("Broken consumer");
+  });
+  const events: PiClientEvent[] = [];
+  const unsubscribe = supervisor.subscribe("thread", (event) =>
+    events.push(event),
+  );
+  emit({
+    type: "message_end",
+    seq: 1,
+    message: {
+      role: "assistant",
+      stopReason: "error",
+      errorMessage: "Final failure",
+    } as never,
+  });
+  emit({ type: "agent_end", seq: 2, willRetry: false });
+  emit({ type: "agent_settled", seq: 3 });
+  expect(events).toContainEqual({
+    type: "error",
+    threadId: "thread",
+    seq: 3,
+    error: "Final failure",
+  });
+  broken();
+  unsubscribe();
 });

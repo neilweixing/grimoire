@@ -12,7 +12,7 @@ Grimoire is a desktop coding agent for working on local projects through convers
 
 - **Work on your projects.** Open a local folder and keep separate chats for different tasks. Switch chats while work continues.
 - **Choose your models.** Connect providers with your own API keys, a custom endpoint, or your ChatGPT subscription through OpenAI Codex, then choose a model and its supported thinking depth, including during execution.
-- **Follow the work.** See progress, inspect tool calls and results, and pause or stop a task. Complex tasks can use a short plan that tracks major phases; clear, localized changes need no plan.
+- **Follow the work.** See progress, inspect tool calls and results, and stop execution.
 - **Control access.** Choose Read only, Ask for approval, or Full access, including during a run. Changes apply to subsequent tool calls; running operations keep their current permissions.
 - **Extend your agent.** Connect MCP servers, use project and global Skills, and install Pi plugins.
 - **Use the built-in browser.** Preview local apps and let the agent navigate and interact with pages in the desktop app.
@@ -78,3 +78,5 @@ pnpm dev
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). For desktop development, use `pnpm desktop:dev`.
 
 See the [development guide](docs/development.md) for configuration, permissions, architecture, packaging, and release details. Grimoire's English system prompts are grouped by topic under `apps/grimoire-agent/src/prompts/` and composed by scene; see [System prompts](docs/development.md#system-prompts) when adding instructions.
+
+Task execution uses Pi's native loop, automatic retry, and context compaction. Grimoire does not add task-plan tools, hidden continuation turns, or separate task-run limits. Existing conversation history is preserved.
