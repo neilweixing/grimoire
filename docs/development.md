@@ -182,75 +182,17 @@ The chat main panel and browser drawer share `--content-background`. Project
 selection uses `--nav-selected`; chat selection uses the lighter neutral
 `--chat-selected` in both appearances, including the floating Projects panel.
 
-## Task planning
+## Native task execution
 
-The agent is guided to use `update_plan` when multiple substantial outcomes or
-dependent phases benefit from tracking. Direct questions and clear, localized
-changes need no plan, even when they require inspection, editing, and tests.
-Tool-call or file count alone does not justify planning. Plans should group related
-operations into meaningful outcomes or major phases. Brief inspection may precede
-planning, and a plan can be added if the task proves complex. These are model
-instructions, not host-enforced guarantees about plan creation or granularity.
-
-The chat displays one plan card with pending, in-progress, completed, and blocked
-steps. Only the first unfinished step can be active; completed steps are preserved
-when the remaining plan changes. The agent is instructed to keep current progress
-and verified completions up to date; the host validates plan ordering without
-requiring every intermediate status transition. Rejected plan parameters or stale
-revisions can be corrected using the current snapshot returned by the tool.
-
-Plans belong to individual Pi sessions and persist in native session entries.
-Switching models keeps the plan and pauses automatic continuation. Restarting or
-reopening a session restores saved progress without starting work. Use Continue
-or send a new request to resume. Pause and the composer Stop action revoke pending
-continuation before cancelling the run; other chats remain independent.
-Continuation waits for all Pi settlement hooks to finish. Reloading integrations
-detaches the old extension state before replacing its host; Stop also invalidates
-requests waiting for integration preparation or host replacement, even if an
-extension cannot save its state. This includes both Continue and ordinary messages.
-Queued insertion uses the cancellation revision from when it was requested.
-Messages waiting for slow settlement hooks stay in the host queue, where they can
-be cancelled or taken back. Cancellation is checked again after native input
-hooks, before starting a model run. Archiving revokes waiting work and prevents
-dispatch until the chat is unarchived and the user submits a new request.
-Taking back queued messages also recovers input still being preprocessed by an
-extension and releases subsequent sends without stopping the current run.
-Unaccepted input waiting on authentication or startup hooks is retired with its
-native instance before fresh work is dispatched. Withdrawing that input does not
-authorize a paused plan; an already authorized plan retains automatic continuation,
-including when its previous continuation attempt was waiting in the host queue.
-If take-back fails, the running service keeps a separate recovery copy for that
-chat until a successful retry. Concurrent take-backs consume it only once, and
-the recovery copy is never submitted automatically. Repeated Stop or archive
-requests recognize the native instance already being retired and do not wait
-again for its revoked startup hooks.
-Provider connections and temporary state use instance-specific resource IDs, so
-late cleanup of a stopped native session cannot close its replacement's resources.
-Persisted chat IDs, history, model configuration, and credentials remain shared
-through Pi's native APIs.
-Blocked steps pause new automatic turns without interrupting the current Pi run.
-The agent can continue diagnosing a failure, ask for missing input, explain the
-blocker, or restore the step to in-progress and continue within the same authorized
-run. If the blocker remains when the agent finishes, settlement revokes the
-continuation permit and the plan waits for user input. Later background extension
-messages cannot restart automatic continuation; a new user message or Continue
-action is required. Explicit host permission denials still stop the
-current run, including while the agent is diagnosing a blocked step, and preserve
-the pause reason until the user resumes or sends a new request.
-Ordinary tool errors, including nonzero shell exits,
-missing commands or files, invalid arguments, and command timeouts, retain their
-error output and follow Pi's native recovery loop. Exit codes and output text do
-not decide whether the entire task must pause. Host permission decisions use a
-typed denial notification rather than error-text matching. User cancellation and
-failed model runs still pause the plan and settle the composer together.
-Automatic continuation also pauses after repeated lack of step-status progress
-or its run limit. Completion reflects the agent's report and should be backed by
-the actual verification results shown in the conversation.
-
-Application-owned extensions are registered under
-[`apps/grimoire-agent/src/extensions/`](../apps/grimoire-agent/src/extensions/README.md),
-with each feature in its own directory. Planning uses Pi's public extension APIs
-and native execution loop; no third-party planning package is required.
+Grimoire uses Pi's native agent loop, automatic retry, and context compaction.
+It does not register a task-plan tool, inject plan state, schedule hidden
+continuation messages, or impose separate run-count or no-progress limits.
+Pi decides whether a model failure is retryable and applies its own retry
+budget and backoff. When Pi settles, live clients receive the final native
+failure so their status matches the thread snapshot; transient retry failures
+remain recoverable. User cancellation and application permissions remain in
+force. Historical plan entries and tool results stay in existing session files;
+they are not restored as executable state or exposed through plan endpoints.
 
 ## File attachments and Skill selection
 
@@ -288,7 +230,7 @@ Audit records contain timestamps, chat/tool-call IDs, tool names, argument hashe
 
 **Settings → General → Storage → Clear cache** clears the desktop and embedded browsers' HTTP and generated code caches. It keeps cookies, local storage, IndexedDB, and sign-in state. Automatic cache cleanup defaults to every 7 days; the same section provides a switch and a configurable 1–365 day interval. `cacheCleanupDays` is saved in `config/preferences.json` (0 means off), while the last successful cleanup time is stored in `desktop/cache-cleanup.json`. A new schedule waits for its first interval; an overdue schedule runs after the next launch, without a background daemon. Manual cleanup resets the interval. Failed cleanup retries after one hour without advancing the success timestamp. Chat deletion stops that chat's browser operations and clears its cookies, website storage, authentication cache, and page caches before removing the chat; cleanup failure keeps the chat available for retry. Project deletion also resolves persisted native chat IDs before removing session files, clearing legacy deterministic partitions as well as indexed partitions. Partition ownership is saved so cleanup covers inactive chats, certificate-mode variants, and pages opened before the first message. Older deterministic chat partitions are recognized without an index; legacy draft partitions without a recorded owner are retained because they cannot be safely assigned to a chat. Cleanup uses Electron session APIs rather than deleting live database directories.
 
-The composer allows model and thinking-depth selection while a chat is running, including Max when supported. Pi’s native setters update the selection for subsequent model requests; an in-flight response or tool finishes normally, pending approvals and queues stay intact, and other chats keep their own model. Run totals span the switch; context usage follows the model that actually produced the latest response. An active task plan continues after a live switch. Changing the model while idle retains the existing plan-pause behavior. Thinking-depth changes are saved per chat and do not add messages or pause an active plan.
+The composer allows model and thinking-depth selection while a chat is running, including Max when supported. Pi’s native setters update the selection for subsequent model requests; an in-flight response or tool finishes normally, pending approvals and queues stay intact, and other chats keep their own model. Run totals span the switch; context usage follows the model that actually produced the latest response. Thinking-depth changes are saved per chat and do not add messages or interrupt the native run.
 
 Consecutive tool calls share one disclosure during execution, including completed calls and the current call. The collapsed row shows the latest pending operation; expansion exposes every call with its own state and output. Progress text starts a new group. Finishing a call does not create an extra summary row, and parallel counts include only pending calls.
 
@@ -411,11 +353,11 @@ Unavailable values show `—`; unavailable cache statistics show `-`, and partia
 
 ## System prompts
 
-Application-owned system prompts live in `apps/grimoire-agent/src/prompts/`, grouped by topic: `agent.ts`, `response-style.ts`, `planning.ts`, `title.ts`, and `demo.ts`. Write all prompt instructions and examples in English. This applies to the prompt sources, not the language of generated comments or documentation, which follows the user's request and conversation settings. These text modules are bundled into the Agent for both web and desktop builds; development and tests use the same sources without runtime asset paths or copies.
+Application-owned system prompts live in `apps/grimoire-agent/src/prompts/`, grouped by topic: `agent.ts`, `response-style.ts`, `title.ts`, and `demo.ts`. Write all prompt instructions and examples in English. This applies to the prompt sources, not the language of generated comments or documentation, which follows the user's request and conversation settings. These text modules are bundled into the Agent for both web and desktop builds; development and tests use the same sources without runtime asset paths or copies.
 
-Use `loadSystemPrompt` from `prompts/index.ts` instead of assembling system instructions in feature code. The `agent` scene supplies the coding role to Pi's `DefaultResourceLoader`. The `planning` and `response` scenes append their guidance to the existing `before_agent_start` prompt, preserving Pi's loaded resources and other extensions. The `demo` scene combines the data-assistant role, reply language, and response guidance. The `title` scene loads only title instructions, with no progress, planning, or reply-language rules that could interfere with its JSON output.
+Use `loadSystemPrompt` from `prompts/index.ts` instead of assembling system instructions in feature code. The `agent` scene supplies the coding role to Pi's `DefaultResourceLoader`. The `response` scene appends its guidance to the existing `before_agent_start` prompt, preserving Pi's loaded resources and other extensions. The `demo` scene combines the data-assistant role, reply language, and response guidance. The `title` scene loads only title instructions, with no conversation or reply-language rules that could interfere with its JSON output.
 
-Add a rule to its existing topic and wire any new topic into the appropriate scene. Keep runtime values such as reply language in the composer, and keep tool descriptions, saved-plan context, and other live feature state with their owning tools or extensions. Pi continues to manage Skills, packages, resource reloads, and execution; this directory only manages Grimoire's own system instructions.
+Add a rule to its existing topic and wire any new topic into the appropriate scene. Keep runtime values such as reply language in the composer, and keep tool descriptions and other live feature state with their owning tools or extensions. Pi continues to manage Skills, packages, resource reloads, and execution; this directory only manages Grimoire's own system instructions.
 
 ## Modules and transport
 

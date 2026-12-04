@@ -60,7 +60,6 @@ import {
 import { SkillCatalog } from "../integrations/skill-catalog.js";
 import { IntegrationStore } from "../integrations/integrations.js";
 import { AttachmentStore } from "../attachments/attachments.js";
-import { BuiltinExtensions } from "../extensions/index.js";
 
 export type PiServiceOptions = {
   dataDir?: string;
@@ -99,7 +98,10 @@ const canAttemptTitle = (state: SessionTitleState) =>
     Date.now() - state.attemptedAt >= TITLE_RETRY_DELAY_MS);
 
 export class PiService {
-  readonly extensions = new BuiltinExtensions();
+  readonly extensionFactories: ((
+    pi: ExtensionAPI,
+    isCurrent: () => boolean,
+  ) => void | Promise<void>)[] = [];
   private readonly inputSources = new InputSources();
   readonly policy: PermissionPolicy;
   readonly workspace: string;
@@ -177,7 +179,6 @@ export class PiService {
       this.workspace,
       this.policy,
       this.audit,
-      (id) => this.onPermissionDenied(id),
     );
   }
   execution(threadId?: string) {
@@ -193,17 +194,13 @@ export class PiService {
       fullAccessAvailable: this.policy.allowFullAccess,
     };
   }
-  private onPermissionDenied(id: string) {
-    if (this.extensions.onPermissionDenied(id))
-      this.policy.cancelPendingApprovals(id);
-  }
   private defaultPermissionMode(): PermissionMode {
     const mode = this.options.defaultPermissionMode?.() ?? "workspace";
     return mode === "full" && !this.policy.allowFullAccess ? "workspace" : mode;
   }
   private executorFor = (mode: PermissionMode) =>
     mode === "full" ? this.fullExecutor : this.executor;
-  private tools(isCurrent = () => true) {
+  private tools() {
     return createHostedTools({
       workspace: this.workspace,
       skills: this.skills,
@@ -211,9 +208,6 @@ export class PiService {
       executorFor: this.executorFor,
       audit: this.audit,
       browser: this.options.browser,
-      onPermissionDenied: (id) => {
-        if (isCurrent()) this.onPermissionDenied(id);
-      },
     });
   }
   async supervisor(): Promise<GrimoireThreadSupervisor> {
@@ -361,10 +355,7 @@ export class PiService {
       this.sessionIntegrations.attach(
         pi,
         () => skillSignature(getSkills()),
-        [
-          ...this.tools().map((tool) => tool.name),
-          ...this.extensions.toolNames,
-        ],
+        [...this.tools().map((tool) => tool.name)],
         isCurrent,
       );
       pi.on("before_agent_start", (event, ctx) => {
@@ -455,8 +446,6 @@ export class PiService {
             defaultThinkingLevel: "off",
             cacheWarming: "off",
             enableSkillCommands: true,
-            compaction: { enabled: false },
-            retry: { enabled: false },
           });
           const resourceLoader: DefaultResourceLoader =
             new DefaultResourceLoader({
@@ -490,7 +479,7 @@ export class PiService {
               },
               skillsOverride: (base) => this.skills.selectSkills(base),
               extensionFactories: [
-                ...this.extensions.factories.map(
+                ...this.extensionFactories.map(
                   (factory) => (pi: ExtensionAPI) => factory(pi, isCurrent),
                 ),
                 createCodemodeExtension({ mode: "on" }),
@@ -522,7 +511,7 @@ export class PiService {
             await reload(options);
           };
           await resourceLoader.reload();
-          const tools = this.tools(isCurrent);
+          const tools = this.tools();
           return {
             settingsManager,
             resourceLoader,
@@ -544,15 +533,12 @@ export class PiService {
         this.inputSources.detach(id);
         this.collectors.delete(id);
       },
-      this.extensions,
       (id) => {
         const mode = this.defaultPermissionMode();
         // The saved default authorizes new chats without another confirmation.
         this.policy.setMode(id, mode, mode === "full");
       },
     );
-    this.extensions.planning.continueWith = (id, start, valid) =>
-      supervisor.continueTask(id, start, valid);
     return supervisor;
   }
   private providerFor(providerId?: string, model?: string) {

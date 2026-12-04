@@ -6,7 +6,6 @@ import type {
 } from "@assistant-ui/react-pi";
 import type { QueueInsertResult, ThinkingLevel } from "@grimoire/core";
 import type { InputSources } from "./input-sources.js";
-import type { ExtensionLifecycle } from "../extensions/lifecycle.js";
 import { scopeModelRuntime } from "./scoped-model-runtime.js";
 
 type NativeOptions = NonNullable<
@@ -46,13 +45,15 @@ type ThreadHost = {
     controller: AbortController;
     done: Promise<unknown>;
     prepared: () => boolean;
-    retract: () => void;
   };
   queueRevision: number;
   waitingSends: Set<WaitingSend>;
   settling?: Set<() => void>;
   cancelled?: boolean;
   cancelledError?: string;
+  retryPending?: boolean;
+  retryError?: string;
+  lastAssistantError?: string;
 };
 
 /** Keep Pi's execution loop intact; scope native hosts so idle reloads never stop another chat. */
@@ -67,7 +68,6 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       id: string,
       checkpoint?: boolean,
     ) => void,
-    private readonly extensions: ExtensionLifecycle = {},
     private readonly onCreateThread?: (id: string) => void,
   ) {
     super(hostOptions);
@@ -116,31 +116,66 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     host: ThreadHost,
     snapshot: PiThreadSnapshot,
   ): PiThreadSnapshot {
-    const lastAssistant =
-      host.cancelled &&
-      snapshot.metadata.status !== "running" &&
-      snapshot.lastError
-        ? [...snapshot.messages]
-            .reverse()
-            .find((message) => message.role === "assistant")
-        : undefined;
-    const cancelledError =
+    const lastAssistant = [...snapshot.messages]
+      .reverse()
+      .find((message) => message.role === "assistant");
+    const assistantError =
       lastAssistant &&
       "stopReason" in lastAssistant &&
-      lastAssistant.stopReason === "aborted" &&
-      (snapshot.lastError === "Request aborted" ||
-        ("errorMessage" in lastAssistant &&
-          snapshot.lastError === lastAssistant.errorMessage));
+      lastAssistant.stopReason === "error" &&
+      "errorMessage" in lastAssistant
+        ? String(lastAssistant.errorMessage)
+        : undefined;
+    // The transport may retain a failed attempt after Pi has recovered it.
+    const recoveredError =
+      snapshot.lastError &&
+      snapshot.lastError === host.retryError &&
+      !assistantError;
+    const terminalError =
+      !host.cancelled &&
+      !host.retryPending &&
+      !host.settling &&
+      snapshot.metadata.status !== "running"
+        ? assistantError
+        : undefined;
+    const cancelledRetry =
+      host.cancelled &&
+      snapshot.lastError &&
+      snapshot.lastError === host.retryError;
+    const cancelledError =
+      cancelledRetry ||
+      (host.cancelled &&
+        lastAssistant &&
+        "stopReason" in lastAssistant &&
+        lastAssistant.stopReason === "aborted" &&
+        (snapshot.lastError === "Request aborted" ||
+          ("errorMessage" in lastAssistant &&
+            snapshot.lastError === lastAssistant.errorMessage)));
     const seq =
       snapshot.seq === undefined ? undefined : host.offset + snapshot.seq;
     if (seq !== undefined) host.sequence = Math.max(host.sequence, seq);
     return {
       ...snapshot,
-      ...(cancelledError ? { lastError: undefined } : {}),
+      ...(cancelledError || recoveredError || host.retryPending
+        ? { lastError: undefined }
+        : terminalError
+          ? { lastError: terminalError }
+          : {}),
       ...(seq === undefined ? {} : { seq }),
       metadata: {
         ...snapshot.metadata,
-        ...(cancelledError ? { status: "idle" as const } : {}),
+        ...(host.retryPending
+          ? { status: "running" as const }
+          : cancelledError || recoveredError
+            ? {
+                status:
+                  snapshot.metadata.status === "running"
+                    ? ("running" as const)
+                    : ("idle" as const),
+              }
+            : terminalError
+              ? { status: "failed" as const }
+              : {}),
         archived: this.archivedThreads.has(threadId),
       },
     };
@@ -178,6 +213,22 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
             event.error === host.cancelledError)
         )
           return;
+        if (
+          event.type === "error" &&
+          host.retryPending &&
+          event.error === host.retryError
+        )
+          return;
+        if (event.type === "agent_settled") {
+          // Retry cancellation can settle without another low-level agent_end.
+          // The live reducer needs a final end marker before this boundary.
+          subscription.listener({
+            type: "agent_end",
+            threadId,
+            seq,
+            willRetry: false,
+          });
+        }
         subscription.listener(
           event.type === "snapshot"
             ? {
@@ -277,9 +328,33 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   }
   private observeTools(threadId: string, host: ThreadHost) {
     if (host.stopObserving) return;
-    host.stopObserving = host.native.subscribe(
+    const native = host.native;
+    host.stopObserving = native.subscribe(
       threadId,
       (event) => {
+        if (host.native !== native) return;
+        // Observers may precede clients that connected during a running task.
+        if (typeof event.seq === "number")
+          host.sequence = Math.max(host.sequence, host.offset + event.seq);
+        if (
+          event.type === "message_end" &&
+          event.message.role === "assistant"
+        ) {
+          host.lastAssistantError =
+            "stopReason" in event.message &&
+            event.message.stopReason === "error" &&
+            "errorMessage" in event.message
+              ? String(event.message.errorMessage)
+              : undefined;
+        }
+        if (event.type === "agent_end" && event.willRetry) {
+          host.retryPending = true;
+          host.retryError = host.lastAssistantError;
+        } else if (
+          event.type === "auto_retry_end" ||
+          event.type === "agent_settled"
+        )
+          host.retryPending = false;
         if (event.type === "queue_update")
           this.sources.acceptQueued(threadId, event);
         if (event.type === "tool_execution_start")
@@ -294,11 +369,28 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         // Starting earlier can enqueue an uncancellable deferred custom run.
         else if (event.type === "agent_settled") {
           this.finishSettlement(host);
-          this.extensions.onSettled?.(threadId);
+          this.publishSettledError(threadId, host);
         }
       },
       { includeSnapshot: false },
     );
+  }
+  private publishSettledError(threadId: string, host: ThreadHost) {
+    if (host.cancelled || !host.lastAssistantError) return;
+    // The live reducer does not refresh on agent_settled. Deliver the final
+    // native error at that same boundary, after retry and cancellation settle.
+    for (const subscription of host.subscriptions) {
+      try {
+        subscription.listener({
+          type: "error",
+          threadId,
+          seq: host.sequence,
+          error: host.lastAssistantError,
+        });
+      } catch {
+        // Match native delivery: one failing consumer cannot block the others.
+      }
+    }
   }
   private finishSettlement(host: ThreadHost) {
     const waiting = host.settling;
@@ -356,14 +448,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     this.observeTools(threadId, host);
     host.cancelled = false;
     host.cancelledError = undefined;
-    let undo = this.extensions.onUserMessage?.(threadId);
     let prepared = false;
     let accepted = false;
-    const retract = () => {
-      const revoke = undo;
-      undo = undefined;
-      revoke?.();
-    };
     const native = host.native;
     const valid = () =>
       native === host.native &&
@@ -376,7 +462,6 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       valid,
       () => {
         accepted = true;
-        undo = undefined;
         onAccepted?.();
       },
       () => {
@@ -388,7 +473,6 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       controller,
       done,
       prepared: () => prepared && !accepted,
-      retract,
     };
     host.pendingSend = pending;
     let abort: () => void = () => {};
@@ -404,11 +488,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       // queue independently; cancellation retires that hook's native session.
       if (!(await Promise.race([accepted, cancelled])) || !valid())
         return false;
-    } catch (error) {
-      if (!accepted) retract();
-      throw error;
     } finally {
-      if (controller.signal.aborted) retract();
       pending.controller.signal.removeEventListener("abort", abort);
       if (host.pendingSend === pending) host.pendingSend = undefined;
     }
@@ -553,15 +633,16 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     host: ThreadHost,
     checkpoint = true,
     pending?: ThreadHost["pendingSend"],
-    preserveTask = false,
   ) {
     this.checkpointAndDetach(threadId, checkpoint);
-    this.extensions.onReload?.(threadId, preserveTask);
     this.finishSettlement(host);
     for (const subscription of host.subscriptions) subscription.unsubscribe();
     host.stopObserving?.();
     host.stopObserving = undefined;
     host.activeTools.clear();
+    host.retryPending = false;
+    host.retryError = undefined;
+    host.lastAssistantError = undefined;
     await this.disposeNative(host, pending);
     Object.assign(host, this.createNative());
     host.retiringNative = undefined;
@@ -585,9 +666,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     host: ThreadHost,
     eager: boolean,
     pending?: ThreadHost["pendingSend"],
-    preserveTask = false,
   ) {
-    await this.resetNative(threadId, host, true, pending, preserveTask);
+    await this.resetNative(threadId, host, true, pending);
     const ready = eager
       ? new Promise<void>((resolve, reject) => {
           const unsubscribe = host.native.subscribe(threadId, (event) => {
@@ -603,7 +683,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       this.attach(threadId, host, subscription, true);
     try {
       await ready;
-      if (preserveTask) this.observeTools(threadId, host);
+      this.observeTools(threadId, host);
     } catch (error) {
       // A failed subscribe is not retried by Pi. Discard any partial bindings
       // and reconnect the existing clients on the next explicit access.
@@ -634,30 +714,26 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     if (host) {
       host.cancelled = true;
       host.cancelledError = undefined;
+      host.retryPending = false;
       this.invalidateQueue(host);
     }
-    try {
-      this.extensions.onCancel?.(threadId);
-    } finally {
-      // A failed extension checkpoint must never prevent native cancellation.
-      const pending = host?.pendingSend;
-      if (host && pending && !host.reloading) {
-        if (pending.prepared()) host.retiringNative = pending.native;
-        const retiring = this.reload(host, async () => {
-          const cancelling = pending.native.cancelRun(threadId);
-          if (pending.prepared()) void cancelling.catch(() => {});
-          else await cancelling;
-          await this.replaceNative(threadId, host, false, pending);
-        });
-        pending.controller.abort();
-        await retiring;
-      } else {
-        pending?.controller.abort();
-        // The replacement owns this unstarted native even after pendingSend is
-        // released. Repeated Stop/archive must not wait on its old startup hook.
-        if (!host || host.retiringNative !== host.native)
-          await host?.native.cancelRun(threadId);
-      }
+    const pending = host?.pendingSend;
+    if (host && pending && !host.reloading) {
+      if (pending.prepared()) host.retiringNative = pending.native;
+      const retiring = this.reload(host, async () => {
+        const cancelling = pending.native.cancelRun(threadId);
+        if (pending.prepared()) void cancelling.catch(() => {});
+        else await cancelling;
+        await this.replaceNative(threadId, host, false, pending);
+      });
+      pending.controller.abort();
+      await retiring;
+    } else {
+      pending?.controller.abort();
+      // The replacement owns this unstarted native even after pendingSend is
+      // released. Repeated Stop/archive must not wait on its old startup hook.
+      if (!host || host.retiringNative !== host.native)
+        await host?.native.cancelRun(threadId);
     }
   }
   override async clearQueue(threadId: string) {
@@ -716,12 +792,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         host,
         async () => {
           await takingBack;
-          try {
-            pending.retract();
-          } finally {
-            if (host.native === native)
-              await this.replaceNative(threadId, host, true, pending, true);
-          }
+          if (host.native === native)
+            await this.replaceNative(threadId, host, true, pending);
         },
         true,
       );
@@ -734,7 +806,6 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       }),
       retirement,
     ]);
-    this.extensions.onQueueCleared?.(threadId);
     host.recoveredQueue = undefined;
     return original;
   }
@@ -747,53 +818,14 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     while (host.reloading) await host.reloading;
     const apply = async () => {
       if (valid && !valid()) return;
-      const snapshot = await host.native.getThread(threadId);
+      await host.native.getThread(threadId);
       if (valid && !valid()) return;
-      // A live switch applies to subsequent requests without pausing the task.
-      if (snapshot.metadata.status !== "running")
-        this.extensions.onModelChange?.(threadId);
       await host.native.setModel(threadId, input);
     };
     // Native model changes can await auth and then mutate the session. Unlike a
     // read-only scan, an already-started change must finish before fresh input.
     if (valid) await this.reload(host, apply);
     else await apply();
-  }
-  /** Serialize automatic work with user input; cancellation invalidates both paths. */
-  async continueTask(
-    threadId: string,
-    start: () => void,
-    valid: () => boolean,
-  ) {
-    const host = this.hosts.get(threadId);
-    if (!host || !valid()) return false;
-    const revision = host.queueRevision;
-    return this.mutateQueue(threadId, async (host) => {
-      if (
-        !valid() ||
-        revision !== host.queueRevision ||
-        host.reloading ||
-        host.settling ||
-        host.waitingSends.size ||
-        this.archivedThreads.has(threadId)
-      )
-        return false;
-      const snapshot = await host.native.getThread(threadId);
-      if (
-        !valid() ||
-        revision !== host.queueRevision ||
-        snapshot.metadata.status !== "idle" ||
-        host.reloading ||
-        host.settling ||
-        this.archivedThreads.has(threadId) ||
-        snapshot.metadata.queuedMessages?.length ||
-        host.waitingSends.size
-      )
-        return false;
-      // There is no await between the last authorization check and native dispatch.
-      start();
-      return true;
-    });
   }
   override async setThinkingLevel(threadId: string, level: ThinkingLevel) {
     const host = this.host(threadId);
@@ -835,7 +867,6 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     if (host.reloading) await host.reloading.catch(() => {});
     this.invalidateQueue(host);
     this.checkpointAndDetach(threadId);
-    this.extensions.onClose?.(threadId);
     await host.native.deleteThread(threadId);
     host.stopObserving?.();
     this.finishSettlement(host);
@@ -857,7 +888,6 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       const pending = host.pendingSend;
       this.invalidateQueue(host);
       pending?.controller.abort();
-      this.extensions.onClose?.(id);
       if (host.reloading) await host.reloading.catch(() => {});
       if (host.queueAction) await host.queueAction.catch(() => {});
       this.checkpointAndDetach(id);

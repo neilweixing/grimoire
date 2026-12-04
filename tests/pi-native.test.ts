@@ -15,7 +15,6 @@ import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { loadSystemPrompt } from "../apps/grimoire-agent/src/prompts/index";
-import { planningPrompt } from "../apps/grimoire-agent/src/prompts/planning";
 import { responseStylePrompt } from "../apps/grimoire-agent/src/prompts/response-style";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 import { activityDurations } from "../apps/grimoire-web/src/chat/activity-timing";
@@ -242,18 +241,13 @@ async function waitFor<T>(
   }
 }
 it("preserves native extension and Skill prompts across locales and isolates titles", async () => {
-  const extensions = join(directory, "workspace", ".pi", "extensions");
   const skills = join(directory, "home-agents", "skills", "prompt-fixture");
-  mkdirSync(extensions, { recursive: true });
   mkdirSync(skills, { recursive: true });
-  writeFileSync(
-    join(extensions, "prompt-fixture.js"),
-    `export default (pi) => {
-      pi.on("before_agent_start", (event) => ({
-        systemPrompt: event.systemPrompt + "\\nNative extension prompt sentinel",
-      }));
-    };`,
-  );
+  service.extensionFactories.push((pi) => {
+    pi.on("before_agent_start", (event) => ({
+      systemPrompt: event.systemPrompt + "\nNative extension prompt sentinel",
+    }));
+  });
   writeFileSync(
     join(skills, "SKILL.md"),
     "---\nname: prompt-fixture\ndescription: Native Skill prompt sentinel\n---\nFixture instructions.\n",
@@ -305,7 +299,6 @@ it("preserves native extension and Skill prompts across locales and isolates tit
       expect(prompt).toContain(loadSystemPrompt({ scene: "agent" }));
       expect(prompt).toContain("Native extension prompt sentinel");
       expect(prompt).toContain("Native Skill prompt sentinel");
-      expect(prompt.split(planningPrompt)).toHaveLength(2);
       expect(prompt.split(responseStylePrompt)).toHaveLength(2);
       expect(prompt).toContain(`Respond in ${language}.`);
       expect(prompt).not.toContain(
@@ -335,7 +328,6 @@ it("preserves native extension and Skill prompts across locales and isolates tit
     const prompt = systemText(request);
     expect(prompt).toContain("Respond in Simplified Chinese.");
     expect(prompt).not.toContain("Respond in English.");
-    expect(prompt.split(planningPrompt)).toHaveLength(2);
     expect(prompt.split(responseStylePrompt)).toHaveLength(2);
     expect(prompt).toContain("Native extension prompt sentinel");
   }
@@ -439,7 +431,6 @@ it("uses native tools, persists sessions, and records real usage after one-time 
     "inspect_dataset",
     "ls",
     "read",
-    "update_plan",
     "write",
   ]);
   const request = pending.hostUiRequests![0];

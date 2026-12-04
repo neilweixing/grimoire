@@ -70,7 +70,7 @@ export class InputSources {
           const failure = this.requests.getStore()?.failure;
           if (failure) throw failure;
           // Native acceptance ends this input's queue lifetime. Later automatic
-          // work can inherit ALS, but has its own host/planning authorization.
+          // work can inherit ALS after the original input has already been accepted.
           accept();
           return result;
         },

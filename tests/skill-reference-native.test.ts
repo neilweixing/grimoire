@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
@@ -50,17 +50,6 @@ it.each([
       expect(selected.filePath).toBe(realpathSync(join(project, "SKILL.md")));
       const supervisor = await service.supervisor();
       const { metadata } = await supervisor.createThread();
-      const revoked = vi.fn();
-      const onUserMessage = service.extensions.onUserMessage.bind(
-        service.extensions,
-      );
-      vi.spyOn(service.extensions, "onUserMessage").mockImplementation((id) => {
-        const undo = onUserMessage(id);
-        return () => {
-          revoked();
-          undo();
-        };
-      });
       const tools: string[] = [];
       const unsubscribe = supervisor.subscribe(metadata.id, (event) => {
         if (event.type === "tool_execution_start") tools.push(event.toolName);
@@ -114,7 +103,6 @@ it.each([
         ).toHaveLength(0);
         expect(tools).toEqual([]);
         expect(service.getMetrics(metadata.id)).toHaveLength(0);
-        expect(revoked).toHaveBeenCalledOnce();
       } finally {
         unsubscribe();
       }
