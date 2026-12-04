@@ -7,8 +7,9 @@ import {
   readFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
@@ -29,8 +30,79 @@ beforeEach(() => {
   );
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await registry.dispose();
   rmSync(directory, { recursive: true, force: true });
+});
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+it("reads each project's current branch, including unborn branches and linked worktrees", async () => {
+  const first = registry.list()[0]!;
+  expect(await registry.git(first.id)).toEqual({ branch: null });
+  git(first.path, "init", "-q", "-b", "main");
+  expect(await registry.git(first.id)).toEqual({ branch: "main" });
+  git(
+    first.path,
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "Fixture",
+  );
+  const otherPath = join(directory, "linked-worktree");
+  git(
+    first.path,
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "feature/long-branch-for-metrics",
+    otherPath,
+  );
+  const other = registry.add(otherPath);
+  expect(await registry.git(other.id)).toEqual({
+    branch: "feature/long-branch-for-metrics",
+  });
+  vi.stubEnv("GIT_DIR", join(first.path, ".git"));
+  vi.stubEnv("GIT_WORK_TREE", first.path);
+  expect(await registry.git(other.id)).toEqual({
+    branch: "feature/long-branch-for-metrics",
+  });
+  vi.unstubAllEnvs();
+  git(other.path, "branch", "-m", "renamed-branch");
+  expect(await registry.git(other.id)).toEqual({ branch: "renamed-branch" });
+  git(first.path, "checkout", "--detach", "-q");
+  expect(await registry.git(first.id)).toEqual({ branch: null });
+  rmSync(other.path, { recursive: true });
+  expect(await registry.git(other.id)).toEqual({ branch: null });
+  await expect(registry.git("unknown")).rejects.toThrow("Workspace not found");
+});
+
+it("returns a workspace-bound Git response without requiring a chat", async () => {
+  const app = createApp(new SettingsStore(join(directory, "providers.json")), {
+    dataDir: join(directory, "data"),
+    workspace: join(directory, "project-a"),
+    globalSkillRoot: join(directory, "home-agents"),
+    systemSkillRoot: join(directory, "system-skills"),
+  });
+  try {
+    git(join(directory, "project-a"), "init", "-q", "-b", "feature/composer");
+    const response = await app.request("/api/pi/workspaces/default/git");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ branch: "feature/composer" });
+    expect((await app.request("/api/pi/workspaces/unknown/git")).status).toBe(
+      403,
+    );
+    vi.stubEnv("PATH", join(directory, "no-git-executable"));
+    expect(
+      await (await app.request("/api/pi/workspaces/default/git")).json(),
+    ).toEqual({ branch: null });
+  } finally {
+    await app.dispose();
+  }
 });
 it("shares the configured Pi root across projects and retains it when removing a project", async () => {
   await registry.dispose();

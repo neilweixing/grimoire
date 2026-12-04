@@ -169,6 +169,9 @@ export function createApp(
     );
   });
   app.get("/api/pi/workspaces", (c) => c.json(workspaces().list()));
+  app.get("/api/pi/workspaces/:id/git", async (c) =>
+    c.json(await workspaces().git(c.req.param("id"))),
+  );
   app.post("/api/pi/folders/select", async (c) => {
     const { initialPath } = z
       .object({ initialPath: z.string().max(4096).optional() })
