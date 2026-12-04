@@ -12,4 +12,5 @@ allowBuilds:
   electron: true
   electron-winstaller: false
   esbuild: true
+  pi-memory: false
   protobufjs: false

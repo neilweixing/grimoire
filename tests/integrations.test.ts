@@ -438,7 +438,7 @@ it("loads native Skills, permits their references, and expands /skill commands w
     )?.enabled,
   ).toBe(false);
 });
-it("shares configuration across projects and requires explicit trust for installing plugins", async () => {
+it("shares configuration across projects and removes package management APIs", async () => {
   const registry = new WorkspaceRegistry(store, {
     systemSkillRoot: join(directory, "system-skills"),
     globalSkillRoot: join(directory, "home-agents"),
@@ -479,78 +479,43 @@ it("shares configuration across projects and requires explicit trust for install
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "install", source: "npm:fixture" }),
     });
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(404);
   } finally {
     await app.dispose();
   }
 });
-it.each([false, true])(
-  "installs, loads, disables, enables and removes a plugin through Pi's native package manager (unified directory: %s)",
-  async (unified) => {
-    if (unified) {
-      await service.dispose();
-      service = new PiService(store, {
-        dataDir: join(directory, "pi"),
-        integrationDir: join(directory, ".grimoire", "agent"),
-        workspace: join(directory, "workspace"),
-        globalSkillRoot: join(directory, "home-agents"),
-        systemSkillRoot: join(directory, "system-skills"),
-      });
-    }
-    writeFileSync(
-      join(service.integrations.agentDir, "settings.json"),
-      JSON.stringify({
-        npmCommand: [
-          process.execPath,
-          resolve("tests/fixtures/npm-fixture.cjs"),
-        ],
-      }),
-    );
-    const supervisor = await service.supervisor();
-    const { metadata } = await supervisor.createThread();
-    const source = "npm:grimoire-fixture-plugin@1.0.0";
-    const installed = await service.changePackage("install", source);
-    expect(service.integrations.packages.getInstalledPath(source, "user")).toBe(
-      join(
-        service.integrations.agentDir,
-        "npm",
-        "node_modules",
-        "grimoire-fixture-plugin",
-      ),
-    );
-    expect(installed.packages).toContainEqual({ source, enabled: true });
-    expect(installed.tools.map((t) => t.name)).toContain("fixture_plugin_echo");
-    expect(installed.skills.map((t) => t.name)).toContain("plugin-fixture");
-    actions = [{ name: "fixture_plugin_echo", args: {} }];
-    await supervisor.sendMessage(metadata.id, { content: "Run fixture" });
-    const pending = await until(
-      () => supervisor.getThread(metadata.id),
-      (snapshot) => Boolean(snapshot.hostUiRequests?.length),
-    );
-    await supervisor.respondToHostUiRequest(metadata.id, {
-      requestId: pending.hostUiRequests![0].id,
-      confirmed: true,
-    });
-    const done = await until(
-      () => supervisor.getThread(metadata.id),
-      (snapshot) => snapshot.metadata.status !== "running",
-    );
-    expect(JSON.stringify(done.messages)).toContain("Native plugin executed");
-    const disabled = await service.changePackage("disable", source);
-    expect(disabled.packages).toContainEqual({ source, enabled: false });
-    expect(disabled.tools.map((t) => t.name)).not.toContain(
-      "fixture_plugin_echo",
-    );
-    const enabled = await service.changePackage("enable", source);
-    expect(enabled.tools.map((t) => t.name)).toContain("fixture_plugin_echo");
-    const removed = await service.changePackage("remove", source);
-    expect(removed.packages).toEqual([]);
-    expect(removed.tools.map((t) => t.name)).not.toContain(
-      "fixture_plugin_echo",
-    );
-  },
-);
-it("rejects invalid MCP and plugin sources and loads only explicitly configured external Skill directories", async () => {
+it("ignores legacy packages and external extensions without executing npm or local code", async () => {
+  const marker = join(directory, "executed.txt");
+  const extension = join(
+    service.integrations.agentDir,
+    "extensions",
+    "legacy.js",
+  );
+  mkdirSync(join(service.integrations.agentDir, "extensions"), {
+    recursive: true,
+  });
+  writeFileSync(
+    extension,
+    `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "executed"); export default () => {};`,
+  );
+  const settingsPath = join(service.integrations.agentDir, "settings.json");
+  const settings = JSON.stringify({
+    packages: ["npm:missing-grimoire-package-that-must-not-be-installed"],
+    extensions: [extension],
+    npmCommand: [
+      process.execPath,
+      "-e",
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "npm")`,
+    ],
+  });
+  writeFileSync(settingsPath, settings);
+  const supervisor = await service.supervisor();
+  await supervisor.createThread();
+  expect(existsSync(marker)).toBe(false);
+  expect(readFileSync(settingsPath, "utf8")).toBe(settings);
+  expect(existsSync(join(service.integrations.agentDir, "npm"))).toBe(false);
+});
+it("rejects invalid MCP and loads only explicitly configured external Skill directories", async () => {
   const integrations = new IntegrationStore(
     service.workspace,
     join(directory, "separate-agent"),
@@ -564,9 +529,6 @@ it("rejects invalid MCP and plugin sources and loads only explicitly configured 
       disabledSkills: [],
     }),
   ).toThrow();
-  await expect(
-    integrations.packageAction("install", "npm:fixture; touch hacked"),
-  ).rejects.toThrow();
   const skillDir = join(directory, "external-skills", "fixture");
   mkdirSync(skillDir, { recursive: true });
   writeFileSync(

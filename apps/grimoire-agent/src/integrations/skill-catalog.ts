@@ -94,17 +94,7 @@ export class SkillCatalog {
     }));
   }
   async scan() {
-    await this.integrations.nativeSettings.reload();
-    const resources = await this.integrations.packages.resolve(
-      async () => "skip",
-    );
-    const loaded = loadSkills({
-      cwd: this.workspace,
-      agentDir: this.integrations.agentDir,
-      skillPaths: resources.skills.filter((r) => r.enabled).map((r) => r.path),
-      includeDefaults: false,
-    });
-    const selected = this.selectSkills(loaded);
+    const selected = this.selectSkills({ skills: [], diagnostics: [] });
     return { ...selected, snapshot: this.skillSnapshot() };
   }
   issues() {

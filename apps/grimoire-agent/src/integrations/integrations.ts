@@ -9,15 +9,9 @@ import {
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { z } from "zod";
-import {
-  DefaultPackageManager,
-  SettingsManager,
-} from "@earendil-works/pi-coding-agent";
-import type {
-  IntegrationConfig,
-  PluginCatalog,
-  PluginUpdate,
-} from "@grimoire/core";
+import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { IntegrationConfig } from "@grimoire/core";
+import { BuiltinPlugins } from "./builtin-plugins.js";
 import { PolicyError } from "../execution/policy-error.js";
 import {
   defaultSystemSkillRoot,
@@ -74,18 +68,12 @@ export const integrationConfigSchema = z
         message: "MCP server names must have distinct namespaces.",
       });
   });
-export const packageSourceSchema = z
-  .string()
-  .regex(
-    /^npm:(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(?:@[a-zA-Z0-9._^~+-]+)?$/,
-  );
 import { SkillCatalog } from "./skill-catalog.js";
 
 export class IntegrationStore {
   readonly skills: SkillCatalog;
   readonly nativeSettings: SettingsManager;
-  readonly packages: DefaultPackageManager;
-  private updateCache?: { checked: number; results: PluginUpdate[] };
+  readonly plugins: BuiltinPlugins;
   private readonly preferencesPath: string;
   private readonly mcpPath: string;
   private preferences: {
@@ -113,12 +101,7 @@ export class IntegrationStore {
     this.nativeSettings = SettingsManager.create(workspace, agentDir, {
       projectTrusted: false,
     });
-    this.packages = new DefaultPackageManager({
-      cwd: workspace,
-      agentDir,
-      settingsManager: this.nativeSettings,
-      commandOutput: "capture",
-    });
+    this.plugins = new BuiltinPlugins(agentDir, this.nativeSettings);
     this.skills = new SkillCatalog(this, workspace);
   }
   private read<T>(path: string, fallback: T): T {
@@ -166,99 +149,4 @@ export class IntegrationStore {
       path.startsWith("~/") ? join(homedir(), path.slice(2)) : path,
     );
   }
-  async listPackages() {
-    await this.nativeSettings.reload();
-    return this.nativeSettings.getPackages().map((p) => ({
-      source: typeof p === "string" ? p : p.source,
-      enabled:
-        typeof p === "string" ||
-        p.extensions?.length !== 0 ||
-        p.skills?.length !== 0,
-    }));
-  }
-  async checkPackageUpdates(
-    refresh = false,
-    signal?: AbortSignal,
-  ): Promise<PluginUpdate[]> {
-    signal?.throwIfAborted();
-    if (
-      !refresh &&
-      this.updateCache &&
-      Date.now() - this.updateCache.checked < 5 * 60_000
-    )
-      return this.updateCache.results;
-    const configured = new Set(
-      (await this.listPackages()).map((pkg) => pkg.source),
-    );
-    const updates = await this.packages.checkForAvailableUpdates();
-    signal?.throwIfAborted();
-    const results = updates.filter((update) => configured.has(update.source));
-    this.updateCache = { checked: Date.now(), results };
-    return results;
-  }
-  async packageAction(
-    action: "install" | "remove" | "enable" | "disable" | "update",
-    source: string,
-  ) {
-    if (action !== "update") source = packageSourceSchema.parse(source);
-    await this.nativeSettings.reload();
-    if (action === "update") {
-      if (
-        !this.nativeSettings
-          .getPackages()
-          .some((p) => (typeof p === "string" ? p : p.source) === source)
-      )
-        throw new PolicyError("Package not found.");
-      await this.packages.update(source);
-    } else if (action === "install")
-      await this.packages.installAndPersist(source);
-    else if (action === "remove") await this.packages.removeAndPersist(source);
-    else {
-      const current = this.nativeSettings.getPackages();
-      if (
-        !current.some((p) => (typeof p === "string" ? p : p.source) === source)
-      )
-        throw new PolicyError("Package not found.");
-      this.nativeSettings.setPackages(
-        current.map((p) =>
-          (typeof p === "string" ? p : p.source) !== source
-            ? p
-            : action === "enable"
-              ? source
-              : { source, extensions: [], skills: [], prompts: [], themes: [] },
-        ),
-      );
-    }
-    await this.nativeSettings.flush();
-    this.updateCache = undefined;
-  }
-}
-
-export async function searchPlugins(
-  query: string,
-  offset = 0,
-): Promise<PluginCatalog> {
-  const url = new URL("https://registry.npmjs.org/-/v1/search");
-  url.search = new URLSearchParams({
-    text: `keywords:pi-package ${query}`,
-    size: "24",
-    from: String(offset),
-  }).toString();
-  const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error("The Pi package catalog is unavailable.");
-  const body = (await response.json()) as {
-    total: number;
-    objects: {
-      package: { name: string; description?: string; version: string };
-    }[];
-  };
-  return {
-    total: body.total,
-    packages: body.objects.map(({ package: p }) => ({
-      name: p.name,
-      description: p.description || "",
-      version: p.version,
-      url: `https://www.npmjs.com/package/${encodeURIComponent(p.name)}`,
-    })),
-  };
 }

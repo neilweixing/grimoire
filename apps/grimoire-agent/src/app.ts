@@ -36,8 +36,10 @@ import { PolicyError } from "./execution/policy-error.js";
 import { z } from "zod";
 import { piRoutes } from "./sessions/pi-routes.js";
 import { nativeFolderPicker } from "./workspaces/native-folder-picker.js";
-import { searchPlugins } from "./integrations/integrations.js";
-import { lookupPlugin } from "./integrations/plugin-lookup.js";
+import {
+  builtinPluginChangeSchema,
+  builtinPluginInstallSchema,
+} from "@grimoire/core";
 
 export function createApp(
   settings = new SettingsStore(),
@@ -149,46 +151,20 @@ export function createApp(
   app.post("/api/integrations/reload", async (c) =>
     c.json(await workspaces().changeIntegrations(() => {})),
   );
-  app.get("/api/plugins/lookup", async (c) => {
-    const { source } = z
-      .object({ source: z.string().min(1).max(300) })
-      .parse(c.req.query());
-    return c.json(await lookupPlugin(source));
-  });
-  app.get("/api/plugins/catalog", async (c) => {
-    const { query, offset } = z
-      .object({
-        query: z.string().max(200).default(""),
-        offset: z.coerce.number().int().min(0).max(10000).default(0),
-      })
-      .parse(c.req.query());
-    return c.json(await searchPlugins(query, offset));
-  });
-  app.get("/api/plugins/updates", async (c) =>
-    c.json(
-      await workspaces().integrations.checkPackageUpdates(
-        c.req.query("refresh") === "1",
-        c.req.raw.signal,
-      ),
-    ),
-  );
-  app.post("/api/plugins", async (c) => {
-    const { action, source, trust } = z
-      .object({
-        action: z.enum(["install", "remove", "enable", "disable", "update"]),
-        source: z.string().max(300),
-        trust: z.boolean().optional(),
-      })
-      .strict()
-      .parse(await c.req.json());
-    if (["install", "enable", "update"].includes(action) && trust !== true)
-      throw new PolicyError(
-        "Installing, enabling, or updating a plugin requires explicit trust.",
-      );
+  app.post("/api/plugins/install", async (c) => {
+    const { id } = builtinPluginInstallSchema.parse(await c.req.json());
     return c.json(
       await workspaces().changeIntegrations(
-        () => workspaces().integrations.packageAction(action, source),
+        () => workspaces().integrations.plugins.install(id),
         true,
+      ),
+    );
+  });
+  app.put("/api/plugins", async (c) => {
+    const { id, enabled } = builtinPluginChangeSchema.parse(await c.req.json());
+    return c.json(
+      await workspaces().changeIntegrations(() =>
+        workspaces().integrations.plugins.set(id, enabled),
       ),
     );
   });
