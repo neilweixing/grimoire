@@ -231,8 +231,12 @@ export class PiService {
       ...runtime,
       config: this.integrations.config(),
       skills: this.skills.skillSnapshot(),
-      diagnostics: [...runtime.diagnostics, ...this.skills.issues()],
-      packages: await this.integrations.listPackages(),
+      diagnostics: [
+        ...runtime.diagnostics,
+        ...this.skills.issues(),
+        ...this.integrations.plugins.diagnostics(),
+      ],
+      plugins: this.integrations.plugins.snapshot(),
     };
   }
   integrationBusy() {
@@ -309,18 +313,6 @@ export class PiService {
     } finally {
       this.updatingIntegrations = false;
     }
-  }
-  async changePackage(
-    action: "install" | "remove" | "enable" | "disable" | "update",
-    source: string,
-  ) {
-    if (this.sessionIntegrations.busy())
-      throw new PolicyError(
-        "Stop running project tasks before changing plugins.",
-      );
-    return this.changeIntegrations(() =>
-      this.integrations.packageAction(action, source),
-    );
   }
   private async initialize() {
     this.authRuntime = await this.settings.auth.runtime();
@@ -441,6 +433,8 @@ export class PiService {
           const provider = this.settings.active();
           const settingsManager = SettingsManager.inMemory({
             ...this.integrations.nativeSettings.getGlobalSettings(),
+            packages: [],
+            extensions: [],
             defaultProvider: provider?.id ?? "demo",
             defaultModel: provider?.model ?? demoModel.id,
             defaultThinkingLevel: "off",
@@ -456,7 +450,8 @@ export class PiService {
                 this.integrations.systemSkillRoot,
               ].filter(existsSync),
               settingsManager,
-              noExtensions: false,
+              noExtensions: true,
+              additionalExtensionPaths: this.integrations.plugins.paths(),
               noSkills: false,
               noPromptTemplates: true,
               noThemes: true,
@@ -504,9 +499,7 @@ export class PiService {
           const reload = resourceLoader.reload.bind(resourceLoader);
           resourceLoader.reload = async (options) => {
             await this.integrations.nativeSettings.reload();
-            settingsManager.setPackages(
-              this.integrations.nativeSettings.getPackages(),
-            );
+            settingsManager.setPackages([]);
             await settingsManager.flush();
             await reload(options);
           };

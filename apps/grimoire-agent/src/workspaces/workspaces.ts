@@ -241,7 +241,7 @@ export class WorkspaceRegistry {
         ...this.integrations.skills.issues(),
         ...snapshots.flatMap((s) => s.diagnostics),
       ],
-      packages: await this.integrations.listPackages(),
+      plugins: this.integrations.plugins.snapshot(),
       tools: [...tools.values()],
       pendingReloads: snapshots.reduce(
         (total, s) => total + s.pendingReloads,
@@ -251,17 +251,19 @@ export class WorkspaceRegistry {
   }
   async changeIntegrations(
     action: () => Promise<void> | void,
-    packageChange = false,
+    installsPackages = false,
   ) {
     if (this.updatingIntegrations)
       throw new PolicyError("An integration update is already in progress.");
-    if (
-      packageChange &&
-      [...this.services.values()].some((s) => s.integrationBusy())
-    )
-      throw new PolicyError("Stop running tasks before changing plugins.");
     this.updatingIntegrations = true;
     try {
+      if (
+        installsPackages &&
+        [...this.services.values()].some((service) => service.integrationBusy())
+      )
+        throw new PolicyError(
+          "Wait for running tasks to finish before installing or updating plugins.",
+        );
       await action();
       for (const service of this.services.values())
         await service.changeIntegrations(() => {});

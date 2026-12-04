@@ -1,3 +1,29 @@
+import { z } from "zod";
+
+export const builtinPluginIdSchema = z.enum(["memory", "web-access"]);
+export const builtinPluginChangeSchema = z
+  .object({
+    id: builtinPluginIdSchema,
+    enabled: z.boolean(),
+  })
+  .strict();
+export const builtinPluginInstallSchema = z
+  .object({ id: builtinPluginIdSchema })
+  .strict();
+export type BuiltinPluginId = z.infer<typeof builtinPluginIdSchema>;
+export type BuiltinPlugin = {
+  id: BuiltinPluginId;
+  version: string;
+  enabled: boolean;
+  installedVersion: string | null;
+  status:
+    | "not-installed"
+    | "ready"
+    | "update-required"
+    | "restore-required"
+    | "broken";
+};
+
 export type IntegrationConfig = {
   mcp: {
     mcpServers: Record<string, Record<string, unknown>>;
@@ -17,24 +43,6 @@ export type IntegrationSnapshot = {
   }[];
   diagnostics: { path?: string; message: string }[];
   tools: { name: string; description: string }[];
-  packages: { source: string; enabled: boolean }[];
+  plugins: BuiltinPlugin[];
   pendingReloads: number;
-};
-export type PluginUpdate = {
-  source: string;
-  displayName: string;
-  type: "npm" | "git";
-  scope: "user" | "project";
-};
-export type PluginLookup =
-  | { found: false }
-  | { found: true; source: string; name: string; version: string };
-export type PluginCatalog = {
-  packages: {
-    name: string;
-    description: string;
-    version: string;
-    url: string;
-  }[];
-  total: number;
 };
