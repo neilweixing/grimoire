@@ -307,6 +307,7 @@ const en = {
   readOnlyToolsHint:
     "Tools can read sample data. File editing and SQL execution are not connected.",
   runMetrics: "Conversation metrics",
+  gitBranch: "Git branch",
   rounds: "turns",
   steps: "steps",
   cacheHit: "cache hit",
@@ -739,6 +740,7 @@ const zh: Record<TranslationKey, string> = {
   readOnlyTools: "只读工具",
   readOnlyToolsHint: "工具可读取样例数据，尚未接入文件修改或 SQL 执行。",
   runMetrics: "对话运行指标",
+  gitBranch: "Git 分支",
   rounds: "轮",
   steps: "步",
   cacheHit: "缓存命中",

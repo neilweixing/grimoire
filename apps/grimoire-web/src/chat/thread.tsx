@@ -58,6 +58,7 @@ import {
   ApprovalRequests,
 } from "../execution/execution-controls";
 import { usePiMetrics } from "./metrics/pi-metrics";
+import { useWorkspaceGitBranch } from "../workspaces/git-branch";
 import {
   ActivityTimingProvider,
   useActivityDuration,
@@ -836,6 +837,7 @@ export function ChatThread({
   const viewport = useRef<HTMLDivElement>(null);
   const extras = usePiRuntimeExtras();
   const metrics = usePiMetrics();
+  const branch = useWorkspaceGitBranch();
   const config = extras.metadata.config;
   const providerId = config?.provider ?? settings.activeProviderId;
   const modelId =
@@ -1028,7 +1030,7 @@ export function ChatThread({
             </ComposerPrimitive.Root>
           </ComposerPrimitive.TriggerPopoverRoot>
         </ComposerSkillsProvider>
-        <MetricsBar metrics={metrics} />
+        <MetricsBar metrics={metrics} branch={branch} />
       </div>
     </ThreadPrimitive.Root>
   );

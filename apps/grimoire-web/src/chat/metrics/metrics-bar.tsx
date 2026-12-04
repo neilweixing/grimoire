@@ -1,4 +1,4 @@
-import { CircleGauge, Database, Gauge } from "lucide-react";
+import { CircleGauge, Database, Gauge, GitBranch } from "lucide-react";
 import { summarizeConversation } from "@grimoire/core";
 import { useI18n } from "../../i18n/i18n";
 import { Tooltip } from "../../shared/ui/tooltip";
@@ -11,25 +11,26 @@ const tokens = (value: number) =>
       ? `${(value / 1_000).toFixed(1)}k`
       : `${Math.round(value)}`;
 
-export function MetricsBar({ metrics }: { metrics: ConversationMetrics }) {
+export function MetricsBar({
+  metrics,
+  branch = null,
+}: {
+  metrics: ConversationMetrics;
+  branch?: string | null;
+}) {
   const { t, locale } = useI18n();
   const number = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en-US", {
     maximumFractionDigits: 1,
   });
-  const steps = metrics.stepsComplete
-    ? `${metrics.steps}`
-    : metrics.steps
-      ? `≥${metrics.steps}`
-      : "—";
   const total =
     metrics.totalTokens === null
       ? "—"
       : `${metrics.usageComplete ? "" : "≥"}${tokens(metrics.totalTokens)}`;
-  const stepLabel = `${metrics.rounds} ${t("rounds")} ${steps} ${t("steps")}`;
   const speedLabel = `${metrics.tokensPerSecond === null ? "—" : number.format(metrics.tokensPerSecond)} tok/s`;
   const tokenLabel = `${total} tok`;
   const cacheLabel = `${t("cacheHit")} ${metrics.cacheHitRate === null ? "-" : `${number.format(metrics.cacheHitRate * 100)}%${metrics.cacheComplete ? "" : ` (${t("metricsPartial")})`}`}`;
   const contextLabel = `${t("context")} ${metrics.contextUsedPercent === null ? "—" : `${number.format(metrics.contextUsedPercent)}%`}`;
+  const branchLabel = `${t("gitBranch")}: ${branch || "-"}`;
   return (
     <div
       className={
@@ -37,14 +38,14 @@ export function MetricsBar({ metrics }: { metrics: ConversationMetrics }) {
       }
       aria-label={t("runMetrics")}
     >
-      <Tooltip content={`${stepLabel} · ${speedLabel}`}>
+      <Tooltip content={speedLabel}>
         <span
           className={
             "metric-group inline-flex items-center gap-[5px] whitespace-nowrap [&_>_svg]:shrink-0 [@container_chat-pane_(max-width:_640px)]:justify-center [@container_chat-pane_(max-width:_640px)]:w-[32px] [@container_chat-pane_(max-width:_640px)]:h-[32px] [@container_chat-pane_(max-width:_640px)]:rounded-[6px] [@container_chat-pane_(max-width:_640px)]:[&:hover]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:hover]:text-text [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:text-text"
           }
           tabIndex={0}
           role="group"
-          aria-label={`${stepLabel} · ${speedLabel}`}
+          aria-label={speedLabel}
         >
           <Gauge size={14} aria-hidden="true" />
           <span
@@ -52,13 +53,6 @@ export function MetricsBar({ metrics }: { metrics: ConversationMetrics }) {
               "metric-details whitespace-nowrap [@container_chat-pane_(max-width:_640px)]:hidden"
             }
           >
-            {stepLabel}
-            <span
-              className={"metric-separator [color:var(--theme-muted,_#b7a99b)]"}
-            >
-              {" "}
-              ·{" "}
-            </span>
             {speedLabel}
           </span>
         </span>
@@ -106,6 +100,17 @@ export function MetricsBar({ metrics }: { metrics: ConversationMetrics }) {
           >
             {contextLabel}
           </span>
+        </span>
+      </Tooltip>
+      <Tooltip content={branchLabel}>
+        <span
+          className="metric-group inline-flex w-[128px] shrink-0 items-center gap-[5px] whitespace-nowrap [&_>_svg]:shrink-0 [@container_chat-pane_(max-width:_640px)]:min-h-[32px]"
+          tabIndex={0}
+          role="group"
+          aria-label={branchLabel}
+        >
+          <GitBranch size={14} aria-hidden="true" />
+          <span className="min-w-0 truncate">{branch || "-"}</span>
         </span>
       </Tooltip>
     </div>

@@ -86,3 +86,5 @@ Open [http://127.0.0.1:5173](http://127.0.0.1:5173). For desktop development, us
 See the [development guide](docs/development.md) for configuration, permissions, architecture, packaging, and release details. Grimoire's English system prompts are grouped by topic under `apps/grimoire-agent/src/prompts/` and composed by scene; see [System prompts](docs/development.md#system-prompts) when adding instructions.
 
 Task execution uses Pi's native loop, automatic retry, and context compaction. Grimoire does not add task-plan tools, hidden continuation turns, or separate task-run limits. Existing conversation history is preserved.
+
+The composer footer shows output speed, token/cache usage, context usage and the current project's Git branch. The branch occupies a fixed 128px slot on the right, truncates long names with an ellipsis, and exposes the full name on hover or keyboard focus. It shows `-` when no branch is available. Turn and step counts are not displayed.

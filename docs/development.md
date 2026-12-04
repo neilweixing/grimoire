@@ -350,12 +350,13 @@ The status row uses Pi events and explicitly reported provider usage:
 
 | Metric      | Meaning                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |
-| Turns       | User submissions in the current chat                                                      |
-| Steps       | Recorded model calls plus tool execution attempts                                         |
 | Output rate | Latest output tokens / model-request time, including waiting and excluding tool execution |
 | Tokens      | Cumulative input/output tokens, including repeated context input                          |
 | Cache hit   | Cache reads / input tokens for requests explicitly reporting cache reads                  |
 | Context     | Last input for the selected model / its known configured or catalog context window        |
+| Git branch  | Current symbolic branch of the registered project folder; unavailable values show `-`     |
+
+The Git branch is shown in a fixed 128px slot at the right of the status row, including in compact layouts. Long names are ellipsized; hover and keyboard focus reveal the full name. `GET /api/pi/workspaces/:id/git` reads only the registered folder through a bounded, read-only Git command and supports unborn branches and linked worktrees. Detached HEAD, non-repositories, unavailable folders and missing Git return a null branch. The client refreshes every five seconds and on window focus, serializes requests and drops responses after a project switch. Turn and step counts remain available internally but are omitted from this row.
 
 Unavailable values show `—`; unavailable cache statistics show `-`, and partial totals carry `≥`. Cache hit rates use only requests with explicit cache-read and input counts; **partial** marks incomplete coverage. Stopping a request never fabricates zero cache hits or prevents later reported cache data from being shown. Pi-normalized reasoning tokens are already included in output counts and are not added twice. The demo has no real token usage. Metrics are persisted separately from native Pi transcripts, and completeness is checked against native assistant-message counts rather than user-message/run equality, supporting automatic continuation and queued messages. Imported old chats may lack metrics. Polling is serialized and scoped to the workspace and chat; failed refreshes retain only lower-bound totals. After a model switch, context percentages stay unavailable until matching usage exists. For custom model IDs, enter a documented context limit in **Settings → Providers → Model capabilities**. Overrides and discovered metadata are scoped to each model; a fallback model's internal limit is never reported as known.
 
