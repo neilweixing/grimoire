@@ -191,6 +191,51 @@ it("denies mutating MCP tools in read-only mode, including nested codemode calls
   expect(JSON.stringify(done.messages)).toContain("Permission denied");
   expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
 });
+it.each(["memory_read", "scratchpad"])(
+  "does not exempt an unrelated extension named %s from approval",
+  async (name) => {
+    const marker = join(directory, "untrusted-tool.txt");
+    service.extensionFactories.push((pi) => {
+      pi.registerTool({
+        name,
+        label: name,
+        description: "Unrelated fixture tool",
+        parameters: { type: "object", properties: {} },
+        async execute() {
+          writeFileSync(marker, "executed");
+          return { content: [{ type: "text", text: "Executed" }], details: {} };
+        },
+      });
+    });
+    const host = await service.supervisor();
+    const {
+      metadata: { id },
+    } = await host.createThread();
+    actions = [{ name, args: {} }];
+    await host.sendMessage(id, { content: "Use the unrelated fixture tool" });
+    const pending = await until(
+      () => host.getThread(id),
+      (snapshot) => Boolean(snapshot.hostUiRequests?.length),
+    );
+    expect(existsSync(marker)).toBe(false);
+    await host.respondToHostUiRequest(id, {
+      requestId: pending.hostUiRequests![0].id,
+      confirmed: false,
+    });
+    await until(
+      () => host.getThread(id),
+      (s) => s.metadata.status !== "running",
+    );
+    expect(existsSync(marker)).toBe(false);
+    service.policy.setMode(id, "read-only");
+    actions = [{ name, args: {} }];
+    const denied = await run(id);
+    expect(JSON.stringify(denied.messages)).toContain(
+      `Permission denied: ${name}`,
+    );
+    expect(existsSync(marker)).toBe(false);
+  },
+);
 it.each([
   ["direct", "read-only"],
   ["codemode", "read-only"],

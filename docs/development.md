@@ -286,6 +286,8 @@ Existing standalone `.pi` files and old installed packages are retained. No auto
 
 Turning a capability off removes its native tools and event handlers on resource reload. Active runs are not interrupted; they reload before their next submitted message. A pending status explains this in the Plugins page. Memory already present in conversation history remains historical content.
 
+Installing and enabling Memory authorizes its application-owned memory tools in every chat permission mode, including read-only. The approval exemption covers tools whose Pi-provided source path resolves inside the matching installed `pi-memory` package, including `scratchpad`; it never matches tool names or trusts read-only annotations alone. Memory calls retain audit logging and cancellation/permission-change checks. Web access, MCP and unrelated extensions retain the external-tool approval policy, while project file and shell restrictions remain unchanged. Disabling Memory removes its tools and native automatic context behavior on reload as described above.
+
 Saving or reloading replaces only the target idle chat's native supervisor and reopens its native session. The application keeps the chat ID, existing SSE subscriptions, and monotonic event sequences; another chat's running tasks remain independent. Empty chats checkpoint their native header and entries before reopening, without adding a user message. Running chats defer reload until their next submitted message. Native Pi still owns execution, queues, approvals, and session storage. Extension notifications are observed through the resource loader's public override, preserving diagnostics without modifying react-pi.
 
 ## Lightweight native executor

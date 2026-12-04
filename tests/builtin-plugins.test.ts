@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
+  symlinkSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -206,6 +207,28 @@ it("recognizes broken packages and only loads matching installed versions", () =
   );
   expect(states(first)[1]!.status).toBe("broken");
   expect(first.plugins.paths()).toEqual([]);
+});
+it("trusts only tools sourced from the matching installed Memory package", () => {
+  writePackage("memory", "0.4.2");
+  writePackage("web-access", "0.48.0");
+  const first = store();
+  const packages = join(first.agentDir, "npm", "node_modules");
+  const memory = join(packages, "pi-memory");
+  expect(first.plugins.isMemoryTool(join(memory, "extension.js"))).toBe(true);
+  expect(first.plugins.isMemoryTool("<inline:memory_read>")).toBe(false);
+  expect(
+    first.plugins.isMemoryTool(join(packages, "pi-web-access", "extension.js")),
+  ).toBe(false);
+  const other = join(packages, "pi-memory-other");
+  mkdirSync(other);
+  writeFileSync(join(other, "extension.js"), "export default () => {};\n");
+  expect(first.plugins.isMemoryTool(join(other, "extension.js"))).toBe(false);
+  symlinkSync(other, join(memory, "linked"), "junction");
+  expect(
+    first.plugins.isMemoryTool(join(memory, "linked", "extension.js")),
+  ).toBe(false);
+  writePackage("memory", "0.3.0");
+  expect(first.plugins.isMemoryTool(join(memory, "extension.js"))).toBe(false);
 });
 it("preserves legacy switches and leaves old declarations untouched", () => {
   const original = JSON.stringify({
