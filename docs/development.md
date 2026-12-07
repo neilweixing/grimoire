@@ -182,17 +182,38 @@ The chat main panel and browser drawer share `--content-background`. Project
 selection uses `--nav-selected`; chat selection uses the lighter neutral
 `--chat-selected` in both appearances, including the floating Projects panel.
 
-## Native task execution
+## Native task execution and todo tracking
 
 Grimoire uses Pi's native agent loop, automatic retry, and context compaction.
-It does not register a task-plan tool, inject plan state, schedule hidden
-continuation messages, or impose separate run-count or no-progress limits.
-Pi decides whether a model failure is retryable and applies its own retry
-budget and backoff. When Pi settles, live clients receive the final native
-failure so their status matches the thread snapshot; transient retry failures
-remain recoverable. User cancellation and application permissions remain in
-force. Historical plan entries and tool results stay in existing session files;
-they are not restored as executable state or exposed through plan endpoints.
+It does not schedule hidden continuation messages or impose separate run-count or
+no-progress limits. Pi decides whether a model failure is retryable and applies
+its own retry budget and backoff. When Pi settles, live clients receive the final
+native failure so their status matches the thread snapshot; transient retry
+failures remain recoverable. User cancellation and application permissions remain
+in force. Historical legacy plan entries stay in existing session files; they are
+not restored as executable state or exposed through plan endpoints.
+
+For multi-step work, Grimoire registers a built-in `todo` tool (adapted from
+`juicesharp/rpiv-todo`, MIT License) via an inline extension
+(`<inline:grimoire-todo>`). It tracks tasks across four states (`pending`,
+`in_progress`, `completed`, `deleted` tombstones) with `blockedBy` dependency
+cycle detection and batch creation. Task state is stored per session in
+`TodoStore` on `PiService` and persisted along the Pi session branch via both
+`grimoire-todo-state` custom entries (including nested `codemode` calls and
+surviving compaction) and `todo` `toolResult` details, with backward-compatible
+replay of `rpiv-todo-state` entries. `todo` operates only on the owning session's
+in-memory/branch state and runs without approval across Read only, Ask for
+approval, and Full access modes while preserving audit logging and cancellation
+checks; unrelated extensions declaring a tool named `todo` remain subject to the
+external-tool policy. `GET /api/pi/threads/:id/todos` returns the authoritative
+task snapshot (including cold recovery from session files).
+
+Above the composer, `TodoPanel` shows the current chat's visible tasks whenever
+any exist, defaulting to expanded while unfinished and collapsing to a single
+summary line once all tasks complete. Spinner animation runs only while the
+active Pi run is executing; waiting approvals/questions, stopped/failed runs,
+and idle unfinished runs render explicit static status labels without extra
+resume or stop controls.
 
 ## File attachments and Skill selection
 
@@ -224,7 +245,7 @@ In Ask for approval mode, shell networking is allowed without prompts or a `netw
 
 Approvals show the exact tool arguments and workspace. They apply to one tool call, expire after five minutes, and cannot be reused or applied to another chat. Missing UI, denial, expiry, and cancellation fail closed. Writes are rejected if the target file changes while approval is pending. Permission modes can change during a run and apply to subsequent tool calls. Already executing tools retain their captured permissions; changing modes cancels pending file, shell, and external-tool approvals without executing those calls. Switching back does not restore an old approval. Manual full-access escalation still requires acknowledgement. Model and thinking-depth selections remain available during a run.
 
-The base allowlist is `read`, `ls`, `write`, `edit`, `bash`, and the fictional `inspect_dataset` demo. Desktop sessions additionally register `browser_navigate`, `browser_snapshot`, `browser_click`, and `browser_type`. Unregistered tools are denied. Native MCP and Skills are enabled through application settings, and explicitly installed Pi packages can contribute tools and Skills. Repository-provided extensions, prompt templates, themes, and context files are not automatically enabled. The application-owned inline extension handles language, progress guidance, and metrics.
+The base allowlist is `read`, `ls`, `write`, `edit`, `bash`, `ask_user`, `todo`, and the fictional `inspect_dataset` demo. Desktop sessions additionally register `browser_navigate`, `browser_snapshot`, `browser_click`, and `browser_type`. Unregistered tools are denied. Native MCP and Skills are enabled through application settings, and explicitly installed Pi packages can contribute tools and Skills. Repository-provided extensions, prompt templates, themes, and context files are not automatically enabled. The application-owned inline extension handles language, progress guidance, and metrics.
 
 Audit records contain timestamps, chat/tool-call IDs, tool names, argument hashes, and outcomes. Raw commands and source code are omitted. Session transcripts do contain prompts, code, and tool results; protect the data directory accordingly.
 
