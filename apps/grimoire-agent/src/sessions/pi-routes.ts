@@ -242,6 +242,9 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
       ),
     });
   });
+  app.get("/threads/:id/todos", async (c) =>
+    c.json(await service(c).getTodos(c.req.param("id"))),
+  );
   app.post("/threads/:id/title", async (c) =>
     c.json({ title: await service(c).generateTitle(c.req.param("id")) }),
   );

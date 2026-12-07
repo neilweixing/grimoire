@@ -431,6 +431,7 @@ it("uses native tools, persists sessions, and records real usage after one-time 
     "inspect_dataset",
     "ls",
     "read",
+    "todo",
     "write",
   ]);
   const request = pending.hostUiRequests![0];
