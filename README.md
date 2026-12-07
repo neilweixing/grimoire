@@ -12,7 +12,7 @@ Grimoire is a desktop coding agent for working on local projects through convers
 
 - **Work on your projects.** Open a local folder and keep separate chats for different tasks. Switch chats while work continues.
 - **Choose your models.** Connect providers with your own API keys, a custom endpoint, or your ChatGPT subscription through OpenAI Codex, then choose a model and its supported thinking depth, including during execution.
-- **Follow the work.** See progress, inspect tool calls and results, and stop execution.
+- **Follow the work.** See progress, track multi-step task lists, inspect tool calls and results, and stop execution.
 - **Control access.** Choose Read only, Ask for approval, or Full access, including during a run. Changes apply to subsequent tool calls; running operations keep their current permissions.
 - **Extend your agent.** Connect MCP servers, use project and global Skills, and enable built-in Memory and Web access.
 - **Use the built-in browser.** Preview local apps and let the agent navigate and interact with pages in the desktop app.
@@ -85,6 +85,6 @@ Open [http://127.0.0.1:5173](http://127.0.0.1:5173). For desktop development, us
 
 See the [development guide](docs/development.md) for configuration, permissions, architecture, packaging, and release details. Grimoire's English system prompts are grouped by topic under `apps/grimoire-agent/src/prompts/` and composed by scene; see [System prompts](docs/development.md#system-prompts) when adding instructions.
 
-Task execution uses Pi's native loop, automatic retry, and context compaction. Grimoire does not add task-plan tools, hidden continuation turns, or separate task-run limits. Existing conversation history is preserved.
+Task execution uses Pi's native loop, automatic retry, and context compaction. Grimoire provides a built-in `todo` task-tracking tool (adapted from [juicesharp/rpiv-todo](https://github.com/juicesharp/rpiv-todo), MIT License) with a collapsible task list above the composer; it never adds hidden continuation turns or separate task-run limits. Existing conversation history is preserved.
 
 The composer footer shows output speed, token/cache usage, context usage and the current project's Git branch. The branch occupies a fixed 128px slot on the right, truncates long names with an ellipsis, and exposes the full name on hover or keyboard focus. It shows `-` when no branch is available. Turn and step counts are not displayed.
