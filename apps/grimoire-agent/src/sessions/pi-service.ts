@@ -25,7 +25,12 @@ import {
   type Skill,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import { configuredModelIds, thinkingLevelSchema } from "@grimoire/core";
+import {
+  EMPTY_TODO_STATE,
+  configuredModelIds,
+  thinkingLevelSchema,
+  type TodoState,
+} from "@grimoire/core";
 import type {
   Conversation,
   PermissionMode,
@@ -60,6 +65,8 @@ import {
 import { SkillCatalog } from "../integrations/skill-catalog.js";
 import { IntegrationStore } from "../integrations/integrations.js";
 import { AttachmentStore } from "../attachments/attachments.js";
+import { attachTodoExtension } from "../todo/extension.js";
+import { TodoStore } from "../todo/store.js";
 
 export type PiServiceOptions = {
   dataDir?: string;
@@ -120,6 +127,7 @@ export class PiService {
   private readonly catalogs = new Map<string, Set<string>>();
   private readonly collectors = new Map<string, RunMetricsCollector>();
   private readonly metadata: SessionMetadataStore;
+  private readonly todoStore = new TodoStore();
   private readonly imports = new Map<string, Promise<string>>();
   private readonly titleTasks = new Map<string, Promise<string>>();
   private readonly titleWrites = new Map<string, Promise<unknown>>();
@@ -487,6 +495,11 @@ export class PiService {
                       this.integrations.config().mcp.autoEnableCodemode,
                   }),
                 }),
+                {
+                  name: "grimoire-todo",
+                  factory: (pi) =>
+                    attachTodoExtension(pi, this.todoStore, isCurrent),
+                },
                 (pi) =>
                   extension(
                     pi,
@@ -639,6 +652,15 @@ export class PiService {
       modelId: modelId ?? null,
       contextWindow: modelContextWindow(this.providerFor(providerId, modelId)),
     };
+  }
+  async getTodos(id: string): Promise<TodoState> {
+    const supervisor = await this.supervisor();
+    const snapshot = await supervisor.getThread(id);
+    const live = this.todoStore.getIfPresent(id);
+    if (live) return live;
+    if (snapshot.metadata.sessionFile)
+      return this.todoStore.readFromSessionFile(snapshot.metadata.sessionFile);
+    return { tasks: [], nextId: EMPTY_TODO_STATE.nextId };
   }
   async importConversation(conversation: Conversation): Promise<string> {
     const existing = this.imports.get(conversation.id);
@@ -844,6 +866,7 @@ export class PiService {
     this.policy.forget(id);
     this.locales.delete(id);
     this.metadata.forget(id);
+    this.todoStore.delete(id);
   }
   async dispose() {
     if (this.closed) return;

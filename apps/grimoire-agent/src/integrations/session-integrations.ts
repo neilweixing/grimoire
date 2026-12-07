@@ -5,7 +5,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
-import { thinkingLevelSchema } from "@grimoire/core";
+import { TODO_TOOL_NAME, thinkingLevelSchema } from "@grimoire/core";
 import { AuditLog, PermissionPolicy } from "../execution/permissions.js";
 import type { IntegrationStore } from "./integrations.js";
 
@@ -98,8 +98,12 @@ export class SessionIntegrations {
       const readOnly =
         tool?.annotations?.readOnlyHint === true &&
         tool?.annotations?.destructiveHint !== true;
+      const builtinTodo =
+        event.toolName === TODO_TOOL_NAME &&
+        tool?.sourceInfo.path === "<inline:grimoire-todo>";
       const decision = tool
-        ? this.integrations.plugins.isMemoryTool(tool.sourceInfo.path)
+        ? builtinTodo ||
+          this.integrations.plugins.isMemoryTool(tool.sourceInfo.path)
           ? "allow"
           : this.policy.decideExternal(id, readOnly)
         : "deny";
@@ -210,9 +214,16 @@ export class SessionIntegrations {
     for (const runtime of this.integrationRuntimes.values())
       for (const tool of runtime.api.getAllTools()) {
         if (
-          !["read", "write", "edit", "bash", "ls", "inspect_dataset"].includes(
-            tool.name,
-          ) &&
+          ![
+            "read",
+            "write",
+            "edit",
+            "bash",
+            "powershell",
+            "ls",
+            "inspect_dataset",
+            TODO_TOOL_NAME,
+          ].includes(tool.name) &&
           !tool.name.startsWith("browser_")
         )
           tools.set(tool.name, {
