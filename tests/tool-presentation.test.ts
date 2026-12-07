@@ -73,6 +73,9 @@ describe("tool presentation", () => {
   it("handles partial streaming arguments without inventing a command", () => {
     expect(presentToolInput("bash", {}).shell).toBe(false);
     expect(presentToolInput("mcp_list", {}).summary).toBe("mcp_list");
+    expect(presentToolInput("todo", { action: "update", id: "" }).summary).toBe(
+      "todo · update",
+    );
   });
   it("preserves multiline output and error text exactly", () => {
     const output = "Error: not found\n  at task\n<script>literal</script>";

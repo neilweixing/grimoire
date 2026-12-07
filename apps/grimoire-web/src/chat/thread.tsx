@@ -37,6 +37,7 @@ import {
   FileText,
   Globe,
   Layers,
+  ListTodo,
   Wrench,
   LoaderCircle,
   Square,
@@ -58,6 +59,8 @@ import {
   ApprovalRequests,
 } from "../execution/execution-controls";
 import { usePiMetrics } from "./metrics/pi-metrics";
+import { TodoPanel } from "./todo/todo-panel";
+import { useThreadTodos } from "./todo/use-thread-todos";
 import { useWorkspaceGitBranch } from "../workspaces/git-branch";
 import {
   ActivityTimingProvider,
@@ -67,6 +70,7 @@ import {
 import { useWorkspace } from "../workspaces/context";
 import { workspaceApi } from "../workspaces/api";
 import {
+  formatTodoId,
   formatToolOutput,
   presentToolInput,
   toolActivityKind,
@@ -190,6 +194,63 @@ function ToolActivity({
   );
 }
 
+function todoActionPresentation(
+  args: Record<string, unknown>,
+  running: boolean,
+  t: ReturnType<typeof useI18n>["t"],
+): { action: string; target?: string } {
+  const op = typeof args.action === "string" ? args.action : "list";
+  if (op === "create") {
+    if (Array.isArray(args.tasks)) {
+      return {
+        action: t(
+          running ? "todoToolCreatingBatch" : "todoToolCreateBatch",
+        ).replace("{count}", String(args.tasks.length)),
+      };
+    }
+    return {
+      action: t(running ? "todoToolCreating" : "todoToolCreate"),
+      ...(typeof args.subject === "string" && args.subject.trim()
+        ? { target: args.subject.trim() }
+        : {}),
+    };
+  }
+  const idTarget = formatTodoId(args.id);
+  if (op === "update") {
+    if (args.status === "completed")
+      return {
+        action: t(running ? "todoToolCompleting" : "todoToolComplete"),
+        ...(idTarget ? { target: idTarget } : {}),
+      };
+    if (args.status === "in_progress")
+      return {
+        action: t(running ? "todoToolStarting" : "todoToolStart"),
+        ...(typeof args.activeForm === "string" && args.activeForm.trim()
+          ? { target: args.activeForm.trim() }
+          : idTarget
+            ? { target: idTarget }
+            : {}),
+      };
+    return {
+      action: t(running ? "todoToolUpdating" : "todoToolUpdate"),
+      ...(idTarget ? { target: idTarget } : {}),
+    };
+  }
+  if (op === "delete")
+    return {
+      action: t(running ? "todoToolDeleting" : "todoToolDelete"),
+      ...(idTarget ? { target: idTarget } : {}),
+    };
+  if (op === "clear")
+    return { action: t(running ? "todoToolClearing" : "todoToolClear") };
+  if (op === "get")
+    return {
+      action: t(running ? "todoToolGetting" : "todoToolGet"),
+      ...(idTarget ? { target: idTarget } : {}),
+    };
+  return { action: t(running ? "todoToolListing" : "todoToolList") };
+}
+
 function toolLabel(
   toolName: string,
   args: Record<string, unknown>,
@@ -199,13 +260,14 @@ function toolLabel(
     toolName === "read" && typeof args.path === "string"
       ? args.path.match(/(?:^|\/)([^/]+)\/SKILL\.md$/i)
       : null;
-  return skill
-    ? `${t("readSkill")} · ${skill[1]}`
-    : toolName === "inspect_dataset"
-      ? t("inspectTool")
-      : toolName === "ask_user"
-        ? t("askUser")
-        : presentToolInput(toolName, args).summary;
+  if (skill) return `${t("readSkill")} · ${skill[1]}`;
+  if (toolName === "inspect_dataset") return t("inspectTool");
+  if (toolName === "ask_user") return t("askUser");
+  if (toolName === "todo") {
+    const todo = todoActionPresentation(args, false, t);
+    return todo.target ? `${todo.action} · ${todo.target}` : todo.action;
+  }
+  return presentToolInput(toolName, args).summary;
 }
 
 const activityActionLabels = {
@@ -288,28 +350,37 @@ function ToolBatch({
   const latest = pendingTools.at(-1) ?? tools.at(-1)!;
   const kind = toolActivityKind(latest.toolName);
   const Icon =
-    kind === "command"
-      ? Terminal
-      : kind === "browser"
-        ? Globe
-        : kind === "tool"
-          ? Wrench
-          : FileText;
+    latest.toolName === "todo"
+      ? ListTodo
+      : kind === "command"
+        ? Terminal
+        : kind === "browser"
+          ? Globe
+          : kind === "tool"
+            ? Wrench
+            : FileText;
   const description = summarizeToolActivity(latest.toolName, latest.args);
   const failed = latest.isError || latest.status.type === "incomplete";
   const running = latest.status.type === "running";
+  const todoAction =
+    latest.toolName === "todo"
+      ? todoActionPresentation(latest.args, running, t)
+      : undefined;
   const action = waiting
     ? t(latest.toolName === "ask_user" ? "waitingForAnswer" : "toolWaiting")
     : failed
       ? t("toolFailed")
       : latest.toolName === "ask_user"
         ? t(running ? "askUser" : "askUserDone")
-        : t(
-            (running ? activityActionLabels : activityDoneLabels)[
-              description.kind
-            ],
-          );
-  const label = `${action}${description.target ? ` · ${description.target}` : ""}`;
+        : todoAction
+          ? todoAction.action
+          : t(
+              (running ? activityActionLabels : activityDoneLabels)[
+                description.kind
+              ],
+            );
+  const targetText = todoAction ? todoAction.target : description.target;
+  const label = `${action}${targetText ? ` · ${targetText}` : ""}`;
   return (
     <details
       className={`tool-batch my-1 min-w-0 text-[13px] font-normal leading-5 text-text ${current ? "activity-current mt-3" : ""} `}
@@ -837,6 +908,7 @@ export function ChatThread({
   const viewport = useRef<HTMLDivElement>(null);
   const extras = usePiRuntimeExtras();
   const metrics = usePiMetrics();
+  const todos = useThreadTodos();
   const branch = useWorkspaceGitBranch();
   const config = extras.metadata.config;
   const providerId = config?.provider ?? settings.activeProviderId;
@@ -942,6 +1014,7 @@ export function ChatThread({
         }
       >
         <ApprovalRequests />
+        <TodoPanel {...todos} />
         {unavailable && (
           <p
             className={
