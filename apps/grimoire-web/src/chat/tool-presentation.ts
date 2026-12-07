@@ -1,3 +1,9 @@
+export function formatTodoId(id: unknown): string | undefined {
+  if (typeof id === "number" && Number.isFinite(id)) return `#${id}`;
+  if (typeof id === "string" && id.trim()) return `#${id.trim()}`;
+  return undefined;
+}
+
 export function presentToolInput(
   toolName: string,
   args: Record<string, unknown>,
@@ -11,16 +17,29 @@ export function presentToolInput(
     args.url,
     args.query,
     args.pattern,
+    args.subject,
   ].find(
     (value): value is string => typeof value === "string" && value.length > 0,
   );
+  const todoId = formatTodoId(args.id);
+  const todoSummary =
+    toolName === "todo" && typeof args.action === "string"
+      ? args.action === "create" && Array.isArray(args.tasks)
+        ? `todo · create (${args.tasks.length})`
+        : todoId
+          ? `todo · ${args.action} ${todoId}`
+          : target
+            ? `todo · ${args.action} · ${target}`
+            : `todo · ${args.action}`
+      : undefined;
   const command = shell ? (args.command as string) : undefined;
   const extraArgs = Object.fromEntries(
     Object.entries(args).filter(([key]) => key !== "command"),
   );
   return {
     shell,
-    summary: command ?? (target ? `${toolName} · ${target}` : toolName),
+    summary:
+      command ?? todoSummary ?? (target ? `${toolName} · ${target}` : toolName),
     input:
       command !== undefined
         ? `$ ${command}${Object.keys(extraArgs).length ? `\n\n${JSON.stringify(extraArgs, null, 2)}` : ""}`
