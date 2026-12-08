@@ -2,9 +2,15 @@ import {
   workspaceSchema,
   type Workspace,
   type WorkspaceGit,
+  type WorkspaceGitDiff,
+  type WorkspaceGitDiffScope,
+  type WorkspaceGitStatus,
 } from "@grimoire/core";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import {
+  readWorkspaceGitBranch,
+  readWorkspaceGitDiff,
+  readWorkspaceGitStatus,
+} from "./git.js";
 import {
   mkdirSync,
   readFileSync,
@@ -24,8 +30,6 @@ import { PiService, type PiServiceOptions } from "../sessions/pi-service.js";
 import { PolicyError } from "../execution/policy-error.js";
 import { SettingsStore } from "../providers/settings.js";
 import { IntegrationStore } from "../integrations/integrations.js";
-
-const execFileAsync = promisify(execFile);
 
 /** Each registered folder owns its session store, policy state, and executor. */
 export class WorkspaceRegistry {
@@ -81,33 +85,24 @@ export class WorkspaceRegistry {
   list() {
     return this.entries.map((entry) => ({ ...entry }));
   }
-  async git(id: string): Promise<WorkspaceGit> {
+  private workspaceEntry(id: string): Workspace {
     const entry = this.entries.find((entry) => entry.id === id);
     if (!entry || this.removing.has(id))
       throw new PolicyError("Workspace not found or unavailable.");
-    try {
-      if (realpathSync(entry.path) !== entry.path) return { branch: null };
-      const { stdout } = await execFileAsync(
-        "git",
-        ["-C", entry.path, "symbolic-ref", "--quiet", "--short", "HEAD"],
-        {
-          encoding: "utf8",
-          timeout: 2000,
-          maxBuffer: 64 * 1024,
-          windowsHide: true,
-          // Inherited Git overrides must not select another project's repository.
-          env: {
-            ...process.env,
-            GIT_DIR: undefined,
-            GIT_WORK_TREE: undefined,
-            GIT_COMMON_DIR: undefined,
-          },
-        },
-      );
-      return { branch: stdout.trim() || null };
-    } catch {
-      return { branch: null };
-    }
+    return entry;
+  }
+  async git(id: string): Promise<WorkspaceGit> {
+    return readWorkspaceGitBranch(this.workspaceEntry(id).path);
+  }
+  async gitStatus(id: string): Promise<WorkspaceGitStatus> {
+    return readWorkspaceGitStatus(this.workspaceEntry(id).path);
+  }
+  async gitDiff(
+    id: string,
+    path: string,
+    scope: WorkspaceGitDiffScope = "all",
+  ): Promise<WorkspaceGitDiff> {
+    return readWorkspaceGitDiff(this.workspaceEntry(id).path, path, scope);
   }
   private persist(entries: Workspace[]) {
     const temp = `${this.path}.tmp`;
