@@ -88,6 +88,8 @@ export class PermissionPolicy {
       ![
         "read",
         "ls",
+        "grep",
+        "find",
         "write",
         "edit",
         "bash",
@@ -106,6 +108,8 @@ export class PermissionPolicy {
       [
         "read",
         "ls",
+        "grep",
+        "find",
         "inspect_dataset",
         "ask_user",
         "todo",
@@ -243,7 +247,7 @@ export function protectTool<T extends HostedTool>(
           );
         let target: string | undefined;
         if (path !== undefined) {
-          if (["read", "ls"].includes(tool.name))
+          if (["read", "ls", "grep", "find"].includes(tool.name))
             executor = executorFor("full");
           else {
             try {

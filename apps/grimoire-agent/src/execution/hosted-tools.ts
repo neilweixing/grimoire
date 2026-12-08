@@ -23,6 +23,10 @@ import {
   protectTool,
   type HostedTool,
 } from "./permissions.js";
+import {
+  createGuardedFindTool,
+  createGuardedGrepTool,
+} from "./search-operations.js";
 import type { SandboxExecutor } from "./sandbox.js";
 import type { SkillCatalog } from "../integrations/skill-catalog.js";
 
@@ -101,6 +105,27 @@ export function createHostedTools({
         },
       },
     }),
+    createGuardedFindTool(
+      workspace,
+      async (path) =>
+        (await skills.skillPath(path)) ?? current().checkPath(path),
+      async (path) => {
+        try {
+          const skill = await skills.skillPath(path);
+          if (skill) await access(skill);
+          else await current().access(path);
+          return true;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+          throw error;
+        }
+      },
+    ),
+    createGuardedGrepTool(
+      workspace,
+      async (path) =>
+        (await skills.skillPath(path)) ?? current().checkPath(path),
+    ),
     (process.platform === "win32"
       ? createPowerShellToolDefinition
       : createBashToolDefinition)(workspace, {

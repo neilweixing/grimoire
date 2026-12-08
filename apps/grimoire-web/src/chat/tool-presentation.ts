@@ -11,16 +11,23 @@ export function presentToolInput(
   const shell =
     ["bash", "shell", "powershell"].includes(toolName) &&
     typeof args.command === "string";
-  const target = [
-    args.path,
-    args.file_path,
-    args.url,
-    args.query,
-    args.pattern,
-    args.subject,
-  ].find(
-    (value): value is string => typeof value === "string" && value.length > 0,
-  );
+  const target =
+    toolName === "grep" || toolName === "find"
+      ? [args.pattern, args.path, args.glob].find(
+          (value): value is string =>
+            typeof value === "string" && value.length > 0,
+        )
+      : [
+          args.path,
+          args.file_path,
+          args.url,
+          args.query,
+          args.pattern,
+          args.subject,
+        ].find(
+          (value): value is string =>
+            typeof value === "string" && value.length > 0,
+        );
   const todoId = formatTodoId(args.id);
   const todoSummary =
     toolName === "todo" && typeof args.action === "string"
@@ -91,6 +98,19 @@ export function summarizeToolActivity(
         ? { target: args.command.trim() }
         : {}),
     };
+  }
+  if (toolName === "grep" || toolName === "find") {
+    const pattern =
+      typeof args.pattern === "string" && args.pattern.trim()
+        ? args.pattern.trim()
+        : undefined;
+    const path = typeof args.path === "string" ? args.path : undefined;
+    const segment = path
+      ? path.split(/[\\/]/).filter(Boolean).at(-1)
+      : undefined;
+    const target =
+      pattern && segment ? `${pattern} · ${segment}` : (pattern ?? segment);
+    return { kind, ...(target ? { target } : {}) };
   }
   const path = typeof args.path === "string" ? args.path : args.file_path;
   if (typeof path === "string" && (kind === "read" || kind === "edit")) {
