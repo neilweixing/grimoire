@@ -48,6 +48,7 @@ export function ProjectChatList({
             <ChatRowAction
               compact
               running={chat.running}
+              completed={chat.completed}
               title={chat.title || t("newChat")}
               onDelete={() => onDeleteChat(chat)}
             />

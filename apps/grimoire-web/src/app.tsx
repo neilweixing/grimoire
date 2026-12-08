@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useScrollbarActivity } from "./shared/ui/use-scrollbar-activity";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
@@ -17,6 +23,11 @@ import { Plugins } from "./integrations/plugins";
 import { ChatThread, GrimoireMark } from "./chat/thread";
 import { useGrimoireChat } from "./chat/use-chat";
 import { ChatRowAction } from "./workspaces/chat-row-action";
+import {
+  chatKey,
+  clearWorkspaceChatTracking,
+  reconcileCompletedChats,
+} from "./workspaces/chat-completion";
 import { ProjectNavigation } from "./workspaces/project-navigation";
 import { ConfirmDialog } from "./shared/ui/confirm-dialog";
 import {
@@ -53,6 +64,42 @@ export function App() {
     workspaceId: string;
     threadId?: string;
   }>();
+  const runningChatsRef = useRef<Map<string, boolean>>(new Map());
+  const [completedChats, setCompletedChats] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const completedChatsRef = useRef<ReadonlySet<string>>(completedChats);
+  completedChatsRef.current = completedChats;
+  const syncChatCompletion = useCallback(
+    (
+      chats: readonly WorkspaceChat[],
+      activeChatKey: string | undefined,
+      viewingChat: boolean,
+    ) => {
+      const result = reconcileCompletedChats({
+        previousRunning: runningChatsRef.current,
+        previousCompleted: completedChatsRef.current,
+        chats,
+        activeChatKey,
+        viewingChat,
+      });
+      runningChatsRef.current = result.nextRunning;
+      if (result.changed) setCompletedChats(result.nextCompleted);
+    },
+    [],
+  );
+  const forgetChatCompletion = useCallback(
+    (workspaceId: string, threadId: string) => {
+      const key = chatKey(workspaceId, threadId);
+      runningChatsRef.current.delete(key);
+      if (completedChatsRef.current.has(key)) {
+        const next = new Set(completedChatsRef.current);
+        next.delete(key);
+        setCompletedChats(next);
+      }
+    },
+    [],
+  );
   const load = async () => {
     try {
       setWorkspaces(await api<Workspace[]>("/pi/workspaces"));
@@ -93,6 +140,12 @@ export function App() {
     setWorkspaces((previous) =>
       previous.filter((workspace) => workspace.id !== id),
     );
+    const cleaned = clearWorkspaceChatTracking(
+      runningChatsRef.current,
+      completedChatsRef.current,
+      id,
+    );
+    if (cleaned.changed) setCompletedChats(cleaned.nextCompleted);
     setTarget(undefined);
     try {
       localStorage.removeItem(`grimoire.pi.activeThread.${id}`);
@@ -152,6 +205,9 @@ export function App() {
           setTarget({ workspaceId, threadId });
         }}
         onAdded={added}
+        completedChats={completedChats}
+        onSyncChatCompletion={syncChatCompletion}
+        onForgetChatCompletion={forgetChatCompletion}
       />
     </WorkspaceContext.Provider>
   );
@@ -169,6 +225,9 @@ function WorkspaceApp({
   onNewChat,
   onRenamed,
   onDeleted,
+  completedChats,
+  onSyncChatCompletion,
+  onForgetChatCompletion,
 }: {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
@@ -181,6 +240,13 @@ function WorkspaceApp({
   onNewChat: (workspaceId: string) => void;
   onRenamed: (workspace: Workspace) => void;
   onDeleted: (workspaceId: string) => void;
+  completedChats: ReadonlySet<string>;
+  onSyncChatCompletion: (
+    chats: readonly WorkspaceChat[],
+    activeChatKey: string | undefined,
+    viewingChat: boolean,
+  ) => void;
+  onForgetChatCompletion: (workspaceId: string, threadId: string) => void;
 }) {
   const { t } = useI18n();
   const chat = useGrimoireChat(workspace.id, workspace.path);
@@ -249,7 +315,33 @@ function WorkspaceApp({
       clearTimeout(timer);
     };
   }, [workspaces, workspace.id, chatVersion, catalogRevision]);
-  const allChats: WorkspaceChat[] = [
+  useEffect(() => {
+    if (!chat.currentRemoteId) return;
+    setCatalog((previous) => {
+      const index = previous.findIndex(
+        (entry) =>
+          entry.workspaceId === workspace.id &&
+          entry.id === chat.currentRemoteId,
+      );
+      if (index === -1) {
+        if (!chat.isRunning) return previous;
+        return [
+          ...previous,
+          {
+            id: chat.currentRemoteId,
+            title: "",
+            workspaceId: workspace.id,
+            running: true,
+          },
+        ];
+      }
+      if (previous[index]!.running === chat.isRunning) return previous;
+      const next = [...previous];
+      next[index] = { ...next[index]!, running: chat.isRunning };
+      return next;
+    });
+  }, [workspace.id, chat.currentRemoteId, chat.isRunning]);
+  const rawChats: WorkspaceChat[] = [
     ...catalog.filter(
       (conversation) =>
         conversation.workspaceId !== workspace.id &&
@@ -272,6 +364,21 @@ function WorkspaceApp({
           ?.updatedAt ?? new Date().toISOString(),
     })),
   ];
+  const activeChatKey = chat.currentRemoteId
+    ? chatKey(workspace.id, chat.currentRemoteId)
+    : undefined;
+  const completionSignature = JSON.stringify([
+    activeChatKey,
+    !pluginsOpen,
+    rawChats.map((entry) => [entry.workspaceId, entry.id, entry.running]),
+  ]);
+  useEffect(() => {
+    onSyncChatCompletion(rawChats, activeChatKey, !pluginsOpen);
+  }, [completionSignature, onSyncChatCompletion]);
+  const allChats: WorkspaceChat[] = rawChats.map((entry) => ({
+    ...entry,
+    completed: completedChats.has(chatKey(entry.workspaceId, entry.id)),
+  }));
   const recent = [...allChats]
     .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
     .slice(0, 30);
@@ -565,6 +672,7 @@ function WorkspaceApp({
                 </button>
                 <ChatRowAction
                   running={conversation.running}
+                  completed={conversation.completed}
                   title={conversation.title || t("newChat")}
                   onDelete={() => requestDeleteChat(conversation)}
                 />
@@ -712,6 +820,7 @@ function WorkspaceApp({
                   entry.id !== target.id,
               ),
             );
+            onForgetChatCompletion(target.workspaceId, target.id);
             setCatalogRevision((revision) => revision + 1);
             try {
               const key = `grimoire.pi.activeThread.${target.workspaceId}`;
