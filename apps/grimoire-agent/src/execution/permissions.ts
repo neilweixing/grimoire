@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { PermissionMode } from "@grimoire/core";
+import { BROWSER_TOOL_NAMES, type PermissionMode } from "@grimoire/core";
 import { NetworkConfigSchema } from "@anthropic-ai/sandbox-runtime";
 import { canonicalPath, type SandboxExecutor } from "./sandbox.js";
 
@@ -97,10 +97,7 @@ export class PermissionPolicy {
         "inspect_dataset",
         "ask_user",
         "todo",
-        "browser_navigate",
-        "browser_snapshot",
-        "browser_click",
-        "browser_type",
+        ...BROWSER_TOOL_NAMES,
       ].includes(tool)
     )
       return "deny";
@@ -113,10 +110,7 @@ export class PermissionPolicy {
         "inspect_dataset",
         "ask_user",
         "todo",
-        "browser_navigate",
-        "browser_snapshot",
-        "browser_click",
-        "browser_type",
+        ...BROWSER_TOOL_NAMES,
       ].includes(tool)
     )
       return "allow";
