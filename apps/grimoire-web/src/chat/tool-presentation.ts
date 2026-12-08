@@ -1,3 +1,5 @@
+import { BROWSER_TOOL_NAMES } from "@grimoire/core";
+
 export function formatTodoId(id: unknown): string | undefined {
   if (typeof id === "number" && Number.isFinite(id)) return `#${id}`;
   if (typeof id === "string" && id.trim()) return `#${id.trim()}`;
@@ -17,17 +19,53 @@ export function presentToolInput(
           (value): value is string =>
             typeof value === "string" && value.length > 0,
         )
-      : [
-          args.path,
-          args.file_path,
-          args.url,
-          args.query,
-          args.pattern,
-          args.subject,
-        ].find(
-          (value): value is string =>
-            typeof value === "string" && value.length > 0,
-        );
+      : toolName === "browser_wait"
+        ? [args.text, args.textGone, args.urlContains].find(
+            (value): value is string =>
+              typeof value === "string" && value.length > 0,
+          )
+        : toolName === "browser_press_key"
+          ? [args.key, args.label, args.url].find(
+              (value): value is string =>
+                typeof value === "string" && value.length > 0,
+            )
+          : toolName === "browser_scroll"
+            ? [args.to, args.direction, args.label, args.url].find(
+                (value): value is string =>
+                  typeof value === "string" && value.length > 0,
+              )
+            : toolName === "browser_page_action"
+              ? typeof args.action === "string" && args.action.length > 0
+                ? args.action
+                : undefined
+              : toolName === "browser_screenshot"
+                ? args.fullPage === true
+                  ? "full page"
+                  : undefined
+                : toolName === "browser_console"
+                  ? typeof args.level === "string" && args.level.length > 0
+                    ? args.level
+                    : undefined
+                  : toolName === "browser_network"
+                    ? typeof args.urlContains === "string" &&
+                      args.urlContains.length > 0
+                      ? args.urlContains
+                      : args.onlyFailed === false
+                        ? "all"
+                        : args.onlyFailed === true
+                          ? "failed"
+                          : undefined
+                    : [
+                        args.path,
+                        args.file_path,
+                        args.url,
+                        args.query,
+                        args.pattern,
+                        args.subject,
+                      ].find(
+                        (value): value is string =>
+                          typeof value === "string" && value.length > 0,
+                      );
   const todoId = formatTodoId(args.id);
   const todoSummary =
     toolName === "todo" && typeof args.action === "string"
@@ -65,14 +103,7 @@ export function toolActivityKind(toolName: string) {
   if (["read", "ls", "grep", "find", "inspect_dataset"].includes(toolName))
     return "read";
   if (["write", "edit"].includes(toolName)) return "edit";
-  if (
-    [
-      "browser_navigate",
-      "browser_snapshot",
-      "browser_click",
-      "browser_type",
-    ].includes(toolName)
-  )
+  if ((BROWSER_TOOL_NAMES as readonly string[]).includes(toolName))
     return "browser";
   return "tool";
 }
@@ -119,13 +150,63 @@ export function summarizeToolActivity(
       return { kind: "skill", target: segments.at(-2) };
     return { kind, target: segments.at(-1) };
   }
-  if (kind === "browser" && typeof args.url === "string") {
-    try {
-      const url = new URL(args.url);
-      return { kind, target: `${url.host}${url.pathname}` };
-    } catch {
-      return { kind };
+  if (kind === "browser") {
+    if (typeof args.url === "string") {
+      try {
+        const url = new URL(args.url);
+        return { kind, target: `${url.host}${url.pathname}` };
+      } catch {
+        return { kind };
+      }
     }
+    if (
+      toolName === "browser_page_action" &&
+      typeof args.action === "string" &&
+      args.action
+    )
+      return { kind, target: args.action };
+    if (
+      toolName === "browser_press_key" &&
+      typeof args.key === "string" &&
+      args.key
+    )
+      return { kind, target: args.key };
+    if (toolName === "browser_scroll") {
+      const dir =
+        typeof args.to === "string"
+          ? args.to
+          : typeof args.direction === "string"
+            ? args.direction
+            : undefined;
+      return { kind, ...(dir ? { target: dir } : {}) };
+    }
+    if (toolName === "browser_wait") {
+      const target = [args.text, args.textGone, args.urlContains].find(
+        (value): value is string =>
+          typeof value === "string" && value.length > 0,
+      );
+      return { kind, ...(target ? { target } : {}) };
+    }
+    if (toolName === "browser_screenshot" && args.fullPage === true)
+      return { kind, target: "full page" };
+    if (
+      toolName === "browser_console" &&
+      typeof args.level === "string" &&
+      args.level
+    )
+      return { kind, target: args.level };
+    if (toolName === "browser_network") {
+      const target =
+        typeof args.urlContains === "string" && args.urlContains.length > 0
+          ? args.urlContains
+          : args.onlyFailed === false
+            ? "all"
+            : args.onlyFailed === true
+              ? "failed"
+              : undefined;
+      return { kind, ...(target ? { target } : {}) };
+    }
+    return { kind };
   }
   return { kind, ...(kind === "tool" ? { target: toolName } : {}) };
 }
