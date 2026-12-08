@@ -7,7 +7,7 @@
   "type": "module",
   "main": "src/main.cjs",
   "scripts": {
-    "build": "node --check src/main.cjs && node --check src/bridges/clipboard.cjs && node --check src/bridges/app-controls.cjs && node --check src/profile/data-directory.cjs && node --check src/preload.cjs && node --check scripts/dev.mjs && node --check src/browser/embedded-browser.cjs && node --check src/browser/browser-preferences.cjs && node --check src/browser/browser-tools.cjs && node --check scripts/icon.mjs && node --check scripts/stage.mjs && node --check scripts/smoke.mjs && node --check src/updates/updater.cjs && node --check src/browser/browser-sessions.cjs && node --check scripts/browser-smoke.cjs && node --check scripts/verify-updates.mjs && node --check scripts/build-installer.mjs && node --check scripts/installer-config.mjs && node --check scripts/verify-macos-signatures.mjs && node --check src/updates/macos-update.cjs && node --check src/updates/macos-update-helper.cjs && node --check src/browser/browser-data.cjs && node --check src/browser/cache-cleanup.cjs",
+    "build": "node --check src/main.cjs && node --check src/bridges/clipboard.cjs && node --check src/bridges/app-controls.cjs && node --check src/profile/data-directory.cjs && node --check src/preload.cjs && node --check scripts/dev.mjs && node --check src/browser/embedded-browser.cjs && node --check src/browser/browser-preferences.cjs && node --check src/browser/browser-diagnostics.cjs && node --check src/browser/browser-tools.cjs && node --check scripts/icon.mjs && node --check scripts/stage.mjs && node --check scripts/smoke.mjs && node --check src/updates/updater.cjs && node --check src/browser/browser-sessions.cjs && node --check scripts/browser-smoke.cjs && node --check scripts/verify-updates.mjs && node --check scripts/build-installer.mjs && node --check scripts/installer-config.mjs && node --check scripts/verify-macos-signatures.mjs && node --check src/updates/macos-update.cjs && node --check src/updates/macos-update-helper.cjs && node --check src/browser/browser-data.cjs && node --check src/browser/cache-cleanup.cjs",
     "start": "electron .",
     "dist": "pnpm run stage && node scripts/build-installer.mjs --mac dmg zip --arm64 --publish never",
     "pack": "pnpm run stage && node scripts/build-installer.mjs --mac --arm64 --dir --publish never",
@@ -42,6 +42,7 @@
       "package.json",
       "src/browser/embedded-browser.cjs",
       "src/browser/browser-preferences.cjs",
+      "src/browser/browser-diagnostics.cjs",
       "src/browser/browser-tools.cjs",
       "src/updates/updater.cjs",
       "src/browser/browser-sessions.cjs",

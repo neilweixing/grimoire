@@ -1,8 +1,15 @@
-const { app, ipcMain, WebContentsView, session } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  WebContentsView,
+  session,
+} = require("electron");
 const { join } = require("node:path");
 const { createBrowserSessions } = require("./browser-sessions.cjs");
 const { BrowserPreferences } = require("./browser-preferences.cjs");
 const { createBrowserAutomation } = require("./browser-tools.cjs");
+const { createBrowserDiagnostics } = require("./browser-diagnostics.cjs");
 const { createBrowserData, validateContext } = require("./browser-data.cjs");
 
 const DEFAULT_TAB_ID = "main";
@@ -39,13 +46,76 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
   let requestedVisible = false;
   let bounds;
   let pages;
+  let captureHost;
+  let captureQueue = Promise.resolve();
+  const capturingViews = new WeakSet();
+  const ensureCaptureHost = () => {
+    if (!captureHost || captureHost.isDestroyed()) {
+      captureHost = new BrowserWindow({
+        show: false,
+        width: 1280,
+        height: 800,
+        skipTaskbar: true,
+        focusable: false,
+        webPreferences: { backgroundThrottling: false },
+      });
+    }
+    return captureHost;
+  };
+  const withCaptureSurface = (view, restore, fn) => {
+    if (!view || view.webContents.isDestroyed() || view.getVisible())
+      return fn();
+    const run = async () => {
+      if (view.webContents.isDestroyed() || window.isDestroyed())
+        throw new Error("The browser context changed.");
+      if (view.getVisible()) return fn();
+      const host = ensureCaptureHost();
+      const currentBounds = view.getBounds();
+      const width = Math.max(320, currentBounds.width || 800);
+      const height = Math.max(240, currentBounds.height || 600);
+      host.setContentSize(width, height);
+      capturingViews.add(view);
+      window.contentView.removeChildView(view);
+      host.contentView.addChildView(view);
+      view.setBounds({ x: 0, y: 0, width, height });
+      view.setVisible(true);
+      try {
+        return await fn();
+      } finally {
+        if (!view.webContents.isDestroyed()) view.setVisible(false);
+        if (!host.isDestroyed()) {
+          try {
+            host.contentView.removeChildView(view);
+          } catch {}
+        }
+        capturingViews.delete(view);
+        if (!window.isDestroyed() && !view.webContents.isDestroyed()) {
+          window.contentView.addChildView(view);
+          restore();
+        }
+      }
+    };
+    const next = captureQueue.then(run, run);
+    captureQueue = next.catch(() => {});
+    return next;
+  };
   function createPage(binding) {
     const partition = data.partition(binding);
     let page;
     let browserSession;
     const tabs = new Map();
+    const diagnosticsByContentsId = new Map();
     let activeTabId = DEFAULT_TAB_ID;
     const denyDownload = (event) => event.preventDefault();
+    const detachSessionListeners = (targetSession) => {
+      if (!targetSession) return;
+      targetSession.removeListener("will-download", denyDownload);
+      if (targetSession.webRequest) {
+        targetSession.webRequest.onSendHeaders(null);
+        targetSession.webRequest.onCompleted(null);
+        targetSession.webRequest.onErrorOccurred(null);
+      }
+    };
     const configureSession = () => {
       // Separate partitions prevent accepted certificate results from surviving a switch back to verification.
       const name = preferences.ignoreCertificateErrors
@@ -63,6 +133,24 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       );
       selected.setPermissionCheckHandler(() => false);
       selected.on("will-download", denyDownload);
+      if (selected.webRequest) {
+        const filter = { urls: ["http://*/*", "https://*/*"] };
+        selected.webRequest.onSendHeaders(filter, (details) => {
+          diagnosticsByContentsId
+            .get(details.webContentsId)
+            ?.recordRequestStart(details);
+        });
+        selected.webRequest.onCompleted(filter, (details) => {
+          diagnosticsByContentsId
+            .get(details.webContentsId)
+            ?.recordRequestCompleted(details);
+        });
+        selected.webRequest.onErrorOccurred(filter, (details) => {
+          diagnosticsByContentsId
+            .get(details.webContentsId)
+            ?.recordRequestError(details);
+        });
+      }
       return selected;
     };
 
@@ -81,7 +169,12 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
     const ensureTab = (id = DEFAULT_TAB_ID) => {
       let tab = tabs.get(id);
       if (!tab) {
-        tab = { id, view: undefined, state: emptyTabState(id) };
+        tab = {
+          id,
+          view: undefined,
+          state: emptyTabState(id),
+          diagnostics: createBrowserDiagnostics(),
+        };
         tabs.set(id, tab);
       }
       return tab;
@@ -112,7 +205,8 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
     };
 
     const positionTab = (tab) => {
-      if (!tab.view || window.isDestroyed()) return;
+      if (!tab.view || window.isDestroyed() || capturingViews.has(tab.view))
+        return;
       const { width, height } = window.getContentBounds();
       const scale = window.webContents.getZoomFactor();
       const visible =
@@ -151,9 +245,15 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       if (tab.view) {
         const old = tab.view;
         tab.view = undefined;
-        window.contentView.removeChildView(old);
-        if (!old.webContents.isDestroyed()) old.webContents.close();
+        if (!old.webContents.isDestroyed()) {
+          diagnosticsByContentsId.delete(old.webContents.id);
+          window.contentView.removeChildView(old);
+          old.webContents.close();
+        } else {
+          window.contentView.removeChildView(old);
+        }
       }
+      tab.diagnostics.reset();
       tab.state = emptyTabState(tab.id);
       return publishTab(tab);
     };
@@ -177,6 +277,24 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         tab.view.setVisible(false);
         window.contentView.addChildView(tab.view);
         const contents = tab.view.webContents;
+        diagnosticsByContentsId.set(contents.id, tab.diagnostics);
+        contents.on("console-message", (...args) =>
+          tab.diagnostics.handleConsoleEvent(...args),
+        );
+        contents.on(
+          "did-start-navigation",
+          (details, _url, isInPlace, isMainFrame) => {
+            const mainFrame =
+              typeof details?.isMainFrame === "boolean"
+                ? details.isMainFrame
+                : Boolean(isMainFrame);
+            const sameDocument =
+              typeof details?.isSameDocument === "boolean"
+                ? details.isSameDocument
+                : Boolean(isInPlace);
+            if (mainFrame && !sameDocument) tab.diagnostics.reset();
+          },
+        );
         for (const event of [
           "did-start-loading",
           "did-stop-loading",
@@ -245,9 +363,12 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       if (tab?.view) {
         const old = tab.view;
         tab.view = undefined;
+        if (!old.webContents.isDestroyed())
+          diagnosticsByContentsId.delete(old.webContents.id);
         if (!window.isDestroyed()) window.contentView.removeChildView(old);
         if (!old.webContents.isDestroyed()) old.webContents.close();
       }
+      tab?.diagnostics.reset();
       tabs.delete(targetId);
       if (activeTabId === targetId) {
         const fallback = tabs.keys().next().value || DEFAULT_TAB_ID;
@@ -264,9 +385,49 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
     const automation = createBrowserAutomation({
       getView: () => ensureTab(DEFAULT_TAB_ID).view,
       getState: () => ensureTab(DEFAULT_TAB_ID).state,
+      getDiagnostics: () => ensureTab(DEFAULT_TAB_ID).diagnostics,
+      withCaptureSurface: (view, fn) =>
+        withCaptureSurface(
+          view,
+          () => positionTab(ensureTab(DEFAULT_TAB_ID)),
+          fn,
+        ),
       navigate: (value) => {
         activeTabId = DEFAULT_TAB_ID;
         return navigateTab(value, DEFAULT_TAB_ID);
+      },
+      reload: () => {
+        activeTabId = DEFAULT_TAB_ID;
+        const tab = ensureTab(DEFAULT_TAB_ID);
+        if (tab.view && !tab.view.webContents.isDestroyed()) {
+          tab.state.error = false;
+          tab.state.errorCode = "";
+          position();
+          tab.view.webContents.reload();
+        }
+        return publishTab(tab);
+      },
+      back: () => {
+        activeTabId = DEFAULT_TAB_ID;
+        const tab = ensureTab(DEFAULT_TAB_ID);
+        if (tab.view && !tab.view.webContents.isDestroyed()) {
+          tab.state.error = false;
+          tab.state.errorCode = "";
+          position();
+          tab.view.webContents.navigationHistory.goBack();
+        }
+        return publishTab(tab);
+      },
+      forward: () => {
+        activeTabId = DEFAULT_TAB_ID;
+        const tab = ensureTab(DEFAULT_TAB_ID);
+        if (tab.view && !tab.view.webContents.isDestroyed()) {
+          tab.state.error = false;
+          tab.state.errorCode = "";
+          position();
+          tab.view.webContents.navigationHistory.goForward();
+        }
+        return publishTab(tab);
       },
       show: () => {
         activeTabId = DEFAULT_TAB_ID;
@@ -308,7 +469,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         }));
         for (const tab of tabs.values()) clearTab(tab.id);
         if (!browserSession) return;
-        browserSession.removeListener("will-download", denyDownload);
+        detachSessionListeners(browserSession);
         await browserSession.closeAllConnections();
         browserSession = configureSession();
         for (const entry of previousUrls) {
@@ -317,7 +478,8 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       },
       dispose() {
         automation.bind({ workspace: "", threadId: null });
-        browserSession?.removeListener("will-download", denyDownload);
+        detachSessionListeners(browserSession);
+        diagnosticsByContentsId.clear();
         const closing = [];
         for (const tab of tabs.values()) {
           const previous = tab.view;
@@ -428,6 +590,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
   window.on("closed", () => {
     ipcMain.removeHandler("grimoire:browser-command");
     for (const entry of pages.values()) entry.dispose();
+    if (captureHost && !captureHost.isDestroyed()) captureHost.destroy();
   });
   return {
     execute: (request, signal) => pages.execute(request, signal),

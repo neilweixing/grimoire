@@ -35,9 +35,38 @@ app
         res.end("cached resource");
         return;
       }
+      if (req.url?.startsWith("/api/fail")) {
+        res.statusCode = 500;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ error: "boom" }));
+        return;
+      }
+      if (req.url === "/page2") {
+        res.setHeader("Content-Type", "text/html");
+        res.end(
+          '<!doctype html><title>Second page</title><h1>Second page</h1><a href="/">Back home</a>',
+        );
+        return;
+      }
       res.setHeader("Content-Type", "text/html");
       res.end(
-        "<!doctype html><title>Session test</title><label>Name<input aria-label=\"Name\"></label><label>Password<input type=\"password\" aria-label=\"Password\"></label><button onclick=\"localStorage.setItem('name',document.querySelector('input').value)\">Save</button><script>document.querySelector('input').value=localStorage.getItem('name')||''</script>",
+        [
+          "<!doctype html><title>Session test</title><style>body{margin:0}#pane{height:90px;overflow-y:auto;border:1px solid #ccc}#pane-spacer{height:300px}#spacer{height:1200px}</style>",
+          '<label>Name<input id="name" aria-label="Name"></label>',
+          '<label>Password<input id="pw" type="password" aria-label="Password"></label>',
+          '<label>Theme<select id="theme" aria-label="Theme"><option value="warm">Warm</option><option value="dark">Dark</option></select></label>',
+          '<div role="tab" aria-selected="true" tabindex="0">Overview</div>',
+          "<button id=\"save\" onclick=\"localStorage.setItem('name',document.getElementById('name').value)\">Save</button>",
+          "<button id=\"hover-btn\" onmouseenter=\"document.getElementById('status').textContent='Hovered'\">Hover target</button>",
+          "<button id=\"async-btn\" onclick=\"setTimeout(()=>{document.getElementById('status').textContent='Async ready'},120)\">Load async</button>",
+          "<button id=\"diag-btn\" onclick=\"console.warn('diag-warn');console.error('diag-error');fetch('/api/fail?token=supersecret&page=2').then(()=>{document.getElementById('status').textContent='Diag done'})\">Trigger diagnostics</button>",
+          '<a id="next-link" href="/page2">Go page 2</a>',
+          '<div id="status">Idle</div>',
+          '<div id="pane"><button id="pane-top">Pane top</button><div id="pane-spacer"></div><button id="pane-bottom">Pane bottom</button></div>',
+          '<div id="spacer"></div>',
+          '<button id="bottom-btn">Bottom action</button>',
+          '<script>document.getElementById("name").value=localStorage.getItem("name")||"";document.getElementById("name").addEventListener("keydown",e=>{if(e.key==="Enter")document.getElementById("status").textContent="Submitted:"+e.target.value});document.getElementById("theme").addEventListener("change",e=>{document.getElementById("status").textContent="Theme:"+e.target.value});</script>',
+        ].join(""),
       );
     });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -104,6 +133,164 @@ app
       retained.elements.find((e) => e.label === "Name").value,
       "session-a-only",
     );
+    const saveEl = retained.elements.find((e) => e.label === "Save");
+    assert.equal("href" in saveEl, false);
+    assert.equal("type" in saveEl, false);
+    assert.equal("value" in saveEl, false);
+    assert.equal(
+      "value" in retained.elements.find((e) => e.label === "Password"),
+      false,
+    );
+    assert.equal(retained.viewport.canScrollDown, true);
+    assert.equal(
+      retained.elements.find((e) => e.label === "Overview").selected,
+      true,
+    );
+    const themeEl = retained.elements.find((e) => e.label === "Theme");
+    assert.equal(themeEl.options.length, 2);
+    // Test browser_select
+    const selected = await run(a, "browser_select", {
+      url,
+      snapshotId: retained.snapshotId,
+      ref: themeEl.ref,
+      label: themeEl.label,
+      option: "Dark",
+    });
+    assert.equal(selected.value, "dark");
+    const afterSelect = await run(a, "browser_snapshot");
+    assert.ok(afterSelect.text.includes("Theme:dark"));
+    // Test browser_hover
+    const hoverTarget = afterSelect.elements.find(
+      (e) => e.label === "Hover target",
+    );
+    await run(a, "browser_hover", {
+      url,
+      snapshotId: afterSelect.snapshotId,
+      ref: hoverTarget.ref,
+      label: hoverTarget.label,
+    });
+    const afterHover = await run(a, "browser_snapshot");
+    assert.ok(afterHover.text.includes("Hovered"));
+    // Test browser_press_key with target focus
+    const nameAfterHover = afterHover.elements.find((e) => e.label === "Name");
+    await run(a, "browser_press_key", {
+      url,
+      snapshotId: afterHover.snapshotId,
+      ref: nameAfterHover.ref,
+      label: nameAfterHover.label,
+      key: "Enter",
+    });
+    const afterKey = await run(a, "browser_snapshot");
+    assert.ok(afterKey.text.includes("Submitted:session-a-only"));
+    // Test browser_wait for async text
+    const asyncBtn = afterKey.elements.find((e) => e.label === "Load async");
+    await run(a, "browser_click", {
+      url,
+      snapshotId: afterKey.snapshotId,
+      ref: asyncBtn.ref,
+      label: asyncBtn.label,
+    });
+    const waited = await run(a, "browser_wait", {
+      text: "Async ready",
+      timeoutMs: 3000,
+    });
+    assert.equal(waited.ok, true);
+    assert.equal(waited.matched, true);
+    // Test inner container scroll + page scroll
+    const beforeScroll = await run(a, "browser_snapshot");
+    const paneTop = beforeScroll.elements.find((e) => e.label === "Pane top");
+    const paneScrolled = await run(a, "browser_scroll", {
+      url,
+      snapshotId: beforeScroll.snapshotId,
+      ref: paneTop.ref,
+      label: paneTop.label,
+      to: "bottom",
+    });
+    assert.ok(paneScrolled.container.scrollTop > 0);
+    const afterPaneScroll = await run(a, "browser_snapshot");
+    assert.ok(afterPaneScroll.elements.some((e) => e.label === "Pane bottom"));
+    const pageScrolled = await run(a, "browser_scroll", { to: "bottom" });
+    assert.ok(pageScrolled.viewport.scrollY > 0);
+    const bottomSnap = await run(a, "browser_snapshot");
+    assert.ok(bottomSnap.elements.some((e) => e.label === "Bottom action"));
+    await run(a, "browser_scroll", { to: "top" });
+    // Test Phase 2: console, network (with redaction), snapshot diagnostics, and screenshots
+    const preDiagSnap = await run(a, "browser_snapshot");
+    const diagBtn = preDiagSnap.elements.find(
+      (e) => e.label === "Trigger diagnostics",
+    );
+    await run(a, "browser_click", {
+      url,
+      snapshotId: preDiagSnap.snapshotId,
+      ref: diagBtn.ref,
+      label: diagBtn.label,
+    });
+    const waitDiag = await run(a, "browser_wait", {
+      text: "Diag done",
+      timeoutMs: 3000,
+    });
+    assert.equal(waitDiag.matched, true);
+    const diagSnap = await run(a, "browser_snapshot");
+    assert.ok(diagSnap.diagnostics.consoleErrorCount >= 1);
+    assert.ok(diagSnap.diagnostics.consoleWarningCount >= 1);
+    assert.ok(diagSnap.diagnostics.failedRequestCount >= 1);
+    const consoleErrors = await run(a, "browser_console", { level: "error" });
+    assert.ok(
+      consoleErrors.entries.some((e) => e.message.includes("diag-error")),
+    );
+    const failedNetwork = await run(a, "browser_network", { onlyFailed: true });
+    const apiFail = failedNetwork.entries.find((e) =>
+      e.url.includes("/api/fail"),
+    );
+    assert.ok(apiFail);
+    assert.equal(apiFail.status, 500);
+    assert.ok(apiFail.url.includes("token=%5Bredacted%5D"));
+    assert.ok(!apiFail.url.includes("supersecret"));
+    const viewportShot = await run(a, "browser_screenshot", {});
+    assert.equal(viewportShot.ok, true);
+    assert.equal(viewportShot.mimeType, "image/jpeg");
+    const viewportBytes = Buffer.from(viewportShot.imageData, "base64");
+    assert.equal(viewportBytes[0], 0xff);
+    assert.equal(viewportBytes[1], 0xd8);
+    const fullShot = await run(a, "browser_screenshot", { fullPage: true });
+    assert.equal(fullShot.ok, true);
+    assert.ok(fullShot.height > viewportShot.height);
+    // Test browser_page_action (navigate -> back -> forward -> reload)
+    const topSnap = await run(a, "browser_snapshot");
+    const nextLink = topSnap.elements.find((e) => e.label === "Go page 2");
+    await run(a, "browser_click", {
+      url,
+      snapshotId: topSnap.snapshotId,
+      ref: nextLink.ref,
+      label: nextLink.label,
+    });
+    const waitPage2 = await run(a, "browser_wait", {
+      urlContains: "/page2",
+      text: "Second page",
+      timeoutMs: 3000,
+    });
+    assert.equal(waitPage2.matched, true);
+    // Navigating to a new page should reset previous page diagnostics.
+    const page2Snap = await run(a, "browser_snapshot");
+    assert.equal(page2Snap.diagnostics.consoleErrorCount, 0);
+    assert.equal(page2Snap.diagnostics.failedRequestCount, 0);
+    await run(a, "browser_page_action", { action: "back" });
+    const waitBack = await run(a, "browser_wait", {
+      text: "Hover target",
+      timeoutMs: 3000,
+    });
+    assert.equal(waitBack.matched, true);
+    await run(a, "browser_page_action", { action: "forward" });
+    const waitForward = await run(a, "browser_wait", {
+      urlContains: "/page2",
+      text: "Second page",
+      timeoutMs: 3000,
+    });
+    assert.equal(waitForward.matched, true);
+    await run(a, "browser_page_action", { action: "reload" });
+    const afterReload = await run(a, "browser_snapshot");
+    assert.ok(afterReload.url.endsWith("/page2"));
+    await run(a, "browser_navigate", { url });
     const aSession = session.fromPartition(`persist:${browserPartition(a)}`);
     const bSession = session.fromPartition(`persist:${browserPartition(b)}`);
     await aSession.cookies.set({ url, name: "login", value: "session-a" });
