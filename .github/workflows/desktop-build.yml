@@ -58,6 +58,8 @@ jobs:
         run: pnpm --filter grimoire-desktop exec node scripts/build-installer.mjs --win --x64 --dir --publish never
       - name: Verify Windows packaged startup
         run: pnpm desktop:smoke
+      - name: Verify independent browser sessions on Windows
+        run: pnpm --filter grimoire-desktop run browser:smoke
       - name: Build diagnostic Windows MSI
         if: github.event_name == 'workflow_dispatch' && inputs.verify_windows_msi
         run: pnpm --filter grimoire-desktop exec node scripts/build-installer.mjs --win msi --x64 --publish never
