@@ -14,6 +14,19 @@ describe("system prompt scenes", () => {
     expect(base).not.toContain(titlePrompt);
   });
 
+  it("includes ASCII wireframe guidance in response style without leaking into base or title prompts", () => {
+    expect(responseStylePrompt).toContain("```text");
+    expect(responseStylePrompt).toContain("```mermaid");
+    const response = loadSystemPrompt({
+      scene: "response",
+      basePrompt: "Native context",
+      locale: "zh",
+    });
+    expect(response).toContain("```text");
+    expect(loadSystemPrompt({ scene: "agent" })).not.toContain("```text");
+    expect(loadSystemPrompt({ scene: "title" })).not.toContain("```text");
+  });
+
   it("preserves native resources and extension instructions when composing a run", () => {
     const native =
       "Native context\n\n<available_skills>Fixture</available_skills>\nThird-party instructions\n";
