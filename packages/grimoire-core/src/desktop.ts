@@ -41,6 +41,7 @@ export type DesktopUpdateBridge = {
   onState(listener: (state: DesktopUpdateState) => void): () => void;
 };
 export type BrowserState = {
+  tabId?: string;
   url: string;
   title: string;
   loading: boolean;
@@ -60,7 +61,10 @@ export type BrowserCommand = {
     | "clear"
     | "bounds"
     | "settings"
-    | "bind";
+    | "bind"
+    | "select-tab"
+    | "close-tab";
+  tabId?: string;
   context?: { workspace: string; threadId: string | null };
   ignoreCertificateErrors?: boolean;
   url?: string;

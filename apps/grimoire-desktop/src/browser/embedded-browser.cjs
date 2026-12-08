@@ -5,6 +5,8 @@ const { BrowserPreferences } = require("./browser-preferences.cjs");
 const { createBrowserAutomation } = require("./browser-tools.cjs");
 const { createBrowserData, validateContext } = require("./browser-data.cjs");
 
+const DEFAULT_TAB_ID = "main";
+
 function browserUrl(value) {
   if (typeof value !== "string" || value.length > 8192)
     throw new Error("Invalid URL.");
@@ -16,6 +18,13 @@ function browserUrl(value) {
   )
     throw new Error("Only HTTP and HTTPS URLs are supported.");
   return url.href;
+}
+
+function normalizeTabId(value) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim() || value.length > 128)
+    throw new Error("Invalid browser tab ID.");
+  return value.trim();
 }
 
 function attachEmbeddedBrowser(window, origin, options = {}) {
@@ -33,17 +42,9 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
   function createPage(binding) {
     const partition = data.partition(binding);
     let page;
-    let view;
-    let state = {
-      url: "",
-      title: "",
-      loading: false,
-      canGoBack: false,
-      canGoForward: false,
-      error: false,
-      errorCode: "",
-      ignoreCertificateErrors: preferences.ignoreCertificateErrors,
-    };
+    let browserSession;
+    const tabs = new Map();
+    let activeTabId = DEFAULT_TAB_ID;
     const denyDownload = (event) => event.preventDefault();
     const configureSession = () => {
       // Separate partitions prevent accepted certificate results from surviving a switch back to verification.
@@ -64,14 +65,37 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       selected.on("will-download", denyDownload);
       return selected;
     };
-    let browserSession;
 
-    const publish = () => {
-      if (view && !view.webContents.isDestroyed()) {
-        const contents = view.webContents;
-        state = {
-          ...state,
-          url: contents.getURL() || state.url,
+    const emptyTabState = (id) => ({
+      tabId: id,
+      url: "",
+      title: "",
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      error: false,
+      errorCode: "",
+      ignoreCertificateErrors: preferences.ignoreCertificateErrors,
+    });
+
+    const ensureTab = (id = DEFAULT_TAB_ID) => {
+      let tab = tabs.get(id);
+      if (!tab) {
+        tab = { id, view: undefined, state: emptyTabState(id) };
+        tabs.set(id, tab);
+      }
+      return tab;
+    };
+
+    const activeTab = () => ensureTab(activeTabId);
+
+    const publishTab = (tab) => {
+      if (tab.view && !tab.view.webContents.isDestroyed()) {
+        const contents = tab.view.webContents;
+        tab.state = {
+          ...tab.state,
+          tabId: tab.id,
+          url: contents.getURL() || tab.state.url,
           title: contents.getTitle(),
           loading: contents.isLoadingMainFrame(),
           canGoBack: contents.navigationHistory.canGoBack(),
@@ -83,15 +107,20 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         !window.isDestroyed() &&
         !window.webContents.isDestroyed()
       )
-        window.webContents.send("grimoire:browser-state", state);
-      return state;
+        window.webContents.send("grimoire:browser-state", tab.state);
+      return tab.state;
     };
-    const position = () => {
-      if (!view || window.isDestroyed()) return;
+
+    const positionTab = (tab) => {
+      if (!tab.view || window.isDestroyed()) return;
       const { width, height } = window.getContentBounds();
       const scale = window.webContents.getZoomFactor();
       const visible =
-        pages.active() === page && bounds && requestedVisible && !state.error;
+        pages.active() === page &&
+        activeTabId === tab.id &&
+        bounds &&
+        requestedVisible &&
+        !tab.state.error;
       const x = visible ? Math.max(0, Math.round(bounds.x * scale)) : 0;
       const y = visible ? Math.max(48, Math.round(bounds.y * scale)) : 48;
       const w = visible
@@ -100,37 +129,41 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       const h = visible
         ? Math.min(Math.round(bounds.height * scale), height - y)
         : Math.max(240, height - y);
-      view.setBounds({ x, y, width: Math.max(1, w), height: Math.max(1, h) });
-      view.setVisible(Boolean(visible && w > 0 && h > 0));
-      if (visible && view.webContents.debugger.isAttached())
-        void view.webContents.debugger
+      tab.view.setBounds({
+        x,
+        y,
+        width: Math.max(1, w),
+        height: Math.max(1, h),
+      });
+      tab.view.setVisible(Boolean(visible && w > 0 && h > 0));
+      if (visible && tab.view.webContents.debugger.isAttached())
+        void tab.view.webContents.debugger
           .sendCommand("Emulation.clearDeviceMetricsOverride")
           .catch(() => {});
     };
-    const clear = () => {
-      if (view) {
-        const old = view;
-        view = undefined;
+
+    const position = () => {
+      for (const tab of tabs.values()) positionTab(tab);
+    };
+
+    const clearTab = (id = activeTabId) => {
+      const tab = ensureTab(id);
+      if (tab.view) {
+        const old = tab.view;
+        tab.view = undefined;
         window.contentView.removeChildView(old);
         if (!old.webContents.isDestroyed()) old.webContents.close();
       }
-      state = {
-        url: "",
-        title: "",
-        loading: false,
-        canGoBack: false,
-        canGoForward: false,
-        error: false,
-        errorCode: "",
-        ignoreCertificateErrors: preferences.ignoreCertificateErrors,
-      };
-      return publish();
+      tab.state = emptyTabState(tab.id);
+      return publishTab(tab);
     };
-    const navigate = (value) => {
+
+    const navigateTab = (value, id = activeTabId) => {
       const url = browserUrl(value);
-      if (!view) {
+      const tab = ensureTab(id);
+      if (!tab.view) {
         browserSession ??= configureSession();
-        view = new WebContentsView({
+        tab.view = new WebContentsView({
           webPreferences: {
             session: browserSession,
             backgroundThrottling: false,
@@ -140,10 +173,10 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
             webSecurity: true,
           },
         });
-        view.setBackgroundColor("#fffdf9");
-        view.setVisible(false);
-        window.contentView.addChildView(view);
-        const contents = view.webContents;
+        tab.view.setBackgroundColor("#fffdf9");
+        tab.view.setVisible(false);
+        window.contentView.addChildView(tab.view);
+        const contents = tab.view.webContents;
         for (const event of [
           "did-start-loading",
           "did-stop-loading",
@@ -151,23 +184,23 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
           "did-navigate-in-page",
           "page-title-updated",
         ])
-          contents.on(event, publish);
+          contents.on(event, () => publishTab(tab));
         contents.on(
           "did-fail-load",
           (_event, code, _description, _url, mainFrame) => {
-            if (code === -3 || !mainFrame || view?.webContents !== contents)
+            if (code === -3 || !mainFrame || tab.view?.webContents !== contents)
               return;
-            state.error = true;
-            state.errorCode = _description;
-            position();
-            publish();
+            tab.state.error = true;
+            tab.state.errorCode = _description;
+            positionTab(tab);
+            publishTab(tab);
           },
         );
         contents.on("render-process-gone", () => {
-          if (view?.webContents !== contents) return;
-          state.error = true;
-          position();
-          publish();
+          if (tab.view?.webContents !== contents) return;
+          tab.state.error = true;
+          positionTab(tab);
+          publishTab(tab);
         });
         const guard = (event) => {
           try {
@@ -180,31 +213,82 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         contents.on("will-redirect", guard);
         contents.setWindowOpenHandler(({ url: target }) => {
           try {
-            navigate(target);
+            navigateTab(target, tab.id);
           } catch {}
           return { action: "deny" };
         });
       }
-      state = { ...state, url, error: false, errorCode: "", loading: true };
+      tab.state = {
+        ...tab.state,
+        tabId: tab.id,
+        url,
+        error: false,
+        errorCode: "",
+        loading: true,
+      };
       position();
-      view.webContents.loadURL(url).catch(() => {});
-      return publish();
+      tab.view.webContents.loadURL(url).catch(() => {});
+      return publishTab(tab);
     };
+
+    const selectTab = (id) => {
+      const targetId = normalizeTabId(id) || DEFAULT_TAB_ID;
+      activeTabId = targetId;
+      const tab = ensureTab(targetId);
+      position();
+      return publishTab(tab);
+    };
+
+    const closeTab = (id) => {
+      const targetId = normalizeTabId(id) || activeTabId;
+      const tab = tabs.get(targetId);
+      if (tab?.view) {
+        const old = tab.view;
+        tab.view = undefined;
+        if (!window.isDestroyed()) window.contentView.removeChildView(old);
+        if (!old.webContents.isDestroyed()) old.webContents.close();
+      }
+      tabs.delete(targetId);
+      if (activeTabId === targetId) {
+        const fallback = tabs.keys().next().value || DEFAULT_TAB_ID;
+        activeTabId = fallback;
+      }
+      position();
+      return publishTab(activeTab());
+    };
+
+    const publish = () => publishTab(activeTab());
+    const navigate = (value) => navigateTab(value, activeTabId);
+    const clear = () => clearTab(activeTabId);
+
     const automation = createBrowserAutomation({
-      getView: () => view,
-      getState: () => state,
-      navigate,
+      getView: () => ensureTab(DEFAULT_TAB_ID).view,
+      getState: () => ensureTab(DEFAULT_TAB_ID).state,
+      navigate: (value) => {
+        activeTabId = DEFAULT_TAB_ID;
+        return navigateTab(value, DEFAULT_TAB_ID);
+      },
       show: () => {
+        activeTabId = DEFAULT_TAB_ID;
+        position();
         if (pages.active() === page)
           window.webContents.send("grimoire:browser-open");
       },
     });
     automation.bind(binding);
+    ensureTab(DEFAULT_TAB_ID);
     page = {
       publish,
+      publishTab,
       position,
       navigate,
+      navigateTab,
       clear,
+      clearTab,
+      selectTab,
+      closeTab,
+      activeTab,
+      getTab: ensureTab,
       bind(context) {
         data.rebind(partition, context);
         binding = context;
@@ -212,32 +296,44 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       },
       execute: (request, signal) => automation.execute(request, signal),
       get view() {
-        return view;
+        return activeTab().view;
       },
       get state() {
-        return state;
+        return activeTab().state;
       },
       async configure() {
-        const currentUrl = state.url;
-        clear();
+        const previousUrls = [...tabs.values()].map((tab) => ({
+          id: tab.id,
+          url: tab.state.url,
+        }));
+        for (const tab of tabs.values()) clearTab(tab.id);
         if (!browserSession) return;
         browserSession.removeListener("will-download", denyDownload);
         await browserSession.closeAllConnections();
         browserSession = configureSession();
-        if (currentUrl) navigate(currentUrl);
+        for (const entry of previousUrls) {
+          if (entry.url) navigateTab(entry.url, entry.id);
+        }
       },
       dispose() {
         automation.bind({ workspace: "", threadId: null });
         browserSession?.removeListener("will-download", denyDownload);
-        const previous = view;
-        view = undefined;
-        if (!previous || previous.webContents.isDestroyed())
-          return Promise.resolve();
-        if (!window.isDestroyed()) window.contentView.removeChildView(previous);
-        return new Promise((resolve) => {
-          previous.webContents.once("destroyed", resolve);
-          previous.webContents.close({ waitForBeforeUnload: false });
-        });
+        const closing = [];
+        for (const tab of tabs.values()) {
+          const previous = tab.view;
+          tab.view = undefined;
+          if (!previous || previous.webContents.isDestroyed()) continue;
+          if (!window.isDestroyed())
+            window.contentView.removeChildView(previous);
+          closing.push(
+            new Promise((resolve) => {
+              previous.webContents.once("destroyed", resolve);
+              previous.webContents.close({ waitForBeforeUnload: false });
+            }),
+          );
+        }
+        tabs.clear();
+        return Promise.all(closing).then(() => undefined);
       },
     };
     return page;
@@ -255,12 +351,17 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
     if (!command || typeof command !== "object")
       throw new Error("Invalid browser command.");
     const page = current();
-    const { view, state } = page;
+    const tabId = normalizeTabId(command.tabId);
     switch (command.action) {
-      case "bind":
+      case "bind": {
         const selected = pages.bind(command.context);
         for (const entry of pages.values()) entry.position();
         return selected.publish();
+      }
+      case "select-tab":
+        return page.selectTab(tabId);
+      case "close-tab":
+        return page.closeTab(tabId);
       case "state":
         return page.publish();
       case "settings": {
@@ -288,30 +389,35 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         }
         requestedVisible = command.visible === true;
         for (const entry of pages.values()) entry.position();
-        return state;
+        return page.activeTab().state;
       case "navigate":
-        return page.navigate(command.url);
-      case "back":
-        if (view?.webContents.navigationHistory.canGoBack())
-          view.webContents.navigationHistory.goBack();
-        break;
-      case "forward":
-        if (view?.webContents.navigationHistory.canGoForward())
-          view.webContents.navigationHistory.goForward();
-        break;
-      case "reload":
-        if (view) {
-          state.error = false;
+        return page.navigateTab(command.url, tabId || page.activeTab().id);
+      case "back": {
+        const tab = tabId ? page.getTab(tabId) : page.activeTab();
+        if (tab.view?.webContents.navigationHistory.canGoBack())
+          tab.view.webContents.navigationHistory.goBack();
+        return page.publishTab(tab);
+      }
+      case "forward": {
+        const tab = tabId ? page.getTab(tabId) : page.activeTab();
+        if (tab.view?.webContents.navigationHistory.canGoForward())
+          tab.view.webContents.navigationHistory.goForward();
+        return page.publishTab(tab);
+      }
+      case "reload": {
+        const tab = tabId ? page.getTab(tabId) : page.activeTab();
+        if (tab.view) {
+          tab.state.error = false;
           page.position();
-          view.webContents.reload();
+          tab.view.webContents.reload();
         }
-        break;
+        return page.publishTab(tab);
+      }
       case "clear":
-        return page.clear();
+        return page.clearTab(tabId || page.activeTab().id);
       default:
         throw new Error("Unsupported browser command.");
     }
-    return page.publish();
   });
   window.webContents.on("did-start-navigation", (event) => {
     if (event.isMainFrame) {

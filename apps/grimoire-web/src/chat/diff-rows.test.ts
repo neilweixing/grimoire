@@ -27,6 +27,13 @@ it("aligns replacement blocks with unequal lengths and keeps real line numbers",
       after: { number: 23, text: "last", kind: "context" },
     },
   ]);
+  expect(files[0]!.unified.slice(1)).toEqual([
+    { kind: "context", oldNumber: 10, newNumber: 20, text: "context" },
+    { kind: "removed", oldNumber: 11, text: "old" },
+    { kind: "added", newNumber: 21, text: "new one" },
+    { kind: "added", newNumber: 22, text: "new two" },
+    { kind: "context", oldNumber: 12, newNumber: 23, text: "last" },
+  ]);
 });
 it("keeps file and hunk boundaries independent", () => {
   const files = parseDiffRows(

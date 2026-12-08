@@ -5,11 +5,15 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  FileDiff,
+  FileText,
+  GitCompareArrows,
   Globe,
   LoaderCircle,
   PanelRightClose,
@@ -20,7 +24,11 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
+import * as Menu from "../shared/ui/menu";
 import { normalizeBrowserUrl } from "./browser-url";
+
+export type WorkbenchTab =
+  { id: "changes"; kind: "changes" } | { id: string; kind: "browser" };
 
 const empty: BrowserState = {
   url: "",
@@ -33,14 +41,28 @@ const empty: BrowserState = {
   ignoreCertificateErrors: false,
 };
 
+export type ChangesSummary = {
+  isRepo: boolean;
+  files: number;
+  additions: number;
+  deletions: number;
+};
+
 export function BrowserTopbar({
   open,
   onToggle,
+  changesSummary,
+  onToggleChanges,
+  onOverviewOpen,
 }: {
   open: boolean;
   onToggle(): void;
+  changesSummary?: ChangesSummary;
+  onToggleChanges?: () => void;
+  onOverviewOpen?: () => void;
 }) {
   const { t } = useI18n();
+  const [overviewOpen, setOverviewOpen] = useState(false);
   return (
     <header
       className={
@@ -51,34 +73,130 @@ export function BrowserTopbar({
         className={"topbar-drag flex-1 [align-self:stretch] min-w-0"}
         aria-hidden="true"
       />
-      {!open && (
-        <button
-          type="button"
-          className={`icon-button inline-flex items-center justify-center shrink-0 w-[32px] h-[32px] rounded-[8px] bg-transparent text-text hover:bg-sidebar hover:text-ink browser-toggle [&.active]:bg-accent-soft [&.active]:text-accent ${open ? "active" : ""}`}
-          onClick={onToggle}
-          aria-label={t(open ? "closeBrowser" : "openBrowser")}
-          title={t(open ? "closeBrowser" : "openBrowser")}
-          aria-expanded={open}
-          aria-controls="browser-drawer"
-        >
-          {open ? <PanelRightClose size={19} /> : <PanelRightOpen size={19} />}
-        </button>
-      )}
+      <div className="flex items-center gap-[6px] shrink-0 [-webkit-app-region:no-drag]">
+        {onToggleChanges && (
+          <Menu.Root
+            modal={false}
+            open={overviewOpen}
+            onOpenChange={(next) => {
+              setOverviewOpen(next);
+              if (next) onOverviewOpen?.();
+            }}
+          >
+            <Menu.Trigger asChild>
+              <button
+                type="button"
+                className="icon-button inline-flex items-center justify-center shrink-0 w-[32px] h-[32px] rounded-[8px] bg-transparent text-text hover:bg-sidebar hover:text-ink data-[state=open]:bg-accent-soft data-[state=open]:text-accent overview-toggle"
+                aria-label={t("workspaceOverview")}
+                title={t("workspaceOverview")}
+              >
+                <FileText size={17} />
+              </button>
+            </Menu.Trigger>
+            <Menu.Content
+              side="bottom"
+              align="end"
+              sideOffset={6}
+              className="overview-menu w-[252px]"
+              aria-label={t("workspaceOverview")}
+            >
+              <Menu.Label className="px-[10px] py-[6px] text-[12px] leading-[18px] font-medium text-muted">
+                {t("workspaceOverview")}
+              </Menu.Label>
+              <Menu.Item
+                className="overview-review-item gap-[8px]"
+                onSelect={() => onToggleChanges()}
+              >
+                <FileDiff size={16} className="text-muted" />
+                <span className="text-[13px] leading-[20px] text-ink">
+                  {t("changesReview")}
+                </span>
+                {changesSummary && changesSummary.files > 0 ? (
+                  <span className="ml-auto inline-flex items-center gap-[6px] font-mono text-[12px] leading-[18px]">
+                    {changesSummary.additions > 0 ||
+                    changesSummary.deletions > 0 ? (
+                      <>
+                        <span className="[color:var(--diff-added-text)]">
+                          +{changesSummary.additions}
+                        </span>
+                        <span className="[color:var(--diff-removed-text)]">
+                          −{changesSummary.deletions}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-muted">
+                        {changesSummary.files === 1
+                          ? t("changesSingleFile")
+                          : t("changesFileCount").replace(
+                              "{count}",
+                              String(changesSummary.files),
+                            )}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="ml-auto text-[12px] leading-[18px] text-muted">
+                    {t("changesNone")}
+                  </span>
+                )}
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Root>
+        )}
+        {!open && (
+          <button
+            type="button"
+            className="icon-button inline-flex items-center justify-center shrink-0 w-[32px] h-[32px] rounded-[8px] bg-transparent text-text hover:bg-sidebar hover:text-ink browser-toggle"
+            onClick={onToggle}
+            aria-label={t("openBrowser")}
+            title={t("openBrowser")}
+            aria-expanded={false}
+            aria-controls="browser-drawer"
+          >
+            <PanelRightOpen size={19} />
+          </button>
+        )}
+      </div>
     </header>
   );
 }
 
+const DEFAULT_TABS: WorkbenchTab[] = [{ id: "main", kind: "browser" }];
+
 export function BrowserDrawer({
   open,
   onClose,
+  tabs: controlledTabs,
+  activeTabId: controlledActiveTabId,
+  sessionEpoch = 0,
+  onSelectTab,
+  onNewTab,
+  onCloseTab,
+  changesCount = 0,
+  changesContent,
 }: {
   open: boolean;
   onClose(): void;
+  tabs?: WorkbenchTab[];
+  activeTabId?: string | null;
+  sessionEpoch?: number;
+  onSelectTab?: (id: string) => void;
+  onNewTab?: () => void;
+  onCloseTab?: (id: string) => void;
+  changesCount?: number;
+  changesContent?: ReactNode;
 }) {
   const { t } = useI18n();
   const bridge = window.grimoireDesktop?.browser;
-  const [state, setState] = useState<BrowserState>(empty);
-  const [address, setAddress] = useState("");
+  const tabs = controlledTabs?.length ? controlledTabs : DEFAULT_TABS;
+  const activeTab =
+    tabs.find((tab) => tab.id === controlledActiveTabId) ?? tabs[0]!;
+  const isBrowserTab = activeTab.kind === "browser";
+  const activeBrowserTabId = isBrowserTab ? activeTab.id : null;
+
+  const [tabStates, setTabStates] = useState<Record<string, BrowserState>>({});
+  const [addresses, setAddresses] = useState<Record<string, string>>({});
+  const prevUrlsRef = useRef<Record<string, string>>({});
   const [inputError, setInputError] = useState(false);
   const [width, setWidth] = useState<number | undefined>(() => {
     try {
@@ -93,9 +211,34 @@ export function BrowserDrawer({
   const drag = useRef<{ x: number; width: number } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const addressInput = useRef<HTMLInputElement>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
+  const frameRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const close = useRef(onClose);
   close.current = onClose;
+
+  const state = activeBrowserTabId
+    ? (tabStates[activeBrowserTabId] ?? empty)
+    : empty;
+  const address = activeBrowserTabId
+    ? (addresses[activeBrowserTabId] ?? state.url)
+    : "";
+
+  const setTabState = useCallback((tabId: string, next: BrowserState) => {
+    const prevUrl = prevUrlsRef.current[tabId];
+    prevUrlsRef.current[tabId] = next.url;
+    setTabStates((previous) => ({ ...previous, [tabId]: next }));
+    if (prevUrl !== next.url) {
+      setAddresses((previous) => ({ ...previous, [tabId]: next.url }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sessionEpoch === 0) return;
+    prevUrlsRef.current = {};
+    setTabStates({});
+    setAddresses({});
+    setInputError(false);
+  }, [sessionEpoch]);
+
   const syncBounds = useCallback(() => {
     if (!bridge) return;
     const box = viewport.current?.getBoundingClientRect();
@@ -104,6 +247,7 @@ export function BrowserDrawer({
         action: "bounds",
         visible: Boolean(
           open &&
+          isBrowserTab &&
           state.url &&
           !resizing &&
           box?.width &&
@@ -121,7 +265,8 @@ export function BrowserDrawer({
           : {}),
       })
       .catch(() => {});
-  }, [bridge, open, state.url, resizing]);
+  }, [bridge, open, isBrowserTab, state.url, resizing]);
+
   const resizeTo = (value: number) => {
     const sidebar =
       document
@@ -142,21 +287,26 @@ export function BrowserDrawer({
         : Math.max(280, window.innerWidth - sidebar - chatMinimum);
     setWidth(Math.max(Math.min(280, maximum), Math.min(maximum, value)));
   };
+
   useEffect(() => {
     if (width === undefined) return;
     try {
       localStorage.setItem("grimoire.browser.width", String(width));
     } catch {}
   }, [width]);
+
   useEffect(() => {
-    if (open) addressInput.current?.focus();
-  }, [open]);
+    if (open && isBrowserTab && !state.url) {
+      addressInput.current?.focus();
+    }
+  }, [open, isBrowserTab, activeBrowserTabId, state.url]);
 
   useEffect(() => {
     if (!bridge) return;
     let active = true;
     const update = (next: BrowserState) => {
-      if (active) setState(next);
+      if (!active) return;
+      setTabState(next.tabId || "main", next);
     };
     const unsubscribe = bridge.onState(update);
     void bridge
@@ -168,10 +318,16 @@ export function BrowserDrawer({
       unsubscribe();
       void bridge.command({ action: "bounds", visible: false }).catch(() => {});
     };
-  }, [bridge]);
+  }, [bridge, setTabState]);
+
   useEffect(() => {
-    setAddress(state.url);
-  }, [state.url]);
+    if (!bridge || !open || !activeBrowserTabId) return;
+    void bridge
+      .command({ action: "select-tab", tabId: activeBrowserTabId })
+      .then((next) => setTabState(activeBrowserTabId, next))
+      .catch(() => {});
+  }, [bridge, open, activeBrowserTabId, sessionEpoch, setTabState]);
+
   useEffect(() => {
     syncBounds();
     if (!open) return;
@@ -190,7 +346,12 @@ export function BrowserDrawer({
     });
     window.addEventListener("resize", syncBounds);
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector("dialog[open]"))
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector("dialog[open]") &&
+        !document.querySelector('[role="menu"][data-state="open"]')
+      )
         close.current();
     };
     window.addEventListener("keydown", escape);
@@ -204,19 +365,34 @@ export function BrowserDrawer({
   }, [open, syncBounds]);
 
   const command = async (action: BrowserCommand["action"]) => {
+    if (!activeBrowserTabId) return;
     if (bridge) {
       try {
-        setState(await bridge.command({ action }));
+        setTabState(
+          activeBrowserTabId,
+          await bridge.command({ action, tabId: activeBrowserTabId }),
+        );
       } catch {
-        setState((current) => ({ ...current, error: true }));
+        setTabStates((previous) => ({
+          ...previous,
+          [activeBrowserTabId]: {
+            ...(previous[activeBrowserTabId] ?? empty),
+            error: true,
+          },
+        }));
       }
-    } else if (action === "clear") setState(empty);
-    else if (action === "reload" && frame.current)
-      frame.current.src = state.url;
+    } else if (action === "clear") {
+      setTabState(activeBrowserTabId, empty);
+    } else if (action === "reload") {
+      const iframe = frameRefs.current[activeBrowserTabId];
+      if (iframe) iframe.src = state.url;
+    }
   };
+
   const navigate = async (event: FormEvent) => {
     event.preventDefault();
-    let url;
+    if (!activeBrowserTabId) return;
+    let url: string;
     try {
       url = normalizeBrowserUrl(address);
     } catch {
@@ -224,23 +400,71 @@ export function BrowserDrawer({
       return;
     }
     setInputError(false);
-    setAddress(url);
+    setAddresses((previous) => ({ ...previous, [activeBrowserTabId]: url }));
     if (bridge) {
       try {
-        setState(await bridge.command({ action: "navigate", url }));
+        setTabState(
+          activeBrowserTabId,
+          await bridge.command({
+            action: "navigate",
+            tabId: activeBrowserTabId,
+            url,
+          }),
+        );
       } catch {
-        setState((current) => ({ ...current, url, error: true }));
+        setTabStates((previous) => ({
+          ...previous,
+          [activeBrowserTabId]: {
+            ...(previous[activeBrowserTabId] ?? empty),
+            url,
+            error: true,
+          },
+        }));
       }
-    } else setState({ ...empty, url, title: new URL(url).hostname });
+    } else {
+      setTabState(activeBrowserTabId, {
+        ...empty,
+        tabId: activeBrowserTabId,
+        url,
+        title: new URL(url).hostname,
+      });
+    }
   };
+
+  const handleCloseTab = (tab: WorkbenchTab) => {
+    if (tab.kind === "browser") {
+      delete prevUrlsRef.current[tab.id];
+      setTabStates((previous) => {
+        const next = { ...previous };
+        delete next[tab.id];
+        return next;
+      });
+      setAddresses((previous) => {
+        const next = { ...previous };
+        delete next[tab.id];
+        return next;
+      });
+      if (bridge) {
+        void bridge
+          .command({ action: "close-tab", tabId: tab.id })
+          .catch(() => {});
+      }
+    }
+    if (onCloseTab) onCloseTab(tab.id);
+    else if (tab.kind === "browser") void command("clear");
+  };
+
   if (!open) return null;
+
+  const browserTabs = tabs.filter((tab) => tab.kind === "browser");
+
   return (
     <aside
       ref={panel}
       style={{ width }}
       className={`browser-drawer relative flex flex-col shrink-0 w-[min(48vw,_700px)] min-w-[280px] h-full [background:var(--content-background)] [border-left:1px_solid_var(--border)] overflow-hidden [@media_(max-width:_759px)]:absolute [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:right-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[24] [@media_(max-width:_759px)]:w-[min(700px,_calc(100%_-_72px))] [@media_(max-width:_759px)]:min-w-0 [@media_(max-width:_759px)]:[box-shadow:-12px_0_40px_var(--theme-shadow,_#4038300d)] [@media_(max-width:_759px)]:[html[data-desktop=macos]_&]:max-w-[calc(100%_-_144px)] [&.is-resizing_.browser-resize-handle]:[background:var(--theme-focus,_#a65f4320)] [&.is-resizing]:select-none [&.is-resizing_iframe]:pointer-events-none ${resizing ? "is-resizing" : ""}`}
       id="browser-drawer"
-      aria-label={t("builtInBrowser")}
+      aria-label={isBrowserTab ? t("builtInBrowser") : t("workspaceChanges")}
     >
       <div
         className={
@@ -282,215 +506,296 @@ export function BrowserDrawer({
           );
         }}
       />
+
       <div
         className={
-          "browser-tabbar flex items-center gap-[5px] h-[48px] min-h-[48px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] [border-bottom:1px_solid_var(--border)]"
+          "browser-tabbar flex items-center gap-[5px] h-[48px] min-h-[48px] px-[9px] py-[6px] [border-bottom:1px_solid_var(--border)] [-webkit-app-region:no-drag]"
         }
       >
         <div
-          className={
-            "browser-tab flex items-center gap-[8px] min-w-0 max-w-[260px] h-[34px] pt-0 pr-[9px] pb-0 pl-[9px] rounded-[8px] text-ink bg-sidebar text-[12px] [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap [&_>_svg]:shrink-0 [&_.icon-button]:w-[22px] [&_.icon-button]:h-[22px] [&_.icon-button]:ml-[4px]"
-          }
-          title={state.title || t("newBrowserTab")}
+          className="flex items-center gap-[4px] flex-1 min-w-0 overflow-x-auto"
+          role="tablist"
+          aria-label={t("builtInBrowser")}
         >
-          <Globe size={14} />
-          <span>{state.title || t("newBrowserTab")}</span>
-          {state.url && (
-            <button
-              type="button"
-              className={
-                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-              }
-              aria-label={t("closeBrowserTab")}
-              onClick={() => void command("clear")}
-            >
-              <X size={14} />
-            </button>
-          )}
+          {tabs.map((tab) => {
+            const selected = tab.id === activeTab.id;
+            const tabBrowserState =
+              tab.kind === "browser" ? (tabStates[tab.id] ?? empty) : undefined;
+            const label =
+              tab.kind === "changes"
+                ? t("workspaceChanges")
+                : tabBrowserState?.title || t("newBrowserTab");
+            const showClose = Boolean(
+              onCloseTab || (tab.kind === "browser" && tabBrowserState?.url),
+            );
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                tabIndex={selected ? 0 : -1}
+                aria-selected={selected}
+                title={label}
+                className={`browser-tab group/tab inline-flex items-center gap-[6px] min-w-0 max-w-[200px] shrink-0 h-[34px] pl-[10px] ${showClose ? "pr-[4px]" : "pr-[10px]"} rounded-[8px] text-[12px] leading-[18px] cursor-pointer select-none ${
+                  selected
+                    ? "bg-chat-selected text-ink font-medium"
+                    : "bg-transparent text-text hover:bg-nav-hover hover:text-ink"
+                }`}
+                onClick={() => onSelectTab?.(tab.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelectTab?.(tab.id);
+                  } else if (
+                    event.key === "ArrowLeft" ||
+                    event.key === "ArrowRight"
+                  ) {
+                    event.preventDefault();
+                    const idx = tabs.findIndex((entry) => entry.id === tab.id);
+                    const nextIdx =
+                      event.key === "ArrowRight"
+                        ? (idx + 1) % tabs.length
+                        : (idx - 1 + tabs.length) % tabs.length;
+                    onSelectTab?.(tabs[nextIdx]!.id);
+                  }
+                }}
+              >
+                {tab.kind === "changes" ? (
+                  <GitCompareArrows size={14} className="shrink-0" />
+                ) : (
+                  <Globe size={14} className="shrink-0" />
+                )}
+                <span className="truncate">{label}</span>
+                {tab.kind === "changes" && changesCount > 0 && (
+                  <span className="shrink-0 font-mono text-[11px] leading-[16px] text-text">
+                    {changesCount > 99 ? "99+" : changesCount}
+                  </span>
+                )}
+                {showClose && (
+                  <button
+                    type="button"
+                    className={`inline-flex items-center justify-center shrink-0 w-[22px] h-[22px] rounded-[5px] bg-transparent text-muted hover:bg-nav-hover hover:text-ink ${selected ? "opacity-100" : "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"}`}
+                    aria-label={t("closeBrowserTab")}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleCloseTab(tab);
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className="inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-muted hover:bg-nav-hover hover:text-ink"
+            title={t("newBrowserTab")}
+            aria-label={t("newBrowserTab")}
+            onClick={() => {
+              if (onNewTab) onNewTab();
+              else void command("clear");
+            }}
+          >
+            <Plus size={16} />
+          </button>
         </div>
         <button
           type="button"
-          className={
-            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-          }
-          title={t("newBrowserTab")}
-          aria-label={t("newBrowserTab")}
-          onClick={() => void command("clear")}
-        >
-          <Plus size={17} />
-        </button>
-        <button
-          type="button"
-          className={
-            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] browser-drawer-close ml-auto"
-          }
+          className="inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-muted hover:bg-nav-hover hover:text-ink browser-drawer-close"
           title={t("closeBrowser")}
           aria-label={t("closeBrowser")}
           onClick={onClose}
         >
-          <PanelRightClose size={18} />
+          <PanelRightClose size={17} />
         </button>
       </div>
-      {state.url && (
-        <div
-          className={
-            "browser-navigation flex items-center gap-[3px] min-h-[46px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] [border-bottom:1px_solid_var(--border)] [&_>_.icon-button]:w-[26px] [&_>_.icon-button]:h-[30px] [&_form]:flex [&_form]:items-center [&_form]:flex-1 [&_form]:min-w-0 [&_form]:h-[32px] [&_form]:pl-[10px] [&_form]:rounded-[8px] [&_form]:bg-sidebar [&_input]:flex-1 [&_input]:w-0 [&_input]:min-w-0 [&_input]:[border:0] [&_input]:[outline:none] [&_input]:text-ink [&_input]:bg-transparent [&_input]:text-[12px] [&_input:focus-visible]:[outline:none]"
-          }
-        >
-          <button
-            type="button"
-            className={
-              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-            }
-            aria-label={t("browserBack")}
-            title={t("browserBack")}
-            disabled={!state.canGoBack}
-            onClick={() => void command("back")}
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <button
-            type="button"
-            className={
-              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-            }
-            aria-label={t("browserForward")}
-            title={t("browserForward")}
-            disabled={!state.canGoForward}
-            onClick={() => void command("forward")}
-          >
-            <ArrowRight size={16} />
-          </button>
-          <button
-            type="button"
-            className={
-              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-            }
-            aria-label={t("browserReload")}
-            title={t("browserReload")}
-            onClick={() => void command("reload")}
-          >
-            {state.loading ? (
-              <LoaderCircle
-                size={15}
-                className={"spin animate-grimoire-spin"}
-              />
-            ) : (
-              <RotateCw size={15} />
-            )}
-          </button>
-          <form onSubmit={(event) => void navigate(event)}>
-            <input
-              ref={addressInput}
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              aria-label={t("browserAddress")}
-              spellCheck={false}
-              autoCapitalize="none"
-            />
-            <button
-              type="submit"
+
+      {!isBrowserTab ? (
+        changesContent
+      ) : (
+        <>
+          {state.url && (
+            <div
               className={
-                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                "browser-navigation flex items-center gap-[3px] min-h-[44px] pt-[6px] pr-[9px] pb-[6px] pl-[9px] [border-bottom:1px_solid_var(--border)] [&_>_.icon-button]:w-[26px] [&_>_.icon-button]:h-[30px] [&_form]:flex [&_form]:items-center [&_form]:flex-1 [&_form]:min-w-0 [&_form]:h-[32px] [&_form]:pl-[10px] [&_form]:rounded-[8px] [&_form]:bg-sidebar [&_input]:flex-1 [&_input]:w-0 [&_input]:min-w-0 [&_input]:[border:0] [&_input]:[outline:none] [&_input]:text-ink [&_input]:bg-transparent [&_input]:text-[12px] [&_input:focus-visible]:[outline:none]"
               }
-              aria-label={t("openUrl")}
             >
-              <ArrowUpRight size={15} />
-            </button>
-          </form>
-        </div>
-      )}
-      {inputError && (
-        <p
-          className={
-            "browser-input-error mt-0 mr-0 mb-0 ml-0 pt-[10px] pr-[15px] pb-[10px] pl-[15px] [color:var(--theme-danger,_#a05f45)] text-[12px]"
-          }
-          role="alert"
-        >
-          {t("invalidBrowserUrl")}
-        </p>
-      )}
-      <div
-        ref={viewport}
-        className={
-          "browser-viewport relative flex-1 min-h-0 ml-[8px] [&_>_iframe]:w-full [&_>_iframe]:h-full [&_>_iframe]:[border:0] [&_>_iframe]:[background:var(--theme-panel,_white)]"
-        }
-      >
-        {!state.url ? (
-          <div
-            className={
-              "browser-new-tab flex flex-col items-center gap-[20px] pt-[clamp(100px,_20vh,_210px)] pr-[28px] pb-[32px] pl-[28px] [&_>_p]:mt-0 [&_>_p]:mr-0 [&_>_p]:mb-0 [&_>_p]:ml-0 [&_>_p]:text-muted [&_>_p]:text-[11px]"
-            }
-          >
-            <div className={"browser-home-mark text-accent opacity-[0.7]"}>
-              <Globe size={30} strokeWidth={1.3} />
-            </div>
-            <form
-              className={
-                "browser-search [&_input]:flex-1 [&_input]:w-0 [&_input]:min-w-0 [&_input]:[border:0] [&_input]:[outline:none] [&_input]:text-ink [&_input]:bg-transparent [&_input]:text-[13px] [&_input:focus-visible]:[outline:none] flex items-center gap-[12px] w-full max-w-[540px] min-h-[48px] pt-[5px] pr-[9px] pb-[5px] pl-[17px] [border:1px_solid_var(--border)] rounded-[26px] text-muted bg-sidebar [&:focus-within]:border-accent-border [&:focus-within]:[box-shadow:0_0_0_3px_var(--theme-focus,_#a65f4308)] [&_input::placeholder]:text-muted"
-              }
-              onSubmit={(event) => void navigate(event)}
-            >
-              <Search size={18} />
-              <input
-                ref={addressInput}
-                value={address}
-                onChange={(event) => {
-                  setAddress(event.target.value);
-                  setInputError(false);
-                }}
-                aria-label={t("browserAddress")}
-                placeholder={t("browserSearchPlaceholder")}
-                spellCheck={false}
-                autoCapitalize="none"
-              />
               <button
-                type="submit"
+                type="button"
                 className={
                   "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
                 }
-                aria-label={t("openUrl")}
-                disabled={!address.trim()}
+                aria-label={t("browserBack")}
+                title={t("browserBack")}
+                disabled={!state.canGoBack}
+                onClick={() => void command("back")}
               >
-                <ArrowRight size={18} />
+                <ArrowLeft size={16} />
               </button>
-            </form>
-          </div>
-        ) : state.error ? (
+              <button
+                type="button"
+                className={
+                  "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                }
+                aria-label={t("browserForward")}
+                title={t("browserForward")}
+                disabled={!state.canGoForward}
+                onClick={() => void command("forward")}
+              >
+                <ArrowRight size={16} />
+              </button>
+              <button
+                type="button"
+                className={
+                  "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                }
+                aria-label={t("browserReload")}
+                title={t("browserReload")}
+                onClick={() => void command("reload")}
+              >
+                {state.loading ? (
+                  <LoaderCircle
+                    size={15}
+                    className={"spin animate-grimoire-spin"}
+                  />
+                ) : (
+                  <RotateCw size={15} />
+                )}
+              </button>
+              <form onSubmit={(event) => void navigate(event)}>
+                <input
+                  ref={addressInput}
+                  value={address}
+                  onChange={(event) => {
+                    if (!activeBrowserTabId) return;
+                    setAddresses((previous) => ({
+                      ...previous,
+                      [activeBrowserTabId]: event.target.value,
+                    }));
+                  }}
+                  aria-label={t("browserAddress")}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                />
+                <button
+                  type="submit"
+                  className={
+                    "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                  }
+                  aria-label={t("openUrl")}
+                >
+                  <ArrowUpRight size={15} />
+                </button>
+              </form>
+            </div>
+          )}
+          {inputError && (
+            <p
+              className={
+                "browser-input-error mt-0 mr-0 mb-0 ml-0 pt-[10px] pr-[15px] pb-[10px] pl-[15px] [color:var(--theme-danger,_#a05f45)] text-[12px]"
+              }
+              role="alert"
+            >
+              {t("invalidBrowserUrl")}
+            </p>
+          )}
           <div
+            ref={viewport}
             className={
-              "browser-page-error flex flex-col items-center justify-center gap-[15px] h-full pt-[24px] pr-[24px] pb-[24px] pl-[24px] text-text text-center text-[13px]"
+              "browser-viewport relative flex-1 min-h-0 ml-[8px] [&_>_iframe]:w-full [&_>_iframe]:h-full [&_>_iframe]:[border:0] [&_>_iframe]:[background:var(--theme-panel,_white)]"
             }
           >
-            <Globe size={28} />
-            <p>
-              {t(
-                state.errorCode.includes("CERT_")
-                  ? "browserCertificateFailed"
-                  : "browserLoadFailed",
-              )}
-            </p>
-            {state.errorCode && <code>{state.errorCode}</code>}
-            <button
-              type="button"
-              className={
-                "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
-              }
-              onClick={() => void command("reload")}
-            >
-              {t("browserReload")}
-            </button>
+            {!state.url ? (
+              <div
+                className={
+                  "browser-new-tab flex flex-col items-center gap-[20px] pt-[clamp(100px,_20vh,_210px)] pr-[28px] pb-[32px] pl-[28px] [&_>_p]:mt-0 [&_>_p]:mr-0 [&_>_p]:mb-0 [&_>_p]:ml-0 [&_>_p]:text-muted [&_>_p]:text-[11px]"
+                }
+              >
+                <div className={"browser-home-mark text-accent opacity-[0.7]"}>
+                  <Globe size={30} strokeWidth={1.3} />
+                </div>
+                <form
+                  className={
+                    "browser-search [&_input]:flex-1 [&_input]:w-0 [&_input]:min-w-0 [&_input]:[border:0] [&_input]:[outline:none] [&_input]:text-ink [&_input]:bg-transparent [&_input]:text-[13px] [&_input:focus-visible]:[outline:none] flex items-center gap-[12px] w-full max-w-[540px] min-h-[48px] pt-[5px] pr-[9px] pb-[5px] pl-[17px] [border:1px_solid_var(--border)] rounded-[26px] text-muted bg-sidebar [&:focus-within]:border-accent-border [&:focus-within]:[box-shadow:0_0_0_3px_var(--theme-focus,_#a65f4308)] [&_input::placeholder]:text-muted"
+                  }
+                  onSubmit={(event) => void navigate(event)}
+                >
+                  <Search size={18} />
+                  <input
+                    ref={addressInput}
+                    value={address}
+                    onChange={(event) => {
+                      if (!activeBrowserTabId) return;
+                      setAddresses((previous) => ({
+                        ...previous,
+                        [activeBrowserTabId]: event.target.value,
+                      }));
+                      setInputError(false);
+                    }}
+                    aria-label={t("browserAddress")}
+                    placeholder={t("browserSearchPlaceholder")}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                  />
+                  <button
+                    type="submit"
+                    className={
+                      "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                    }
+                    aria-label={t("openUrl")}
+                    disabled={!address.trim()}
+                  >
+                    <ArrowRight size={18} />
+                  </button>
+                </form>
+              </div>
+            ) : state.error ? (
+              <div
+                className={
+                  "browser-page-error flex flex-col items-center justify-center gap-[15px] h-full pt-[24px] pr-[24px] pb-[24px] pl-[24px] text-text text-center text-[13px]"
+                }
+              >
+                <Globe size={28} />
+                <p>
+                  {t(
+                    state.errorCode.includes("CERT_")
+                      ? "browserCertificateFailed"
+                      : "browserLoadFailed",
+                  )}
+                </p>
+                {state.errorCode && <code>{state.errorCode}</code>}
+                <button
+                  type="button"
+                  className={
+                    "outline-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap text-ink [border:1px_solid_var(--border)] bg-surface rounded-[9px] text-[12px] pt-[9px] pr-[13px] pb-[9px] pl-[13px] [&_>_svg]:block [&_>_svg]:shrink-0 [&:hover]:border-accent-border [&:hover]:bg-accent-soft"
+                  }
+                  onClick={() => void command("reload")}
+                >
+                  {t("browserReload")}
+                </button>
+              </div>
+            ) : !bridge ? (
+              browserTabs.map((tab) => {
+                const tabUrl = tabStates[tab.id]?.url;
+                if (!tabUrl) return null;
+                const isCurrent = tab.id === activeBrowserTabId;
+                return (
+                  <iframe
+                    key={tab.id}
+                    ref={(node) => {
+                      frameRefs.current[tab.id] = node;
+                    }}
+                    src={tabUrl}
+                    title={tabStates[tab.id]?.title || tabUrl}
+                    sandbox="allow-scripts allow-forms allow-same-origin"
+                    hidden={!isCurrent}
+                  />
+                );
+              })
+            ) : null}
           </div>
-        ) : !bridge ? (
-          <iframe
-            ref={frame}
-            src={state.url}
-            title={t("builtInBrowser")}
-            sandbox="allow-scripts allow-forms"
-            referrerPolicy="no-referrer"
-          />
-        ) : null}
-      </div>
+        </>
+      )}
     </aside>
   );
 }

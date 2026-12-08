@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useScrollbarActivity } from "./shared/ui/use-scrollbar-activity";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
@@ -19,7 +19,13 @@ import { useGrimoireChat } from "./chat/use-chat";
 import { ChatRowAction } from "./workspaces/chat-row-action";
 import { ProjectNavigation } from "./workspaces/project-navigation";
 import { ConfirmDialog } from "./shared/ui/confirm-dialog";
-import { BrowserDrawer, BrowserTopbar } from "./browser/browser-drawer";
+import {
+  BrowserDrawer,
+  BrowserTopbar,
+  type WorkbenchTab,
+} from "./browser/browser-drawer";
+import { ChangesPanel } from "./workspaces/changes-drawer";
+import { useWorkspaceGitStatus } from "./workspaces/git-changes";
 import { WorkspaceContext } from "./workspaces/context";
 import {
   useSectionCollapsed,
@@ -293,18 +299,113 @@ function WorkspaceApp({
   const [settingsSection, setSettingsSection] = useState<
     "general" | "providers" | null
   >(null);
-  const [browserOpen, setBrowserOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTabs, setDrawerTabs] = useState<WorkbenchTab[]>([]);
+  const drawerTabsRef = useRef<WorkbenchTab[]>(drawerTabs);
+  drawerTabsRef.current = drawerTabs;
+  const [activeDrawerTabId, setActiveDrawerTabId] = useState<string | null>(
+    null,
+  );
+  const [browserSessionEpoch, setBrowserSessionEpoch] = useState(0);
+  const previousThreadId = useRef<string | null>(chat.currentRemoteId || null);
+  const openChangesTab = () => {
+    setDrawerTabs((previous) =>
+      previous.some((tab) => tab.id === "changes")
+        ? previous
+        : [...previous, { id: "changes", kind: "changes" }],
+    );
+    setActiveDrawerTabId("changes");
+    setDrawerOpen(true);
+  };
+  const openBrowserTab = (preferredId?: string) => {
+    if (preferredId) {
+      setDrawerTabs((previous) =>
+        previous.some((tab) => tab.id === preferredId)
+          ? previous
+          : [...previous, { id: preferredId, kind: "browser" }],
+      );
+      setActiveDrawerTabId(preferredId);
+      setDrawerOpen(true);
+      return;
+    }
+    const existing = drawerTabs.find((tab) => tab.kind === "browser");
+    const targetId = existing?.id ?? "main";
+    if (!existing) {
+      setDrawerTabs((previous) =>
+        previous.some((tab) => tab.id === targetId)
+          ? previous
+          : [...previous, { id: targetId, kind: "browser" }],
+      );
+    }
+    setActiveDrawerTabId(targetId);
+    setDrawerOpen(true);
+  };
+  const addBrowserTab = () => {
+    const id = `tab-${crypto.randomUUID()}`;
+    setDrawerTabs((previous) => [...previous, { id, kind: "browser" }]);
+    setActiveDrawerTabId(id);
+    setDrawerOpen(true);
+  };
+  const closeDrawerTab = (id: string) => {
+    const previous = drawerTabsRef.current;
+    const index = previous.findIndex((tab) => tab.id === id);
+    if (index === -1) return;
+    const next = previous.filter((tab) => tab.id !== id);
+    setDrawerTabs(next);
+    if (next.length === 0) {
+      setActiveDrawerTabId(null);
+      setDrawerOpen(false);
+    } else if (activeDrawerTabId === id) {
+      const fallback = next[Math.min(index, next.length - 1)]!;
+      setActiveDrawerTabId(fallback.id);
+    }
+  };
+  const changesActive = drawerOpen && activeDrawerTabId === "changes";
+  const [changesRefreshSignal, setChangesRefreshSignal] = useState(0);
+  const wasRunning = useRef(chat.isRunning);
+  useEffect(() => {
+    if (wasRunning.current && !chat.isRunning) {
+      setChangesRefreshSignal((value) => value + 1);
+    }
+    wasRunning.current = chat.isRunning;
+  }, [chat.isRunning]);
+  const gitChanges = useWorkspaceGitStatus(workspace.id, {
+    active: changesActive,
+    refreshSignal: changesRefreshSignal,
+  });
   useEffect(
-    () => window.grimoireDesktop?.browser.onOpen(() => setBrowserOpen(true)),
+    () => window.grimoireDesktop?.browser.onOpen(() => openBrowserTab("main")),
     [],
   );
   useEffect(() => {
+    const nextThreadId = chat.currentRemoteId || null;
+    const prevThreadId = previousThreadId.current;
+    previousThreadId.current = nextThreadId;
+    // Preserve tabs opened on a draft when the first message assigns its session ID.
+    const switchedChat =
+      prevThreadId !== nextThreadId &&
+      !(prevThreadId === null && nextThreadId !== null);
+    if (switchedChat) {
+      const previous = drawerTabsRef.current;
+      const hadBrowser = previous.some((tab) => tab.kind === "browser");
+      const preserved = previous.filter((tab) => tab.kind === "changes");
+      const next: WorkbenchTab[] = hadBrowser
+        ? [...preserved, { id: "main", kind: "browser" }]
+        : preserved;
+      setBrowserSessionEpoch((value) => value + 1);
+      setDrawerTabs(next);
+      setActiveDrawerTabId((current) => {
+        if (current && next.some((tab) => tab.id === current)) return current;
+        if (hadBrowser) return "main";
+        return next[0]?.id ?? null;
+      });
+    }
     void window.grimoireDesktop?.browser
       .command({
         action: "bind",
         context: {
           workspace: workspace.path,
-          threadId: chat.currentRemoteId || null,
+          threadId: nextThreadId,
         },
       })
       .catch(() => {});
@@ -478,8 +579,26 @@ function WorkspaceApp({
           }
         >
           <BrowserTopbar
-            open={browserOpen}
-            onToggle={() => setBrowserOpen((current) => !current)}
+            open={drawerOpen}
+            onToggle={() => {
+              if (drawerTabs.length > 0 && activeDrawerTabId) {
+                setDrawerOpen(true);
+              } else {
+                openBrowserTab();
+              }
+            }}
+            changesSummary={
+              gitChanges.status
+                ? {
+                    isRepo: gitChanges.status.isRepo,
+                    files: gitChanges.status.summary.files,
+                    additions: gitChanges.status.summary.additions,
+                    deletions: gitChanges.status.summary.deletions,
+                  }
+                : undefined
+            }
+            onToggleChanges={openChangesTab}
+            onOverviewOpen={() => void gitChanges.refresh()}
           />
           {chat.storageError && (
             <div
@@ -523,8 +642,29 @@ function WorkspaceApp({
           )}
         </main>
         <BrowserDrawer
-          open={browserOpen}
-          onClose={() => setBrowserOpen(false)}
+          open={drawerOpen}
+          tabs={drawerTabs}
+          activeTabId={activeDrawerTabId}
+          sessionEpoch={browserSessionEpoch}
+          onSelectTab={(id) => setActiveDrawerTabId(id)}
+          onNewTab={addBrowserTab}
+          onCloseTab={closeDrawerTab}
+          onClose={() => setDrawerOpen(false)}
+          changesCount={
+            gitChanges.status?.isRepo ? gitChanges.status.summary.files : 0
+          }
+          changesContent={
+            <ChangesPanel
+              active={changesActive}
+              workspaceId={workspace.id}
+              status={gitChanges.status}
+              loading={gitChanges.loading}
+              error={gitChanges.error}
+              revision={gitChanges.revision}
+              onRefresh={() => void gitChanges.refresh()}
+              onFocusChat={() => setPluginsOpen(false)}
+            />
+          }
         />
       </div>
       {settingsSection && (

@@ -39,6 +39,7 @@ import { nativeFolderPicker } from "./workspaces/native-folder-picker.js";
 import {
   builtinPluginChangeSchema,
   builtinPluginInstallSchema,
+  workspaceGitDiffScopeSchema,
 } from "@grimoire/core";
 
 export function createApp(
@@ -172,6 +173,20 @@ export function createApp(
   app.get("/api/pi/workspaces/:id/git", async (c) =>
     c.json(await workspaces().git(c.req.param("id"))),
   );
+  app.get("/api/pi/workspaces/:id/git/status", async (c) =>
+    c.json(await workspaces().gitStatus(c.req.param("id"))),
+  );
+  app.get("/api/pi/workspaces/:id/git/diff", async (c) => {
+    const { path, scope } = z
+      .object({
+        path: z.string().min(1).max(4096),
+        scope: workspaceGitDiffScopeSchema.optional(),
+      })
+      .parse(c.req.query());
+    return c.json(
+      await workspaces().gitDiff(c.req.param("id"), path, scope ?? "all"),
+    );
+  });
   app.post("/api/pi/folders/select", async (c) => {
     const { initialPath } = z
       .object({ initialPath: z.string().max(4096).optional() })

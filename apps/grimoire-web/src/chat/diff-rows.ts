@@ -6,6 +6,48 @@ export type DiffLine = {
   kind: "context" | "removed" | "added";
 };
 export type DiffRow = { before?: DiffLine; after?: DiffLine; note?: string };
+export type UnifiedDiffLine = {
+  oldNumber?: number;
+  newNumber?: number;
+  text: string;
+  kind: "context" | "removed" | "added" | "note";
+};
+
+function hunkUnifiedLines(hunk: StructuredPatchHunk): UnifiedDiffLine[] {
+  const lines: UnifiedDiffLine[] = [
+    {
+      kind: "note",
+      text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
+    },
+  ];
+  let oldLine = hunk.oldStart;
+  let newLine = hunk.newStart;
+  for (const line of hunk.lines) {
+    if (line.startsWith("-")) {
+      lines.push({
+        kind: "removed",
+        oldNumber: oldLine++,
+        text: line.slice(1),
+      });
+    } else if (line.startsWith("+")) {
+      lines.push({
+        kind: "added",
+        newNumber: newLine++,
+        text: line.slice(1),
+      });
+    } else if (line.startsWith("\\")) {
+      lines.push({ kind: "note", text: line });
+    } else {
+      lines.push({
+        kind: "context",
+        oldNumber: oldLine++,
+        newNumber: newLine++,
+        text: line.slice(1),
+      });
+    }
+  }
+  return lines;
+}
 
 function hunkRows(hunk: StructuredPatchHunk): DiffRow[] {
   const rows: DiffRow[] = [
@@ -82,6 +124,7 @@ export function parseDiffRows(code: string) {
       oldName: file.oldFileName,
       newName: file.newFileName,
       rows: file.hunks.flatMap(hunkRows),
+      unified: file.hunks.flatMap(hunkUnifiedLines),
     }));
   } catch {
     return null;
