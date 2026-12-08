@@ -27,6 +27,16 @@ describe("tool presentation", () => {
         url: "https://user:password@example.com/path?key=secret",
       }),
     ).toEqual({ kind: "browser", target: "example.com/path" });
+    expect(
+      summarizeToolActivity("grep", {
+        pattern: "searchTarget",
+        path: "apps/src",
+      }),
+    ).toEqual({ kind: "read", target: "searchTarget · src" });
+    expect(summarizeToolActivity("find", { pattern: "*.ts" })).toEqual({
+      kind: "read",
+      target: "*.ts",
+    });
   });
   it("preserves the full command in activity descriptions, including pipelines and Windows commands", () => {
     const command = "git status && git branch --show-current && ls";
