@@ -85,6 +85,23 @@ export type DesktopBridge = {
     onOpen(listener: () => void): () => void;
   };
 };
+export const BROWSER_TOOL_NAMES = [
+  "browser_navigate",
+  "browser_snapshot",
+  "browser_click",
+  "browser_type",
+  "browser_scroll",
+  "browser_press_key",
+  "browser_select",
+  "browser_hover",
+  "browser_page_action",
+  "browser_wait",
+  "browser_screenshot",
+  "browser_console",
+  "browser_network",
+] as const;
+export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number];
+
 export type BrowserRequest = {
   tool: string;
   args: Record<string, unknown>;
