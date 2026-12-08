@@ -49,16 +49,22 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
   let captureHost;
   let captureQueue = Promise.resolve();
   const capturingViews = new WeakSet();
+  const needsActiveCaptureHost = process.platform !== "darwin";
   const ensureCaptureHost = () => {
     if (!captureHost || captureHost.isDestroyed()) {
       captureHost = new BrowserWindow({
         show: false,
+        x: 0,
+        y: 0,
         width: 1280,
         height: 800,
+        frame: false,
         skipTaskbar: true,
         focusable: false,
+        ...(needsActiveCaptureHost ? { opacity: 0.01 } : {}),
         webPreferences: { backgroundThrottling: false },
       });
+      if (needsActiveCaptureHost) captureHost.setIgnoreMouseEvents(true);
     }
     return captureHost;
   };
@@ -79,10 +85,16 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       host.contentView.addChildView(view);
       view.setBounds({ x: 0, y: 0, width, height });
       view.setVisible(true);
+      if (needsActiveCaptureHost) {
+        // Windows DWM does not composite hidden HWNDs; map an unfocused, nearly transparent host briefly.
+        host.setPosition(0, 0);
+        host.showInactive();
+      }
       try {
         return await fn();
       } finally {
         if (!view.webContents.isDestroyed()) view.setVisible(false);
+        if (needsActiveCaptureHost && !host.isDestroyed()) host.hide();
         if (!host.isDestroyed()) {
           try {
             host.contentView.removeChildView(view);
