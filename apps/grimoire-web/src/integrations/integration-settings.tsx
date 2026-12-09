@@ -78,6 +78,32 @@ export function IntegrationSettings({
       setError(t("invalidMcpConfig"));
     }
   };
+  // Untagged entries come from older agents without source labels; keep them
+  // visible on both tabs like before.
+  const issues = snapshot?.diagnostics ?? [];
+  const mcpIssues = issues.filter(
+    (issue) => !issue.source || issue.source === "mcp",
+  );
+  const skillIssues = issues.filter(
+    (issue) => !issue.source || issue.source === "skills",
+  );
+  const renderIssues = (list: typeof issues, keyPrefix: string) =>
+    list.map((issue, index) => (
+      <p
+        className={
+          "error-banner flex flex-col items-start gap-[2px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+        }
+        key={`${keyPrefix}-${index}`}
+        role="alert"
+      >
+        <span className="[overflow-wrap:anywhere]">{issue.message}</span>
+        {issue.path ? (
+          <span className="[overflow-wrap:anywhere] opacity-75">
+            {issue.path}
+          </span>
+        ) : null}
+      </p>
+    ));
   return (
     <div className={"integration-settings text-[12px] leading-[20px]"}>
       <div
@@ -253,6 +279,7 @@ export function IntegrationSettings({
               );
             },
           )}
+          {renderIssues(mcpIssues, "mcp")}
           {editing !== null && (
             <form
               className={
@@ -357,18 +384,9 @@ export function IntegrationSettings({
               </button>
             </div>
           ))}
+          {renderIssues(skillIssues, "skills")}
         </>
       )}
-      {snapshot?.diagnostics.map((issue, index) => (
-        <p
-          className={
-            "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
-          }
-          key={index}
-        >
-          {issue.message}
-        </p>
-      ))}
     </div>
   );
 }

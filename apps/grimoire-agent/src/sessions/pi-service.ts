@@ -240,9 +240,16 @@ export class PiService {
       config: this.integrations.config(),
       skills: this.skills.skillSnapshot(),
       diagnostics: [
+        // Session integrations tag their own origin: builtin plugin extension
+        // load failures as "plugins" and MCP registration failures as "mcp";
+        // other extension errors stay untagged and show on both tabs.
         ...runtime.diagnostics,
-        ...this.skills.issues(),
-        ...this.integrations.plugins.diagnostics(),
+        ...this.skills
+          .issues()
+          .map((issue) => ({ ...issue, source: "skills" as const })),
+        ...this.integrations.plugins
+          .diagnostics()
+          .map((issue) => ({ ...issue, source: "plugins" as const })),
       ],
       plugins: this.integrations.plugins.snapshot(),
     };

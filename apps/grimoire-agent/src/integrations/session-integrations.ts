@@ -5,6 +5,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import { TODO_TOOL_NAME, thinkingLevelSchema } from "@grimoire/core";
 import { AuditLog, PermissionPolicy } from "../execution/permissions.js";
 import type { IntegrationStore } from "./integrations.js";
@@ -22,7 +23,10 @@ export class SessionIntegrations {
       checkpoint: () => void;
     }
   >();
-  private readonly integrationIssues = new Map<string, { message: string }[]>();
+  private readonly integrationIssues = new Map<
+    string,
+    { message: string; source?: "mcp" }[]
+  >();
   private readonly pendingReloads = new Set<string>();
   private resourceIssues: { path?: string; message: string }[] = [];
   constructor(
@@ -47,7 +51,7 @@ export class SessionIntegrations {
       },
     });
     const hosted = new Set(toolNames);
-    const issues: { message: string }[] = [];
+    const issues: { message: string; source?: "mcp" }[] = [];
     for (const [name, config] of Object.entries(
       this.integrations.config().mcp.mcpServers,
     )) {
@@ -56,6 +60,7 @@ export class SessionIntegrations {
       } catch (error) {
         issues.push({
           message: `${name}: ${error instanceof Error ? error.message : String(error)}`,
+          source: "mcp",
         });
       }
     }
@@ -231,13 +236,25 @@ export class SessionIntegrations {
             description: tool.description,
           });
       }
+    const diagnostics = [
+      // Builtin plugins load as extensions, so their load failures surface here
+      // too; other extension errors stay untagged and remain visible on both
+      // integration tabs. Extension notifications are equally unattributable.
+      ...this.resourceIssues.map((issue) => ({
+        ...issue,
+        source: this.pluginIssue(issue.path) ? ("plugins" as const) : undefined,
+      })),
+      ...[...this.integrationIssues.values()].flat(),
+    ];
     return {
       tools: [...tools.values()],
       pendingReloads: this.pendingReloads.size,
-      diagnostics: [
-        ...this.resourceIssues,
-        ...[...this.integrationIssues.values()].flat(),
-      ],
+      diagnostics,
     };
+  }
+  private pluginIssue(path?: string) {
+    if (!path) return false;
+    const root = join(this.integrations.agentDir, "npm");
+    return path === root || path.startsWith(root + sep);
   }
 }
