@@ -838,3 +838,64 @@ it("aborts queued screenshots before CDP capture and retries transient wait erro
   expect(waited.matched).toBe(true);
   expect(waitEval).toHaveBeenCalledTimes(2);
 });
+
+it("synchronizes CDP focus emulation before dispatching key events on unfocused views", async () => {
+  const calls: string[] = [];
+  const sendCommand = vi.fn(
+    async (method: string, params?: Record<string, unknown>) => {
+      calls.push(
+        method === "Emulation.setFocusEmulationEnabled"
+          ? `${method}:${String(params?.enabled)}`
+          : method,
+      );
+      return {};
+    },
+  );
+  const view = {
+    getVisible: () => true,
+    webContents: {
+      isDestroyed: () => false,
+      isLoadingMainFrame: () => false,
+      isFocused: () => false,
+      getURL: () => "https://example.com/",
+      debugger: {
+        isAttached: () => true,
+        attach: vi.fn(),
+        sendCommand,
+      },
+      executeJavaScriptInIsolatedWorld: vi.fn(async () => {
+        calls.push("isolatedWorld");
+        return { ok: true, value: { x: 10, y: 10 } };
+      }),
+    },
+  };
+  const controller = createBrowserAutomation({
+    getView: () => view,
+    navigate: vi.fn(),
+    show: vi.fn(),
+  });
+  controller.bind({ workspace: "/project", threadId: "active" });
+
+  await controller.execute({
+    tool: "browser_press_key",
+    args: {
+      url: "https://example.com/",
+      snapshotId: "snap-1",
+      ref: "e1",
+      label: "Name",
+      key: "Enter",
+    },
+    workspace: "/project",
+    threadId: "active",
+  });
+
+  expect(calls).toEqual([
+    "Emulation.setFocusEmulationEnabled:true",
+    "Runtime.evaluate",
+    "isolatedWorld",
+    "Runtime.evaluate",
+    "Input.dispatchKeyEvent",
+    "Input.dispatchKeyEvent",
+    "Emulation.setFocusEmulationEnabled:false",
+  ]);
+});
