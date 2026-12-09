@@ -220,6 +220,22 @@ export function Plugins() {
             {t("integrationPending")}
           </p>
         )}
+        {snapshot?.diagnostics
+          .filter((issue) => issue.source === "plugins")
+          .map((issue, index) => (
+            <div
+              key={index}
+              role="alert"
+              className="rounded-[8px] border border-[var(--theme-danger-border)] bg-[var(--theme-danger-soft)] p-[12px] text-[12px] leading-[18px] text-[var(--theme-danger)]"
+            >
+              <span className="[overflow-wrap:anywhere]">{issue.message}</span>
+              {issue.path ? (
+                <span className="mt-[2px] block [overflow-wrap:anywhere] opacity-75">
+                  {issue.path}
+                </span>
+              ) : null}
+            </div>
+          ))}
       </div>
     </section>
   );

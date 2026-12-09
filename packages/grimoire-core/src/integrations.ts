@@ -41,7 +41,12 @@ export type IntegrationSnapshot = {
     enabled: boolean;
     modelInvocable: boolean;
   }[];
-  diagnostics: { path?: string; message: string }[];
+  /** Which settings area an issue belongs to, so each tab shows only relevant entries. */
+  diagnostics: {
+    path?: string;
+    message: string;
+    source?: "mcp" | "skills" | "plugins";
+  }[];
   tools: { name: string; description: string }[];
   plugins: BuiltinPlugin[];
   pendingReloads: number;

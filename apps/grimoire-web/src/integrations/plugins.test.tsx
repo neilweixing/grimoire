@@ -227,6 +227,29 @@ it.each([
     }
   },
 );
+it("shows plugin-sourced diagnostics in the Plugins panel", async () => {
+  apiMock.mockResolvedValueOnce({
+    ...snapshot,
+    diagnostics: [
+      { message: "web config invalid", source: "plugins" },
+      { message: "description is required", source: "skills" },
+    ],
+  });
+  const { container, close } = await mount();
+  try {
+    const texts = [...container.querySelectorAll('[role="alert"]')].map(
+      (issue) => issue.textContent ?? "",
+    );
+    expect(texts.some((text) => text.includes("web config invalid"))).toBe(
+      true,
+    );
+    expect(texts.some((text) => text.includes("description is required"))).toBe(
+      false,
+    );
+  } finally {
+    await close();
+  }
+});
 it("retains an uninstalled state after a failed download and allows retry", async () => {
   apiMock.mockResolvedValueOnce({
     ...snapshot,

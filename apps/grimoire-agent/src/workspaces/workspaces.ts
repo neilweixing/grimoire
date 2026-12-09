@@ -1,5 +1,6 @@
 import {
   workspaceSchema,
+  type IntegrationSnapshot,
   type Workspace,
   type WorkspaceGit,
   type WorkspaceGitDiff,
@@ -30,6 +31,17 @@ import { PiService, type PiServiceOptions } from "../sessions/pi-service.js";
 import { PolicyError } from "../execution/policy-error.js";
 import { SettingsStore } from "../providers/settings.js";
 import { IntegrationStore } from "../integrations/integrations.js";
+
+/** Each service rescans the shared skill roots itself and all services share one plugin store, so identical issues would otherwise repeat per opened workspace. */
+function dedupeIssues(issues: IntegrationSnapshot["diagnostics"]) {
+  const seen = new Set<string>();
+  return issues.filter((issue) => {
+    const key = `${issue.source ?? ""}\u0000${issue.path ?? ""}\u0000${issue.message}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 /** Each registered folder owns its session store, policy state, and executor. */
 export class WorkspaceRegistry {
@@ -268,10 +280,12 @@ export class WorkspaceRegistry {
     return {
       config: this.integrations.config(),
       skills,
-      diagnostics: [
-        ...this.integrations.skills.issues(),
+      diagnostics: dedupeIssues([
+        ...this.integrations.skills
+          .issues()
+          .map((issue) => ({ ...issue, source: "skills" as const })),
         ...snapshots.flatMap((s) => s.diagnostics),
-      ],
+      ]),
       plugins: this.integrations.plugins.snapshot(),
       tools: [...tools.values()],
       pendingReloads: snapshots.reduce(
