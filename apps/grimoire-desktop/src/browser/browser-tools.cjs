@@ -1079,6 +1079,10 @@ function createBrowserAutomation({
             "Emulation.setFocusEmulationEnabled",
             { enabled: true },
           );
+          // Flush focus emulation to the renderer main thread on the same CDP pipe before focusing.
+          await contents.debugger.sendCommand("Runtime.evaluate", {
+            expression: "void 0",
+          });
         }
         try {
           if (hasAnyTargetField(args)) {
@@ -1092,6 +1096,11 @@ function createBrowserAutomation({
           }
           signal?.throwIfAborted();
           ensureStillActive(request, requestContext, view, contents);
+          if (emulatedFocus) {
+            await contents.debugger.sendCommand("Runtime.evaluate", {
+              expression: "void 0",
+            });
+          }
           const { text, ...baseEvent } = keySpec;
           const nativeVirtualKeyCode = baseEvent.windowsVirtualKeyCode;
           await contents.debugger.sendCommand("Input.dispatchKeyEvent", {
