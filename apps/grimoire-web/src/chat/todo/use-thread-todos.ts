@@ -3,9 +3,11 @@ import { usePiRuntimeExtras } from "@assistant-ui/react-pi";
 import {
   EMPTY_TODO_STATE,
   TODO_TOOL_NAME,
+  hasNestedTodoMutation,
   selectTodoCounts,
   selectVisibleTodos,
   threadTodosResponseSchema,
+  todoDetailsSchema,
   todosFromMessages,
   type TodoState,
 } from "@grimoire/core";
@@ -21,18 +23,53 @@ export function useThreadTodos() {
   const key = `${workspace.id}:${metadata.id}`;
   const validId = Boolean(metadata.id && !metadata.id.startsWith("__"));
 
-  const { fromMessages, todoCount, codemodeCount } = useMemo(() => {
+  const {
+    fromMessages,
+    todoCount,
+    codemodeCount,
+    lastUserIndex,
+    lastTodoMutationIndex,
+  } = useMemo(() => {
     let todos = 0;
     let codemode = 0;
-    for (const message of state.messages) {
+    let userIndex = -1;
+    let todoMutationIndex = -1;
+    for (let index = 0; index < state.messages.length; index++) {
+      const message = state.messages[index];
+      if (!message) continue;
+      if (message.role === "user") {
+        userIndex = index;
+        continue;
+      }
       if (message.role !== "toolResult") continue;
-      if (message.toolName === TODO_TOOL_NAME) todos++;
-      else if (message.toolName === "codemode") codemode++;
+      if (message.toolName === TODO_TOOL_NAME) {
+        todos++;
+        const parsed = todoDetailsSchema.safeParse(message.details);
+        if (
+          parsed.success &&
+          parsed.data.error === undefined &&
+          parsed.data.action !== "list" &&
+          parsed.data.action !== "get"
+        ) {
+          todoMutationIndex = index;
+        }
+      } else if (message.toolName === "codemode") {
+        codemode++;
+        if (
+          hasNestedTodoMutation(
+            "nestedCalls" in message ? message.nestedCalls : undefined,
+          )
+        ) {
+          todoMutationIndex = index;
+        }
+      }
     }
     return {
       fromMessages: todosFromMessages(state.messages as never),
       todoCount: todos,
       codemodeCount: codemode,
+      lastUserIndex: userIndex,
+      lastTodoMutationIndex: todoMutationIndex,
     };
   }, [state.messages]);
 
@@ -144,10 +181,69 @@ export function useThreadTodos() {
     state.lastError,
   ]);
 
+  const todoSignature = useMemo(() => JSON.stringify(todoState), [todoState]);
+  const hasSynced = synced?.key === key;
+  const hasTodoData = hasSynced || fromMessages !== undefined;
+  const initialTurnUserIndex =
+    lastUserIndex < 0 || lastTodoMutationIndex > lastUserIndex
+      ? lastUserIndex
+      : -1;
+
+  const [observed, setObserved] = useState<{
+    key: string;
+    signature: string;
+    turnUserIndex: number;
+    hasSynced: boolean;
+  }>();
+
+  let currentObserved = observed;
+  if (hasTodoData) {
+    if (observed?.key !== key) {
+      currentObserved = {
+        key,
+        signature: todoSignature,
+        turnUserIndex: initialTurnUserIndex,
+        hasSynced,
+      };
+      setObserved(currentObserved);
+    } else if (!observed.hasSynced && hasSynced) {
+      // Initial backend sync may reconcile historical codemode mutations;
+      // derive turn freshness from message order rather than treating the
+      // first sync as a live mutation in the current turn.
+      currentObserved = {
+        key,
+        signature: todoSignature,
+        turnUserIndex:
+          observed.signature === todoSignature
+            ? observed.turnUserIndex
+            : initialTurnUserIndex,
+        hasSynced: true,
+      };
+      setObserved(currentObserved);
+    } else if (observed.signature !== todoSignature) {
+      currentObserved = {
+        key,
+        signature: todoSignature,
+        turnUserIndex: lastUserIndex,
+        hasSynced: observed.hasSynced || hasSynced,
+      };
+      setObserved(currentObserved);
+    }
+  }
+
+  const hidden =
+    executionState === "completed" &&
+    lastUserIndex >= 0 &&
+    lastTodoMutationIndex < lastUserIndex &&
+    (currentObserved?.key === key
+      ? lastUserIndex > currentObserved.turnUserIndex
+      : lastTodoMutationIndex < lastUserIndex);
+
   return {
     threadKey: key,
     tasks,
     counts,
     executionState,
+    hidden,
   };
 }

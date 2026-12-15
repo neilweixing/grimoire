@@ -210,11 +210,374 @@ describe("TodoPanel", () => {
     expect(container.textContent).toContain("已完成 · 2/2");
 
     const toggle = container.querySelector<HTMLButtonElement>(
-      ".todo-panel > button",
+      ".todo-panel button[aria-expanded]",
     )!;
     await act(async () => toggle.click());
     expect(container.querySelector("ul")).not.toBeNull();
   });
+
+  it("allows manually dismissing a completed task list and reappears when tasks change", async () => {
+    const completedTasks: TodoTask[] = [
+      { id: 1, subject: "Step one", status: "completed" },
+      { id: 2, subject: "Step two", status: "completed" },
+    ];
+    await renderPanel(
+      {
+        threadKey: "default:t-dismiss",
+        tasks: completedTasks,
+        counts: { total: 2, pending: 0, inProgress: 0, completed: 2 },
+        executionState: "completed",
+      },
+      "zh",
+    );
+
+    const dismissButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="关闭任务列表"]',
+    )!;
+    expect(dismissButton).not.toBeNull();
+
+    await act(async () => dismissButton.click());
+    expect(container.querySelector(".todo-panel")).toBeNull();
+
+    // Switching to another thread and returning keeps the dismissed completed list hidden.
+    await renderPanel(
+      {
+        threadKey: "default:t-other",
+        tasks: [{ id: 1, subject: "Other task", status: "completed" }],
+        counts: { total: 1, pending: 0, inProgress: 0, completed: 1 },
+        executionState: "completed",
+      },
+      "en",
+    );
+    expect(
+      container.querySelector('button[aria-label="Dismiss task list"]'),
+    ).not.toBeNull();
+
+    await renderPanel(
+      {
+        threadKey: "default:t-dismiss",
+        tasks: completedTasks,
+        counts: { total: 2, pending: 0, inProgress: 0, completed: 2 },
+        executionState: "completed",
+      },
+      "zh",
+    );
+    expect(container.querySelector(".todo-panel")).toBeNull();
+
+    // New unfinished work reopens the panel without a dismiss control.
+    await renderPanel(
+      {
+        threadKey: "default:t-dismiss",
+        tasks: [
+          ...completedTasks,
+          { id: 3, subject: "Next phase", status: "in_progress" },
+        ],
+        counts: { total: 3, pending: 0, inProgress: 1, completed: 2 },
+        executionState: "running",
+      },
+      "zh",
+    );
+    expect(container.querySelector(".todo-panel")).not.toBeNull();
+    expect(container.querySelector("ul")).not.toBeNull();
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+  });
+
+  it("auto-hides completed tasks on subsequent turns while keeping unfinished tasks visible", async () => {
+    fixture.language = "zh";
+    fixture.workspaceId = "default";
+    fixture.workspaceApiMock.mockReset();
+    fixture.workspaceApiMock.mockResolvedValue({
+      tasks: [{ id: 1, subject: "Finish setup", status: "completed" }],
+      nextId: 2,
+    });
+    fixture.extras = {
+      metadata: { id: "thread-turns" },
+      status: "idle",
+      state: {
+        messages: [
+          { role: "user", content: "Set up project" },
+          {
+            role: "toolResult",
+            toolName: TODO_TOOL_NAME,
+            details: {
+              action: "update",
+              params: { id: 1, status: "completed" },
+              tasks: [{ id: 1, subject: "Finish setup", status: "completed" }],
+              nextId: 2,
+            },
+          },
+          { role: "assistant", stopReason: "stop" },
+        ],
+        toolExecutions: {},
+        compaction: { active: false },
+        lastError: undefined,
+      },
+      hostUiRequests: [],
+    };
+
+    function HookHarness() {
+      const todos = useThreadTodos();
+      return <TodoPanel {...todos} />;
+    }
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const rerender = () =>
+      act(async () => {
+        root!.render(
+          <I18nProvider>
+            <HookHarness />
+          </I18nProvider>,
+        );
+      });
+
+    await rerender();
+    await act(async () => {});
+    expect(container.querySelector(".todo-panel")).not.toBeNull();
+    expect(container.textContent).toContain("已完成 · 1/1");
+
+    // Next user turn hides the stale completed task list immediately.
+    fixture.extras = {
+      ...fixture.extras,
+      status: "running",
+      state: {
+        ...fixture.extras.state,
+        messages: [
+          ...fixture.extras.state.messages,
+          { role: "user", content: "Explain this file" },
+        ],
+      },
+    };
+    await rerender();
+    expect(container.querySelector(".todo-panel")).toBeNull();
+
+    // Read-only list or unrelated codemode calls in the new turn do not resurrect it.
+    fixture.workspaceApiMock.mockResolvedValueOnce({
+      tasks: [{ id: 1, subject: "Finish setup", status: "completed" }],
+      nextId: 2,
+    });
+    fixture.extras = {
+      ...fixture.extras,
+      status: "idle",
+      state: {
+        ...fixture.extras.state,
+        messages: [
+          ...fixture.extras.state.messages,
+          {
+            role: "toolResult",
+            toolName: TODO_TOOL_NAME,
+            details: {
+              action: "list",
+              params: {},
+              tasks: [{ id: 1, subject: "Finish setup", status: "completed" }],
+              nextId: 2,
+            },
+          },
+          { role: "toolResult", toolName: "codemode", details: {} },
+          { role: "assistant", stopReason: "stop" },
+        ],
+      },
+    };
+    await rerender();
+    await act(async () => {});
+    expect(container.querySelector(".todo-panel")).toBeNull();
+
+    // A codemode call that actually updates todos in the current turn shows the updated panel.
+    fixture.workspaceApiMock.mockResolvedValue({
+      tasks: [
+        { id: 1, subject: "Codemode completed task", status: "completed" },
+      ],
+      nextId: 2,
+    });
+    fixture.extras = {
+      ...fixture.extras,
+      state: {
+        ...fixture.extras.state,
+        messages: [
+          ...fixture.extras.state.messages,
+          { role: "toolResult", toolName: "codemode", details: {} },
+        ],
+      },
+    };
+    await rerender();
+    await act(async () => {});
+    expect(container.querySelector(".todo-panel")).not.toBeNull();
+    expect(container.textContent).toContain("已完成 · 1/1");
+
+    // A new todo mutation in a later turn shows the panel again.
+    fixture.workspaceApiMock.mockResolvedValue({
+      tasks: [{ id: 2, subject: "Second task", status: "in_progress" }],
+      nextId: 3,
+    });
+    fixture.extras = {
+      ...fixture.extras,
+      status: "running",
+      state: {
+        ...fixture.extras.state,
+        messages: [
+          ...fixture.extras.state.messages,
+          { role: "user", content: "Start another task" },
+          {
+            role: "toolResult",
+            toolName: TODO_TOOL_NAME,
+            details: {
+              action: "create",
+              params: { subject: "Second task" },
+              tasks: [{ id: 2, subject: "Second task", status: "in_progress" }],
+              nextId: 3,
+            },
+          },
+        ],
+      },
+    };
+    await rerender();
+    expect(container.querySelector(".todo-panel")).not.toBeNull();
+    expect(container.textContent).toContain("Second task");
+
+    // Unfinished tasks remain visible even after another user message.
+    fixture.extras = {
+      ...fixture.extras,
+      status: "idle",
+      state: {
+        ...fixture.extras.state,
+        messages: [
+          ...fixture.extras.state.messages,
+          { role: "assistant", stopReason: "stop" },
+          { role: "user", content: "Continue please" },
+        ],
+      },
+    };
+    await rerender();
+    expect(container.querySelector(".todo-panel")).not.toBeNull();
+    expect(container.textContent).toContain("未完成 · 0/1");
+
+    // Cold-loading a thread whose earlier codemode tasks completed before a newer user turn stays hidden.
+    fixture.workspaceApiMock.mockResolvedValueOnce({
+      tasks: [{ id: 1, subject: "Old codemode task", status: "completed" }],
+      nextId: 2,
+    });
+    fixture.extras = {
+      metadata: { id: "thread-cold-stale" },
+      status: "idle",
+      state: {
+        messages: [
+          { role: "user", content: "Turn 1" },
+          {
+            role: "toolResult",
+            toolName: TODO_TOOL_NAME,
+            details: {
+              action: "create",
+              params: {},
+              tasks: [
+                { id: 1, subject: "Old codemode task", status: "pending" },
+              ],
+              nextId: 2,
+            },
+          },
+          { role: "toolResult", toolName: "codemode", details: {} },
+          { role: "assistant", stopReason: "stop" },
+          { role: "user", content: "Turn 2" },
+          { role: "assistant", stopReason: "stop" },
+        ],
+        toolExecutions: {},
+        compaction: { active: false },
+        lastError: undefined,
+      },
+      hostUiRequests: [],
+    };
+    await rerender();
+    await act(async () => {});
+    expect(container.querySelector(".todo-panel")).toBeNull();
+  });
+
+  it.each([
+    {
+      name: "unrelated calls",
+      action: undefined,
+      status: "ok",
+      visible: false,
+    },
+    {
+      name: "read-only todo calls",
+      action: "list",
+      status: "ok",
+      visible: false,
+    },
+    {
+      name: "failed mutations",
+      action: "update",
+      status: "error",
+      visible: false,
+    },
+    {
+      name: "successful mutations",
+      action: "update",
+      status: "ok",
+      visible: true,
+    },
+  ])(
+    "restores completed todo visibility from nested $name",
+    async ({ action, status, visible }) => {
+      fixture.workspaceApiMock.mockReset();
+      const tasks: TodoTask[] = [
+        { id: 1, subject: "Completed task", status: "completed" },
+      ];
+      fixture.workspaceApiMock.mockResolvedValue({ tasks, nextId: 2 });
+      fixture.extras = {
+        metadata: { id: "thread-restored" },
+        status: "idle",
+        state: {
+          messages: [
+            { role: "user", content: "Old request" },
+            {
+              role: "toolResult",
+              toolName: TODO_TOOL_NAME,
+              details: { action: "update", params: {}, tasks, nextId: 2 },
+            },
+            { role: "assistant", stopReason: "stop" },
+            { role: "user", content: "Another request" },
+            {
+              role: "toolResult",
+              toolName: "codemode",
+              nestedCalls: {
+                calls: [
+                  {
+                    id: "script/1",
+                    name: action ? TODO_TOOL_NAME : "read",
+                    arguments: action
+                      ? { action, id: 1, status: "completed" }
+                      : { path: "README.md" },
+                    status,
+                  },
+                ],
+                complete: true,
+              },
+            },
+            { role: "assistant", stopReason: "stop" },
+          ],
+          toolExecutions: {},
+          compaction: { active: false },
+          lastError: undefined,
+        },
+        hostUiRequests: [],
+      };
+      function HookHarness() {
+        return <TodoPanel {...useThreadTodos()} />;
+      }
+      container = document.createElement("div");
+      document.body.append(container);
+      root = createRoot(container);
+      await act(async () => {
+        root!.render(
+          <I18nProvider>
+            <HookHarness />
+          </I18nProvider>,
+        );
+      });
+      expect(Boolean(container.querySelector(".todo-panel"))).toBe(visible);
+    },
+  );
 
   it("syncs todo state via useThreadTodos across transcript updates, codemode sync, and thread switches", async () => {
     fixture.language = "zh";

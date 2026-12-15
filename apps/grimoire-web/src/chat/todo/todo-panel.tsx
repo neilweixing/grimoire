@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   Square,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { selectUnresolvedBlockers, type TodoTask } from "@grimoire/core";
 import { useI18n } from "../../i18n/i18n";
@@ -21,6 +22,7 @@ export type TodoPanelProps = {
     completed: number;
   };
   executionState: ThreadTodoExecutionState;
+  hidden?: boolean;
 };
 
 function formatProgressText(
@@ -37,6 +39,7 @@ export function TodoPanel({
   tasks,
   counts,
   executionState,
+  hidden = false,
 }: TodoPanelProps) {
   const { t } = useI18n();
   const listId = useId();
@@ -44,15 +47,25 @@ export function TodoPanel({
     key: string;
     expanded: boolean;
   }>();
+  const [dismissedByThread, setDismissedByThread] = useState<
+    Record<string, string>
+  >({});
 
   const allCompleted = counts.total > 0 && counts.completed === counts.total;
-  const previousAllCompleted = useRef(allCompleted);
+  const completedSignature = useMemo(
+    () => (allCompleted ? `${threadKey}:${JSON.stringify(tasks)}` : undefined),
+    [allCompleted, threadKey, tasks],
+  );
+  const previousCompletedSignature = useRef(completedSignature);
   useEffect(() => {
-    if (!previousAllCompleted.current && allCompleted) {
+    if (
+      completedSignature !== undefined &&
+      previousCompletedSignature.current !== completedSignature
+    ) {
       setManual(undefined);
     }
-    previousAllCompleted.current = allCompleted;
-  }, [allCompleted]);
+    previousCompletedSignature.current = completedSignature;
+  }, [completedSignature]);
 
   const showIds = useMemo(
     () => tasks.some((task) => Boolean(task.blockedBy?.length)),
@@ -65,12 +78,25 @@ export function TodoPanel({
     [tasks],
   );
 
-  if (tasks.length === 0) return null;
+  const isDismissed =
+    executionState === "completed" &&
+    completedSignature !== undefined &&
+    dismissedByThread[threadKey] === completedSignature;
+
+  if (hidden || tasks.length === 0 || isDismissed) return null;
 
   const expanded = manual?.key === threadKey ? manual.expanded : !allCompleted;
 
   const toggleExpanded = () =>
     setManual({ key: threadKey, expanded: !expanded });
+
+  const dismiss = () => {
+    if (!completedSignature) return;
+    setDismissedByThread((current) => ({
+      ...current,
+      [threadKey]: completedSignature,
+    }));
+  };
 
   const statusText =
     executionState === "completed"
@@ -116,48 +142,62 @@ export function TodoPanel({
       aria-label={t("todoList")}
       data-state={executionState}
     >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-label={expanded ? t("todoCollapse") : t("todoExpand")}
-        onClick={toggleExpanded}
-        className="flex min-h-[36px] w-full items-center gap-[8px] bg-transparent px-[12px] py-[8px] text-left hover:bg-accent-soft focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:-2px]"
-      >
-        <HeaderIcon
-          size={15}
-          aria-hidden="true"
-          className={headerIconClassName}
-        />
-        <span className="flex min-w-0 flex-1 items-center gap-[6px] text-[13px] leading-[20px]">
-          {summaryPreview && (
-            <>
-              <span className="min-w-0 truncate font-medium text-ink">
-                {summaryPreview}
-              </span>
-              <span aria-hidden="true" className="shrink-0 text-text">
-                ·
-              </span>
-            </>
-          )}
-          <span
-            className={`shrink-0 ${
-              executionState === "interrupted"
-                ? "font-medium text-[color:var(--theme-danger,_#a3543c)]"
-                : summaryPreview || allCompleted
-                  ? "font-normal text-text"
-                  : "font-medium text-ink"
-            }`}
-          >
-            {statusText}
+      <div className="flex min-h-[36px] items-center">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-label={expanded ? t("todoCollapse") : t("todoExpand")}
+          onClick={toggleExpanded}
+          className={`flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] bg-transparent py-[8px] pl-[12px] text-left hover:bg-accent-soft focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:-2px] ${
+            executionState === "completed" ? "pr-[8px]" : "pr-[12px]"
+          }`}
+        >
+          <HeaderIcon
+            size={15}
+            aria-hidden="true"
+            className={headerIconClassName}
+          />
+          <span className="flex min-w-0 flex-1 items-center gap-[6px] text-[13px] leading-[20px]">
+            {summaryPreview && (
+              <>
+                <span className="min-w-0 truncate font-medium text-ink">
+                  {summaryPreview}
+                </span>
+                <span aria-hidden="true" className="shrink-0 text-text">
+                  ·
+                </span>
+              </>
+            )}
+            <span
+              className={`shrink-0 ${
+                executionState === "interrupted"
+                  ? "font-medium text-[color:var(--theme-danger,_#a3543c)]"
+                  : summaryPreview || allCompleted
+                    ? "font-normal text-text"
+                    : "font-medium text-ink"
+              }`}
+            >
+              {statusText}
+            </span>
           </span>
-        </span>
-        <ChevronRight
-          size={14}
-          aria-hidden="true"
-          className={`shrink-0 text-muted [transition:transform_150ms_ease] ${expanded ? "rotate-90" : ""}`}
-        />
-      </button>
+          <ChevronRight
+            size={14}
+            aria-hidden="true"
+            className={`shrink-0 text-muted [transition:transform_150ms_ease] ${expanded ? "rotate-90" : ""}`}
+          />
+        </button>
+        {executionState === "completed" && (
+          <button
+            type="button"
+            aria-label={t("todoDismiss")}
+            onClick={dismiss}
+            className="mr-[4px] inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] bg-transparent text-muted hover:bg-accent-soft hover:text-ink focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:-2px]"
+          >
+            <X size={14} aria-hidden="true" className="block shrink-0" />
+          </button>
+        )}
+      </div>
       {expanded && (
         <ul
           id={listId}
