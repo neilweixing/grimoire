@@ -140,6 +140,7 @@ export const TODO_PROMPT_SNIPPET =
 
 export const TODO_PROMPT_GUIDELINES: string[] = [
   "Use `todo` for complex work with 3+ steps, when the user gives you a list of tasks, or immediately after receiving new instructions to capture requirements. Skip it for single trivial tasks and purely conversational requests.",
+  "When starting a new unrelated multi-step request after all previous tasks are completed, call `clear` before creating the new tasks so finished items from earlier turns do not carry over.",
   "When starting a task from the todo list, mark it in_progress BEFORE beginning work, and continue executing work in the same turn or immediately after — do not stop with only a status announcement. Mark it completed IMMEDIATELY when done; never batch completions, and keep at most one task in_progress at a time.",
   "Never mark a task completed if tests are failing, the implementation is partial, or you hit unresolved errors — keep it in_progress and create a new task for the blocker instead.",
   "Before finishing your final response, ensure all finished tasks are marked completed. If you must pause and wait for user input or approval, clearly explain what is needed in your response.",

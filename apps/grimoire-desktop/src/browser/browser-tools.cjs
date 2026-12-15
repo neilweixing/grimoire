@@ -335,6 +335,150 @@ function prepareAction({ args, context, mode }) {
   return point;
 }
 
+// Cosmetic agent-presence cursor injected into the page (isolated world); never let it break actions.
+function agentCursorShow({ x, y, pulse }) {
+  try {
+    const state = (globalThis.__grimoireAgentCursor ??= { token: 0 });
+    const HOST_ID = "__grimoire-agent-cursor";
+    let { host, root, shadow } = state;
+    if (!host?.isConnected || !root?.isConnected) {
+      host?.remove();
+      host = document.createElement("div");
+      host.id = HOST_ID;
+      const hostStyle = host.style;
+      hostStyle.setProperty("position", "fixed");
+      hostStyle.setProperty("left", "0");
+      hostStyle.setProperty("top", "0");
+      hostStyle.setProperty("width", "0");
+      hostStyle.setProperty("height", "0");
+      hostStyle.setProperty("pointer-events", "none");
+      hostStyle.setProperty("z-index", "2147483647");
+      hostStyle.setProperty("opacity", "1");
+      hostStyle.setProperty("transition", "opacity 240ms ease");
+      shadow = host.attachShadow({ mode: "closed" });
+      root = document.createElement("div");
+      const rootStyle = root.style;
+      rootStyle.setProperty("position", "absolute");
+      rootStyle.setProperty("left", "0");
+      rootStyle.setProperty("top", "0");
+      rootStyle.setProperty("width", "0");
+      rootStyle.setProperty("height", "0");
+      rootStyle.setProperty(
+        "transition",
+        "transform 220ms cubic-bezier(0.22, 0.75, 0.3, 1)",
+      );
+      const halo = document.createElement("div");
+      const haloStyle = halo.style;
+      haloStyle.setProperty("position", "absolute");
+      haloStyle.setProperty("left", "-24px");
+      haloStyle.setProperty("top", "-24px");
+      haloStyle.setProperty("width", "48px");
+      haloStyle.setProperty("height", "48px");
+      haloStyle.setProperty("border-radius", "50%");
+      haloStyle.setProperty(
+        "background",
+        "radial-gradient(circle closest-side, rgba(88, 140, 212, 0.34) 0%, rgba(88, 140, 212, 0.3) 58%, rgba(88, 140, 212, 0.12) 76%, rgba(88, 140, 212, 0) 100%)",
+      );
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 14 19");
+      const svgStyle = svg.style;
+      svgStyle.setProperty("position", "absolute");
+      svgStyle.setProperty("left", "-6px");
+      svgStyle.setProperty("top", "-8px");
+      svgStyle.setProperty("width", "12px");
+      svgStyle.setProperty("height", "16px");
+      svgStyle.setProperty("overflow", "visible");
+      svgStyle.setProperty(
+        "filter",
+        "drop-shadow(0 1px 2px rgba(15, 23, 42, 0.35))",
+      );
+      for (const fill of ["#fdfcfa", "#20242c"]) {
+        const part = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "path",
+        );
+        part.setAttribute(
+          "d",
+          "M0.6 0.6 L0.6 16.2 L4.7 12.7 L7.4 18.4 L10.1 17.2 L7.5 11.7 L13.2 11.7 Z",
+        );
+        part.setAttribute("fill", fill);
+        if (fill === "#fdfcfa") {
+          part.setAttribute("stroke", "#fdfcfa");
+          part.setAttribute("stroke-width", "2.2");
+          part.setAttribute("stroke-linejoin", "round");
+        }
+        svg.appendChild(part);
+      }
+      root.appendChild(halo);
+      root.appendChild(svg);
+      shadow.appendChild(root);
+      document.documentElement.appendChild(host);
+      Object.assign(state, { host, root, shadow });
+    }
+    if (typeof x === "number" && typeof y === "number") {
+      root.style.setProperty(
+        "transform",
+        `translate(${Math.round(x)}px, ${Math.round(y)}px)`,
+      );
+    }
+    state.token += 1;
+    const token = state.token;
+    clearTimeout(state.timer);
+    host.style.setProperty("opacity", "1");
+    state.timer = setTimeout(
+      () => {
+        if (state.token !== token) return;
+        const fading = document.getElementById(HOST_ID);
+        if (!fading) return;
+        fading.style.setProperty("opacity", "0");
+        state.timer = setTimeout(() => {
+          if (state.token !== token) return;
+          document.getElementById(HOST_ID)?.remove();
+        }, 280);
+      },
+      pulse ? 1600 : 1400,
+    );
+    if (pulse) {
+      const ripple = document.createElement("div");
+      const rippleStyle = ripple.style;
+      rippleStyle.setProperty("position", "absolute");
+      rippleStyle.setProperty("left", `${Math.round(x)}px`);
+      rippleStyle.setProperty("top", `${Math.round(y)}px`);
+      rippleStyle.setProperty("width", "18px");
+      rippleStyle.setProperty("height", "18px");
+      rippleStyle.setProperty("margin-left", "-9px");
+      rippleStyle.setProperty("margin-top", "-9px");
+      rippleStyle.setProperty("border-radius", "50%");
+      rippleStyle.setProperty("border", "2px solid rgba(88, 140, 212, 0.8)");
+      rippleStyle.setProperty(
+        "box-shadow",
+        "0 0 0 2px rgba(253, 252, 250, 0.4)",
+      );
+      shadow.appendChild(ripple);
+      const animation = ripple.animate(
+        [
+          { transform: "scale(0.5)", opacity: 0.85 },
+          { transform: "scale(2.6)", opacity: 0 },
+        ],
+        { duration: 520, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" },
+      );
+      animation.onfinish = () => ripple.remove();
+      animation.oncancel = () => ripple.remove();
+      root.firstElementChild?.animate?.(
+        [
+          { transform: "scale(1)" },
+          { transform: "scale(0.84)", offset: 0.35 },
+          { transform: "scale(1)" },
+        ],
+        { duration: 300, easing: "ease-out" },
+      );
+    }
+  } catch {
+    // The cursor is cosmetic; never break the underlying action.
+  }
+  return true;
+}
+
 function selectOption({ args, context }) {
   const store = globalThis.__grimoireSnapshot;
   if (
@@ -394,6 +538,7 @@ function selectOption({ args, context }) {
   return {
     value: node.value,
     option: normalize(matched.label || matched.textContent),
+    point,
   };
 }
 
@@ -1057,6 +1202,19 @@ function createBrowserAutomation({
         });
         signal?.throwIfAborted();
         ensureStillActive(request, requestContext, view, contents);
+        if (
+          selected &&
+          typeof selected.point?.x === "number" &&
+          typeof selected.point?.y === "number"
+        ) {
+          await evaluate(contents, agentCursorShow, {
+            x: selected.point.x,
+            y: selected.point.y,
+            pulse: true,
+          }).catch(() => {});
+        }
+        signal?.throwIfAborted();
+        ensureStillActive(request, requestContext, view, contents);
         return {
           ok: true,
           url: contents.getURL(),
@@ -1084,9 +1242,10 @@ function createBrowserAutomation({
             expression: "void 0",
           });
         }
+        let focusPoint = null;
         try {
           if (hasAnyTargetField(args)) {
-            await evaluate(contents, prepareAction, {
+            focusPoint = await evaluate(contents, prepareAction, {
               args,
               context: requestContext,
               mode: "focus",
@@ -1101,6 +1260,15 @@ function createBrowserAutomation({
               expression: "void 0",
             });
           }
+          if (focusPoint && typeof focusPoint === "object") {
+            await evaluate(contents, agentCursorShow, {
+              x: focusPoint.x,
+              y: focusPoint.y,
+              pulse: false,
+            }).catch(() => {});
+          }
+          signal?.throwIfAborted();
+          ensureStillActive(request, requestContext, view, contents);
           const { text, ...baseEvent } = keySpec;
           const nativeVirtualKeyCode = baseEvent.windowsVirtualKeyCode;
           await contents.debugger.sendCommand("Input.dispatchKeyEvent", {
@@ -1156,6 +1324,13 @@ function createBrowserAutomation({
       ensureStillActive(request, requestContext, view, contents);
       // CDP targets this WebContents even while another session is visible or focused.
       if (!contents.debugger.isAttached()) contents.debugger.attach("1.3");
+      await evaluate(contents, agentCursorShow, {
+        x: point.x,
+        y: point.y,
+        pulse: request.tool === "browser_click",
+      }).catch(() => {});
+      signal?.throwIfAborted();
+      ensureStillActive(request, requestContext, view, contents);
       if (request.tool === "browser_type")
         await contents.debugger.sendCommand("Input.insertText", {
           text: args.text,

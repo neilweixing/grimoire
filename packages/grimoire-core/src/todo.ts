@@ -52,6 +52,26 @@ export type TodoDetails = z.infer<typeof todoDetailsSchema>;
 export const threadTodosResponseSchema = todoStateSchema;
 export type ThreadTodosResponse = z.infer<typeof threadTodosResponseSchema>;
 
+const nestedCallsSchema = z.object({ calls: z.array(z.unknown()) });
+const nestedTodoMutationSchema = z.object({
+  name: z.literal(TODO_TOOL_NAME),
+  status: z.literal("ok"),
+  arguments: z.object({
+    action: z.enum(["create", "update", "delete", "clear"]),
+  }),
+});
+
+// Pi's native nested call records may precede their frontend adapter types.
+export function hasNestedTodoMutation(nestedCalls: unknown): boolean {
+  const parsed = nestedCallsSchema.safeParse(nestedCalls);
+  return (
+    parsed.success &&
+    parsed.data.calls.some(
+      (call) => nestedTodoMutationSchema.safeParse(call).success,
+    )
+  );
+}
+
 export const EMPTY_TODO_STATE: TodoState = { tasks: [], nextId: 1 };
 
 export function selectVisibleTodos(state: TodoState): TodoTask[] {

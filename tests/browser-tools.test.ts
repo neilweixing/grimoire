@@ -144,6 +144,71 @@ it("does not return page content after switching away and back during a snapshot
   await expect(pending).rejects.toThrow("context changed");
 });
 
+it.each(["browser_click", "browser_type", "browser_press_key"])(
+  "does not dispatch %s after cancellation or rebinding during cursor injection",
+  async (tool) => {
+    for (const interruption of ["abort", "rebind"] as const) {
+      let finish!: (value: unknown) => void;
+      let started!: () => void;
+      const cursorStarted = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const sendCommand = vi.fn().mockResolvedValue({});
+      const view = {
+        getVisible: () => true,
+        webContents: {
+          isDestroyed: () => false,
+          isLoadingMainFrame: () => false,
+          isFocused: () => true,
+          getURL: () => "https://example.com/",
+          debugger: { isAttached: () => true, sendCommand },
+          executeJavaScriptInIsolatedWorld: vi
+            .fn()
+            .mockResolvedValueOnce({ ok: true, value: { x: 42, y: 84 } })
+            .mockImplementationOnce(() => {
+              started();
+              return new Promise((resolve) => {
+                finish = resolve;
+              });
+            }),
+        },
+      };
+      const controller = createBrowserAutomation({
+        getView: () => view,
+        navigate: vi.fn(),
+        show: vi.fn(),
+      });
+      controller.bind({ workspace: "/project", threadId: "one" });
+      const abort = new AbortController();
+      const pending = controller.execute(
+        {
+          tool,
+          workspace: "/project",
+          threadId: "one",
+          args: {
+            url: "https://example.com/",
+            snapshotId: "snapshot",
+            ref: "e1",
+            label: "Target",
+            text: "Cancelled input",
+            key: "Enter",
+          },
+        },
+        abort.signal,
+      );
+      await cursorStarted;
+      if (interruption === "abort") abort.abort(new Error("Cancelled"));
+      else controller.bind({ workspace: "/project", threadId: "two" });
+      const rejected = expect(pending).rejects.toThrow(
+        interruption === "abort" ? "Cancelled" : "context changed",
+      );
+      finish({ ok: true, value: true });
+      await rejected;
+      expect(sendCommand).not.toHaveBeenCalled();
+    }
+  },
+);
+
 it("reports certificate failures without mistaking a hidden error page for a dialog", async () => {
   const controller = createBrowserAutomation({
     getView: () => ({
@@ -312,20 +377,25 @@ it("dispatches hover, press_key, scroll, select, and wait via isolated world and
   const executeJavaScriptInIsolatedWorld = vi.fn(async () => {
     evalCall++;
     if (evalCall === 1) return { ok: true, value: { x: 42, y: 84 } }; // hover prepareAction
-    if (evalCall === 2) return { ok: true, value: true }; // press_key clearSnapshot
-    if (evalCall === 3)
+    if (evalCall === 2) return { ok: true, value: true }; // hover agent cursor
+    if (evalCall === 3) return { ok: true, value: true }; // press_key clearSnapshot
+    if (evalCall === 4)
       return {
         ok: true,
         value: { viewport: { scrollY: 400, canScrollDown: true } },
       }; // scrollPage
-    if (evalCall === 4)
-      return { ok: true, value: { value: "zh", option: "Chinese" } }; // selectOption
     if (evalCall === 5)
+      return {
+        ok: true,
+        value: { value: "zh", option: "Chinese", point: { x: 8, y: 16 } },
+      }; // selectOption
+    if (evalCall === 6) return { ok: true, value: true }; // select agent cursor
+    if (evalCall === 7)
       return {
         ok: true,
         value: { matched: false, url: "https://example.com/" },
       }; // wait poll 1
-    if (evalCall === 6)
+    if (evalCall === 8)
       return {
         ok: true,
         value: { matched: true, url: "https://example.com/" },
@@ -894,6 +964,7 @@ it("synchronizes CDP focus emulation before dispatching key events on unfocused 
     "Runtime.evaluate",
     "isolatedWorld",
     "Runtime.evaluate",
+    "isolatedWorld",
     "Input.dispatchKeyEvent",
     "Input.dispatchKeyEvent",
     "Emulation.setFocusEmulationEnabled:false",
