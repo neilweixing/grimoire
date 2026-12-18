@@ -5,7 +5,9 @@ import { useI18n } from "../i18n/i18n";
 
 export function ConversationNavigation({
   viewport,
+  reveal,
 }: {
+  reveal?: (id: string) => void;
   viewport: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useI18n();
@@ -78,6 +80,7 @@ export function ConversationNavigation({
     });
   };
   const jump = (id: string) => {
+    reveal?.(id);
     const element = viewport.current;
     const target = element?.querySelector<HTMLElement>(
       `[data-turn-id="${CSS.escape(id)}"]`,

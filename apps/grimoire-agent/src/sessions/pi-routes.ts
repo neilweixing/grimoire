@@ -11,6 +11,7 @@ import {
   userAnswerSchema,
 } from "@grimoire/core";
 import type { PiHostUiResponse } from "@assistant-ui/react-pi";
+import { chatHistory } from "./chat-history.js";
 import { PiService } from "./pi-service.js";
 import { PolicyError, SkillSelectionError } from "../execution/policy-error.js";
 
@@ -146,7 +147,11 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
     return c.json({ id: await service(c).importConversation(conversation) });
   });
   app.get("/threads/:id", async (c) =>
-    c.json(await (await service(c).supervisor()).getThread(c.req.param("id"))),
+    c.json(
+      chatHistory(
+        await (await service(c).supervisor()).getThread(c.req.param("id")),
+      ),
+    ),
   );
   app.patch("/threads/:id", async (c) => {
     const { title } = z
@@ -331,7 +336,13 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
           writes = writes
             .then(async () => {
               if (!stream.aborted)
-                await stream.writeSSE({ data: JSON.stringify(event) });
+                await stream.writeSSE({
+                  data: JSON.stringify(
+                    event.type === "snapshot"
+                      ? { ...event, snapshot: chatHistory(event.snapshot) }
+                      : event,
+                  ),
+                });
             })
             .catch(() => end());
         },
