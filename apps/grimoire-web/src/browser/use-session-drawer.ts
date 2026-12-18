@@ -5,7 +5,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type { BrowserState } from "@grimoire/core";
+import type { BrowserLayout, BrowserState } from "@grimoire/core";
 import { chatKey } from "../workspaces/chat-completion";
 import type { WorkbenchTab } from "./browser-drawer";
 
@@ -69,6 +69,24 @@ export function useSessionDrawer(
     [openTab],
   );
 
+  const restoreLayout = useCallback((layout: BrowserLayout) => {
+    setCurrent((previous) => {
+      if (previous.drawer.tabs.length) return previous;
+      return {
+        ...previous,
+        drawer: {
+          ...previous.drawer,
+          open: layout.open,
+          activeTabId: layout.activeTabId,
+          tabs: layout.tabs.map((id): WorkbenchTab =>
+            id === "changes"
+              ? { id, kind: "changes" }
+              : { id, kind: "browser" },
+          ),
+        },
+      };
+    });
+  }, []);
   const { drawer } = current;
   const update = (patch: Partial<DrawerState>) =>
     setCurrent({ key, drawer: { ...drawer, ...patch } });
@@ -88,6 +106,7 @@ export function useSessionDrawer(
 
   return {
     ...drawer,
+    restoreLayout,
     show: () =>
       drawer.activeTabId
         ? update({ open: true })

@@ -138,3 +138,35 @@ it("clears unindexed legacy project chats in one cleanup while preserving anothe
     expect(get(name).clearStorageData).toHaveBeenCalledOnce();
   expect(get(other).clearStorageData).not.toHaveBeenCalled();
 });
+
+it("restores only the owning chat's drawer after restart and removes deleted data", () => {
+  const {
+    createDrawerStore,
+  } = require("../apps/grimoire-desktop/src/browser/browser-data.cjs");
+  const a = { workspace: "/one", threadId: "a" };
+  const b = { ...a, threadId: "b" };
+  const layout = {
+    open: true,
+    tabs: ["main", "changes", "tab-2"],
+    activeTabId: "tab-2",
+  };
+  const store = createDrawerStore(root);
+  store.save(a, layout, (id: string) =>
+    id === "main"
+      ? "https://user:pass@example.org"
+      : "https://example.org/path",
+  );
+  store.save(b, { ...layout, open: false }, () => "file:///private");
+  const restart = createDrawerStore(root);
+  expect(restart.load(a)).toEqual({
+    ...layout,
+    urls: { "tab-2": "https://example.org/path" },
+  });
+  expect(restart.load(b)).toEqual({ ...layout, open: false, urls: {} });
+  expect(restart.load({ ...a, workspace: "/two" })).toBeUndefined();
+  restart.clear(a);
+  expect(restart.load(a)).toBeUndefined();
+  expect(restart.load(b)).toBeDefined();
+  restart.clear({ workspace: a.workspace });
+  expect(restart.load(b)).toBeUndefined();
+});

@@ -666,6 +666,7 @@ function WorkspaceApp({
             threadId: chat.currentRemoteId || null,
           }}
           tabStatesRef={drawer.tabStatesRef}
+          onRestoreLayout={drawer.restoreLayout}
           open={drawer.open}
           tabs={drawer.tabs}
           activeTabId={drawer.activeTabId}
