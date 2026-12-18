@@ -60,12 +60,14 @@ export function BrowserTopbar({
   changesSummary,
   onToggleChanges,
   onOverviewOpen,
+  title,
 }: {
   open: boolean;
   onToggle(): void;
   changesSummary?: ChangesSummary;
   onToggleChanges?: () => void;
   onOverviewOpen?: () => void;
+  title?: string;
 }) {
   const { t } = useI18n();
   const [overviewOpen, setOverviewOpen] = useState(false);
@@ -75,10 +77,16 @@ export function BrowserTopbar({
         "topbar [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none h-[48px] shrink-0 flex items-center justify-between pt-0 pr-[20px] pb-0 pl-[20px] gap-[10px] [@media_(max-width:_1000px)]:pt-0 [@media_(max-width:_1000px)]:pr-[23px] [@media_(max-width:_1000px)]:pb-0 [@media_(max-width:_1000px)]:pl-[23px] [@media_(max-width:_759px)]:h-[48px] [@media_(max-width:_759px)]:pt-0 [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-0 [@media_(max-width:_759px)]:pl-[17px]"
       }
     >
-      <div
-        className={"topbar-drag flex-1 [align-self:stretch] min-w-0"}
-        aria-hidden="true"
-      />
+      <div className="topbar-drag flex flex-1 [align-self:stretch] min-w-0 items-center">
+        {title && (
+          <span
+            className="session-title min-w-0 truncate text-[14px] leading-[20px] font-medium text-ink"
+            title={title}
+          >
+            {title}
+          </span>
+        )}
+      </div>
       <div className="flex items-center gap-[6px] shrink-0 [-webkit-app-region:no-drag]">
         {onToggleChanges && (
           <Menu.Root

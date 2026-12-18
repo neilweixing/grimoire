@@ -15,7 +15,8 @@ it("mounts only the latest five chats until expanded and keeps each project inde
     id: String(index),
     title: `Task ${index}`,
     workspaceId: "project",
-    updatedAt: new Date(index * 1000).toISOString(),
+    createdAt: new Date(index * 1000).toISOString(),
+    updatedAt: new Date((7 - index) * 1000).toISOString(),
     running: index === 6,
   }));
   const render = (count = 7) =>
