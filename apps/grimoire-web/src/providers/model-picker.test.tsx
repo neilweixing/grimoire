@@ -44,7 +44,6 @@ async function render(
           thinkingLevel="off"
           onThinkingLevelChange={think}
           onSelectModel={select}
-          onConfigureModel={() => {}}
           pending={false}
         />
       </I18nProvider>,
@@ -169,3 +168,66 @@ it("blocks duplicate changes while thinking selection is pending", async () => {
     await act(async () => finish());
   }
 });
+
+it.each([false, true])(
+  "selects by id with duplicate labels: %s",
+  async (duplicate) => {
+    const select = vi.fn(async () => {});
+    const provider = settings.providers[0]!;
+    const named: ProviderSettings = {
+      ...settings,
+      providers: [
+        {
+          ...provider,
+          modelNames: {
+            "model-a": "Alpha display",
+            "model-b": duplicate ? "Alpha display" : "Beta display",
+          },
+        },
+      ],
+    };
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () =>
+      root!.render(
+        <I18nProvider>
+          <ModelPicker
+            settings={named}
+            thinkingLevel="off"
+            onThinkingLevelChange={vi.fn(async () => {})}
+            onSelectModel={select}
+            pending={false}
+          />
+        </I18nProvider>,
+      ),
+    );
+    const trigger = container.querySelector<HTMLButtonElement>("button")!;
+    expect(trigger.textContent).toContain("Alpha display");
+    if (duplicate) expect(trigger.textContent).toContain("model-a");
+    else expect(trigger.textContent).not.toContain("model-a");
+    expect(trigger.getAttribute("title")).toContain("Alpha display");
+    if (!duplicate)
+      expect(trigger.getAttribute("title")).not.toContain("model-a");
+    await act(async () => {
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      );
+    });
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>('[data-model-page="models"]')!
+        .click(),
+    );
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ];
+    expect(items.map((item) => item.textContent)).toEqual(
+      duplicate
+        ? ["model-a · Alpha display", "model-b · Alpha display"]
+        : ["Alpha display", "Beta display"],
+    );
+    await act(async () => items[1]!.click());
+    expect(select).toHaveBeenCalledWith("fixture", "model-b");
+  },
+);

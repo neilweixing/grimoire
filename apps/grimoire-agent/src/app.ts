@@ -10,6 +10,7 @@ import {
   providerInputSchema,
   modelSelectionSchema,
   type AgentStreamEvent,
+  type ProviderInput,
   type UserPreferences,
 } from "@grimoire/core";
 import {
@@ -28,7 +29,7 @@ import { providerAuthRoutes } from "./providers/provider-auth.js";
 import { SettingsStore } from "./providers/settings.js";
 import { errorMessage } from "./shared/errors.js";
 import { RunMetricsCollector } from "./sessions/metrics.js";
-import { probeModel } from "./providers/model-probe.js";
+import { probeModel, testModelConnection } from "./providers/model-probe.js";
 import { listProviderModels } from "./providers/models.js";
 import { type PiServiceOptions } from "./sessions/pi-service.js";
 import { WorkspaceRegistry } from "./workspaces/workspaces.js";
@@ -57,6 +58,21 @@ export function createApp(
       options.dataDir ? join(options.dataDir, "preferences.json") : undefined,
     );
   const probes = new Set<string>();
+  // Reuse a stored secret only for the same connection. Editing an endpoint
+  // must never send an existing secret to a new host implicitly.
+  const savedConnection = (id: unknown, input: ProviderInput) => {
+    const previous = typeof id === "string" ? settings.get(id) : undefined;
+    const sameConnection =
+      previous &&
+      previous.kind === input.kind &&
+      previous.nativeProvider === input.nativeProvider &&
+      (previous.baseUrl || "") === (input.baseUrl || "");
+    return sameConnection ? previous.apiKey : undefined;
+  };
+  const probeKey = (input: ProviderInput) =>
+    `${input.kind}:${input.nativeProvider}:${input.baseUrl}:${input.model}`;
+  const rejectMissingBaseUrl = (input: ProviderInput) =>
+    input.kind !== "native" && !input.baseUrl;
   let registry: WorkspaceRegistry | undefined;
   const workspaces = () =>
     (registry ??= new WorkspaceRegistry(settings, {
@@ -233,19 +249,10 @@ export function createApp(
       name: body.provider?.name || "Provider",
       model: body.provider?.model || "__discovery__",
     });
-    const previous =
-      typeof body.id === "string" ? settings.get(body.id) : undefined;
-    // Reuse a stored secret only for the same connection. Editing an endpoint
-    // must never send an existing secret to a new host implicitly.
-    const sameConnection =
-      previous &&
-      previous.kind === input.kind &&
-      previous.nativeProvider === input.nativeProvider &&
-      (previous.baseUrl || "") === (input.baseUrl || "");
     const provider = {
       ...input,
       id: "preview",
-      apiKey: input.apiKey || (sameConnection ? previous.apiKey : undefined),
+      apiKey: input.apiKey || savedConnection(body.id, input),
       modelOverrides: undefined,
     };
     try {
@@ -265,16 +272,11 @@ export function createApp(
   app.post("/api/providers/probe", async (c) => {
     const body = await c.req.json();
     const input = providerInputSchema.parse(body.provider);
+    if (rejectMissingBaseUrl(input))
+      return c.json({ error: "An API URL is required." }, 400);
     if (input.kind === "native" && !knownModel(input))
       return c.json({ error: "Unknown native model." }, 400);
-    const previous =
-      typeof body.id === "string" ? settings.get(body.id) : undefined;
-    const sameConnection =
-      previous &&
-      previous.kind === input.kind &&
-      previous.nativeProvider === input.nativeProvider &&
-      (previous.baseUrl || "") === (input.baseUrl || "");
-    const key = `${input.kind}:${input.nativeProvider}:${input.baseUrl}:${input.model}`;
+    const key = probeKey(input);
     if (probes.has(key))
       return c.json(
         { error: "A test is already running for this model." },
@@ -287,8 +289,40 @@ export function createApp(
           {
             ...input,
             id: "probe",
-            apiKey:
-              input.apiKey || (sameConnection ? previous.apiKey : undefined),
+            apiKey: input.apiKey || savedConnection(body.id, input),
+          },
+          c.req.raw.signal,
+          await settings.auth.runtime(),
+        ),
+      );
+    } finally {
+      probes.delete(key);
+    }
+  });
+  app.post("/api/providers/test", async (c) => {
+    const body = await c.req.json();
+    const input = providerInputSchema.parse({
+      ...body.provider,
+      name: body.provider?.name || "Provider",
+    });
+    if (rejectMissingBaseUrl(input))
+      return c.json({ error: "An API URL is required." }, 400);
+    if (input.kind === "native" && !knownModel(input))
+      return c.json({ error: "Unknown native model." }, 400);
+    const key = probeKey(input);
+    if (probes.has(key))
+      return c.json(
+        { error: "A test is already running for this model." },
+        409,
+      );
+    probes.add(key);
+    try {
+      return c.json(
+        await testModelConnection(
+          {
+            ...input,
+            id: "test",
+            apiKey: input.apiKey || savedConnection(body.id, input),
           },
           c.req.raw.signal,
           await settings.auth.runtime(),

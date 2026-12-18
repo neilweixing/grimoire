@@ -654,7 +654,6 @@ function WorkspaceApp({
               settings={settings}
               onSelectModel={selectModel}
               modelPending={modelPending}
-              onConfigureModel={() => setSettingsSection("providers")}
               ensureThread={chat.ensureThread}
             />
           )}

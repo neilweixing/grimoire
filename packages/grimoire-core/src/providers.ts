@@ -22,6 +22,11 @@ export const modelCapabilitiesSchema = z.object({
 });
 export type ModelCapabilities = z.infer<typeof modelCapabilitiesSchema>;
 
+export const modelNamesSchema = z.record(
+  z.string().min(1).max(200),
+  z.string().trim().min(1).max(80),
+);
+
 export const providerKindSchema = z.enum([
   "openai",
   "anthropic",
@@ -49,6 +54,7 @@ export const providerInputSchema = z
     modelOverrides: z
       .record(z.string().min(1).max(200), modelCapabilitiesSchema)
       .optional(),
+    modelNames: modelNamesSchema.optional(),
     modelMetadata: z
       .record(z.string().min(1).max(200), modelCapabilitiesSchema)
       .optional(),
@@ -89,6 +95,15 @@ export function configuredModelIds(
   provider: Pick<ProviderInput, "model" | "models">,
 ): string[] {
   return provider.models ?? [provider.model];
+}
+export function modelDisplayName(
+  provider: Pick<ProviderInput, "modelNames">,
+  model: string,
+): string {
+  const names = provider.modelNames;
+  return names && Object.hasOwn(names, model)
+    ? names[model]?.trim() || model
+    : model;
 }
 export type PublicProvider = Omit<ProviderInput, "apiKey"> & {
   id: string;
@@ -139,6 +154,17 @@ export type ModelProbeResult = {
     reasoningTokens: number | null;
     durationMs: number;
   }[];
+};
+export type ModelConnectionTestResult = {
+  ok: boolean;
+  latencyMs: number;
+  reason?:
+    | "authentication"
+    | "rateLimited"
+    | "timeout"
+    | "modelNotFound"
+    | "requestFailed";
+  httpStatus?: number;
 };
 export const modelSelectionSchema = z.object({
   providerId: z.string().min(1),

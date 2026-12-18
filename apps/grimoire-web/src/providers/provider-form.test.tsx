@@ -2,7 +2,11 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ProviderForm } from "./provider-form";
+import {
+  connectionTestReason,
+  formatLatency,
+  ProviderForm,
+} from "./provider-form";
 import { api } from "../shared/api/api";
 import type { PublicProvider } from "@grimoire/core";
 
@@ -138,4 +142,239 @@ it("checks shared authentication again when switching back from a different prov
   expect(
     vi.mocked(api).mock.calls.filter(([path]) => path === "/provider-auth"),
   ).toHaveLength(2);
+});
+it("defaults a model display name to its id and saves a custom name separately", async () => {
+  await render();
+  const nameInput = [...container.querySelectorAll<HTMLLabelElement>("label")]
+    .find((label) => label.textContent?.startsWith("显示名称"))!
+    .querySelector("input")!;
+  expect(nameInput.value).toBe("fixture-model");
+  const idInput = [...container.querySelectorAll<HTMLLabelElement>("label")]
+    .find((label) => label.textContent?.startsWith("模型 ID"))!
+    .querySelector<HTMLInputElement>("input")!;
+  expect(idInput.readOnly).toBe(true);
+  expect(idInput.value).toBe("fixture-model");
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!;
+    setter.call(nameInput, "Fixture One");
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => save().click());
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      model: "fixture-model",
+      modelNames: { "fixture-model": "Fixture One" },
+    }),
+  );
+});
+
+it("tests a single configured model connection from its row", async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === "/provider-auth"
+      ? { authenticated: true }
+      : path === "/providers/test"
+        ? { ok: true, latencyMs: 420 }
+        : {
+            providers: [
+              {
+                id: "openai-codex",
+                name: "OpenAI Codex",
+                authType: "oauth",
+                baseUrl: "https://chatgpt.com/backend-api",
+                models: [
+                  {
+                    id: "fixture-model",
+                    name: "Fixture model",
+                    thinkingLevels: ["low", "high"],
+                  },
+                ],
+              },
+            ],
+          },
+  );
+  await render();
+  const test = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="测试连接"]',
+  )!;
+  await act(async () => test.click());
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    "/providers/test",
+    expect.objectContaining({
+      method: "POST",
+      body: expect.stringContaining('"model":"fixture-model"'),
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("连接成功 · 420 ms"),
+  );
+  expect(onSave).not.toHaveBeenCalled();
+  vi.mocked(api).mockResolvedValue({ authenticated: false });
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((b) => b.textContent === "退出所有项目的登录")!
+      .click(),
+  );
+  expect(test.disabled).toBe(true);
+  expect(container.querySelector(".connection-test-result")).toBeNull();
+});
+it("drops an in-flight connection test result when the connection changes", async () => {
+  let resolveTest = (_value: unknown) => {};
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/provider-auth") return { authenticated: true };
+    if (path === "/providers/test")
+      return new Promise((resolve) => {
+        resolveTest = resolve;
+      });
+    return {
+      providers: [
+        {
+          id: "openai-codex",
+          name: "OpenAI Codex",
+          authType: "oauth",
+          baseUrl: "https://chatgpt.com/backend-api",
+          models: [
+            {
+              id: "fixture-model",
+              name: "Fixture model",
+              thinkingLevels: ["low", "high"],
+            },
+          ],
+        },
+        {
+          id: "openai",
+          name: "OpenAI",
+          baseUrl: "https://api.openai.com/v1",
+          models: [],
+        },
+      ],
+    };
+  });
+  await render();
+  const test = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="测试连接"]',
+  )!;
+  await act(async () => test.click());
+  const signal = vi.mocked(api).mock.calls.at(-1)?.[1]?.signal;
+  expect(signal?.aborted).toBe(false);
+  await select("提供商", "OpenAI");
+  expect(signal?.aborted).toBe(true);
+  await act(async () => resolveTest({ ok: true, latencyMs: 420 }));
+  expect(container.textContent).not.toContain("连接成功");
+});
+it("disables testing custom providers until a base URL is provided", async () => {
+  const custom: PublicProvider = {
+    id: "custom",
+    name: "Custom",
+    kind: "openai-compatible",
+    model: "custom-model",
+    models: ["custom-model"],
+    baseUrl: "",
+    hasApiKey: true,
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root!.render(
+      <ProviderForm
+        provider={custom}
+        pending={false}
+        onSave={onSave}
+        onCancel={() => {}}
+      />,
+    ),
+  );
+  const test = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="测试连接"]',
+  )!;
+  expect(test.disabled).toBe(true);
+});
+it("disables testing Codex models while authentication is unavailable", async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === "/provider-auth"
+      ? { authenticated: false }
+      : {
+          providers: [
+            {
+              id: "openai-codex",
+              name: "OpenAI Codex",
+              authType: "oauth",
+              baseUrl: "https://chatgpt.com/backend-api",
+              models: [
+                {
+                  id: "fixture-model",
+                  name: "Fixture model",
+                  thinkingLevels: ["low", "high"],
+                },
+              ],
+            },
+          ],
+        },
+  );
+  await render();
+  const test = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="测试连接"]',
+  )!;
+  expect(test.disabled).toBe(true);
+});
+it("removes the connection test result when a model is deleted and re-added", async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === "/provider-auth"
+      ? { authenticated: true }
+      : path === "/providers/test"
+        ? { ok: true, latencyMs: 420 }
+        : {
+            providers: [
+              {
+                id: "openai-codex",
+                name: "OpenAI Codex",
+                authType: "oauth",
+                baseUrl: "https://chatgpt.com/backend-api",
+                models: [
+                  {
+                    id: "fixture-model",
+                    name: "Fixture model",
+                    thinkingLevels: ["low", "high"],
+                  },
+                ],
+              },
+            ],
+          },
+  );
+  await render();
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label^="测试连接"]')!
+      .click(),
+  );
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("连接成功 · 420 ms"),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label^="移除模型"]')!
+      .click(),
+  );
+  expect(container.textContent).not.toContain("连接成功");
+  await select("添加模型", "Fixture model");
+  expect(container.textContent).not.toContain("连接成功");
+});
+it("formats latency and classifies connection test failures", () => {
+  expect(formatLatency(420)).toBe("420 ms");
+  expect(formatLatency(1500)).toBe("1.5 s");
+  expect(connectionTestReason("authentication")).toBe(
+    "connectionTestAuthentication",
+  );
+  expect(connectionTestReason("rateLimited")).toBe("connectionTestRateLimited");
+  expect(connectionTestReason("timeout")).toBe("connectionTestTimeout");
+  expect(connectionTestReason("modelNotFound")).toBe(
+    "connectionTestModelNotFound",
+  );
+  expect(connectionTestReason("requestFailed")).toBe(
+    "connectionTestRequestFailed",
+  );
+  expect(connectionTestReason(undefined)).toBe("connectionTestRequestFailed");
 });

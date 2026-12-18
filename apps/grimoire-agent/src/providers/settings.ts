@@ -19,6 +19,21 @@ type StoredSettings = {
   activeModel?: string;
 };
 
+function normalizedProviderInput(input: ProviderInput): ProviderInput {
+  if (!input.modelNames) return input;
+  const models = new Set(configuredModelIds(input));
+  const modelNames = Object.fromEntries(
+    Object.entries(input.modelNames).flatMap(([model, name]) => {
+      const trimmed = name.trim();
+      return models.has(model) && trimmed && trimmed !== model
+        ? [[model, trimmed]]
+        : [];
+    }),
+  );
+  const { modelNames: _ignored, ...rest } = input;
+  return Object.keys(modelNames).length ? { ...rest, modelNames } : rest;
+}
+
 export class SettingsStore {
   private state: StoredSettings;
   readonly auth: ProviderAuthService;
@@ -41,19 +56,24 @@ export class SettingsStore {
         throw new Error("供应商配置格式不正确");
       }
       this.state = {
-        providers: parsed.providers.map((p) => ({
-          ...providerInputSchema.parse(p),
-          models: p.models ?? [
-            ...new Set([
-              p.model,
-              ...Object.keys(p.modelOverrides ?? {}),
-              ...(parsed.activeProviderId === p.id && parsed.activeModel
-                ? [parsed.activeModel]
-                : []),
-            ]),
-          ],
-          id: p.id,
-        })),
+        providers: parsed.providers.map((p) => {
+          const parsedProvider = providerInputSchema.parse(p);
+          return {
+            ...normalizedProviderInput({
+              ...parsedProvider,
+              models: p.models ?? [
+                ...new Set([
+                  p.model,
+                  ...Object.keys(p.modelOverrides ?? {}),
+                  ...(parsed.activeProviderId === p.id && parsed.activeModel
+                    ? [parsed.activeModel]
+                    : []),
+                ]),
+              ],
+            }),
+            id: p.id,
+          };
+        }),
         activeProviderId: parsed.activeProviderId,
         activeModel: parsed.activeModel,
       };
@@ -108,6 +128,7 @@ export class SettingsStore {
   }
 
   save(input: ProviderInput, id: string = randomUUID()): void {
+    input = normalizedProviderInput(input);
     const previous = this.state.providers.find((p) => p.id === id);
     const sameConnection =
       previous &&

@@ -1,15 +1,11 @@
-import { useRef, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  LoaderCircle,
-  Settings2,
-} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
 import {
   DEMO_PROVIDER_ID,
   isCodexProvider,
   thinkingLevelSchema,
   configuredModelIds,
+  modelDisplayName,
   type ProviderSettings,
   type ThinkingLevel,
 } from "@grimoire/core";
@@ -32,14 +28,12 @@ export function ModelPicker({
   thinkingLevel,
   onThinkingLevelChange,
   onSelectModel,
-  onConfigureModel,
   pending,
 }: {
   settings: ProviderSettings;
   thinkingLevel: ThinkingLevel;
   onThinkingLevelChange: (level: ThinkingLevel) => void | Promise<void>;
   onSelectModel: (providerId: string, model: string) => Promise<void>;
-  onConfigureModel: () => void;
   pending: boolean;
 }) {
   const { t } = useI18n();
@@ -47,15 +41,42 @@ export function ModelPicker({
   const [page, setPage] = useState<ModelMenuPage>("main");
   const [selecting, setSelecting] = useState(false);
   const [error, setError] = useState("");
-  const skipRestore = useRef(false);
   const content = useRef<HTMLDivElement>(null);
+  const duplicateNames = useMemo(
+    () =>
+      new Map(
+        settings.providers.map((provider) => {
+          const seen = new Set<string>();
+          const duplicates = new Set<string>();
+          for (const id of configuredModelIds(provider)) {
+            const name = modelDisplayName(provider, id);
+            if (seen.has(name)) duplicates.add(name);
+            seen.add(name);
+          }
+          return [provider.id, duplicates] as const;
+        }),
+      ),
+    [settings.providers],
+  );
+  const pickerLabel = (
+    provider: ProviderSettings["providers"][number],
+    id: string,
+  ) => {
+    const name = modelDisplayName(provider, id);
+    return duplicateNames.get(provider.id)?.has(name)
+      ? `${id} · ${name}`
+      : name;
+  };
   const active = settings.providers.find(
     (provider) => provider.id === settings.activeProviderId,
   );
   const isDemo = settings.activeProviderId === DEMO_PROVIDER_ID;
+  const activeModelId = settings.activeModel || active?.model;
   const modelLabel = isDemo
     ? t("selectModel")
-    : settings.activeModel || active?.model || t("configure");
+    : active && activeModelId
+      ? pickerLabel(active, activeModelId)
+      : t("configure");
   const levels = thinkingLevelSchema.options.filter((level) =>
     settings.thinkingLevels?.includes(level),
   );
@@ -157,12 +178,6 @@ export function ModelPicker({
                 ? t("thinkingDepth")
                 : t("modelOptions")
           }
-          onCloseAutoFocus={(event) => {
-            if (skipRestore.current) {
-              event.preventDefault();
-              skipRestore.current = false;
-            }
-          }}
         >
           {page === "main" ? (
             <>
@@ -210,24 +225,6 @@ export function ModelPicker({
                 </span>
                 <ChevronRight size={14} />
               </Menu.Item>
-              <Menu.Separator />
-              <Menu.Item
-                disabled={busy}
-                onSelect={() => {
-                  skipRestore.current = true;
-                  setOpen(false);
-                  onConfigureModel();
-                }}
-              >
-                <Settings2 size={16} />
-                <span
-                  className={
-                    "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
-                  }
-                >
-                  {t("providersTitle")}
-                </span>
-              </Menu.Item>
             </>
           ) : (
             <>
@@ -250,7 +247,7 @@ export function ModelPicker({
                           aria-label={provider.name}
                           value={
                             settings.activeProviderId === provider.id
-                              ? modelLabel
+                              ? (activeModelId ?? "")
                               : ""
                           }
                         >
@@ -259,7 +256,8 @@ export function ModelPicker({
                               value={id}
                               key={id}
                               disabled={busy}
-                              textValue={id}
+                              title={pickerLabel(provider, id)}
+                              textValue={pickerLabel(provider, id)}
                               onSelect={(event) => {
                                 event.preventDefault();
                                 void select(() =>
@@ -272,7 +270,7 @@ export function ModelPicker({
                                   "menu-item-label block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
                                 }
                               >
-                                {id}
+                                {pickerLabel(provider, id)}
                               </span>
                             </Menu.RadioItem>
                           ))}

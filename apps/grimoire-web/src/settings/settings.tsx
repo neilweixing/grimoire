@@ -1,4 +1,4 @@
-import { isCodexProvider } from "@grimoire/core";
+import { isCodexProvider, modelDisplayName } from "@grimoire/core";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -419,9 +419,12 @@ export function Settings({
                     >
                       <strong>{provider.name}</strong>
                       <p>
-                        {settings.activeProviderId === provider.id
-                          ? settings.activeModel || provider.model
-                          : provider.model}
+                        {modelDisplayName(
+                          provider,
+                          settings.activeProviderId === provider.id
+                            ? settings.activeModel || provider.model
+                            : provider.model,
+                        )}
                       </p>
                       <span
                         className={
