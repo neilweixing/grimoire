@@ -84,6 +84,7 @@ import { ComposerActions } from "./composer/composer-actions";
 import { ComposerFiles } from "./composer/composer-attachments";
 import { ComposerSkillsProvider } from "./composer/composer-skills";
 import { ComposerSkillInput } from "./composer/composer-skill-input";
+import { useChatHistory } from "./use-chat-history";
 import { ConversationNavigation } from "./conversation-navigation";
 import {
   splitAssistantActivity,
@@ -905,6 +906,8 @@ export function ChatThread({
   const aui = useAui();
   const viewport = useRef<HTMLDivElement>(null);
   const extras = usePiRuntimeExtras();
+  const messages = useAuiState((state) => state.thread.messages);
+  const history = useChatHistory(viewport, extras.state.threadId, messages);
   const metrics = usePiMetrics();
   const todos = useThreadTodos();
   const branch = useWorkspaceGitBranch();
@@ -984,9 +987,22 @@ export function ChatThread({
             }
           >
             <ActivityTimingProvider messages={extras.state.messages}>
-              <ThreadPrimitive.Messages
-                components={{ UserMessage, AssistantMessage }}
-              />
+              {history.start > 0 && (
+                <button
+                  type="button"
+                  className="mx-auto mb-4 block rounded-lg px-3 py-2 text-[13px] text-muted hover:bg-nav-hover focus-visible:bg-nav-hover"
+                  onClick={history.loadEarlier}
+                >
+                  {t("earlierTurns")}
+                </button>
+              )}
+              {messages.slice(history.start).map((message, offset) => (
+                <ThreadPrimitive.MessageByIndex
+                  key={message.id}
+                  index={history.start + offset}
+                  components={{ UserMessage, AssistantMessage }}
+                />
+              ))}
             </ActivityTimingProvider>
           </div>
           <ThreadPrimitive.ViewportFooter
@@ -1004,7 +1020,7 @@ export function ChatThread({
             </ThreadPrimitive.ScrollToBottom>
           </ThreadPrimitive.ViewportFooter>
         </ThreadPrimitive.Viewport>
-        <ConversationNavigation viewport={viewport} />
+        <ConversationNavigation viewport={viewport} reveal={history.reveal} />
       </div>
       <div
         className={
