@@ -2,10 +2,12 @@ import type { BrowserState, BrowserCommand } from "@grimoire/core";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   ArrowLeft,
@@ -168,7 +170,8 @@ export function BrowserDrawer({
   onClose,
   tabs: controlledTabs,
   activeTabId: controlledActiveTabId,
-  sessionEpoch = 0,
+  context,
+  tabStatesRef,
   onSelectTab,
   onNewTab,
   onCloseTab,
@@ -179,7 +182,8 @@ export function BrowserDrawer({
   onClose(): void;
   tabs?: WorkbenchTab[];
   activeTabId?: string | null;
-  sessionEpoch?: number;
+  context?: BrowserCommand["context"];
+  tabStatesRef?: RefObject<Record<string, BrowserState>>;
   onSelectTab?: (id: string) => void;
   onNewTab?: () => void;
   onCloseTab?: (id: string) => void;
@@ -194,7 +198,20 @@ export function BrowserDrawer({
   const isBrowserTab = activeTab.kind === "browser";
   const activeBrowserTabId = isBrowserTab ? activeTab.id : null;
 
-  const [tabStates, setTabStates] = useState<Record<string, BrowserState>>({});
+  const [tabStates, setTabStates] = useState<Record<string, BrowserState>>(
+    () => tabStatesRef?.current ?? {},
+  );
+  useLayoutEffect(() => {
+    if (tabStatesRef) tabStatesRef.current = tabStates;
+  }, [tabStatesRef, tabStates]);
+  const workspace = context?.workspace;
+  const threadId = context?.threadId;
+  const [bound, setBound] = useState<BrowserCommand["context"] | null>();
+  const [bindAttempt, setBindAttempt] = useState(0);
+  const ready =
+    !bridge ||
+    !context ||
+    (bound?.workspace === workspace && bound?.threadId === threadId);
   const [addresses, setAddresses] = useState<Record<string, string>>({});
   const prevUrlsRef = useRef<Record<string, string>>({});
   const [inputError, setInputError] = useState(false);
@@ -231,14 +248,6 @@ export function BrowserDrawer({
     }
   }, []);
 
-  useEffect(() => {
-    if (sessionEpoch === 0) return;
-    prevUrlsRef.current = {};
-    setTabStates({});
-    setAddresses({});
-    setInputError(false);
-  }, [sessionEpoch]);
-
   const syncBounds = useCallback(() => {
     if (!bridge) return;
     const box = viewport.current?.getBoundingClientRect();
@@ -246,6 +255,7 @@ export function BrowserDrawer({
       .command({
         action: "bounds",
         visible: Boolean(
+          ready &&
           open &&
           isBrowserTab &&
           state.url &&
@@ -265,7 +275,7 @@ export function BrowserDrawer({
           : {}),
       })
       .catch(() => {});
-  }, [bridge, open, isBrowserTab, state.url, resizing]);
+  }, [bridge, ready, open, isBrowserTab, state.url, resizing]);
 
   const resizeTo = (value: number) => {
     const sidebar =
@@ -296,10 +306,10 @@ export function BrowserDrawer({
   }, [width]);
 
   useEffect(() => {
-    if (open && isBrowserTab && !state.url) {
+    if (ready && open && isBrowserTab && !state.url) {
       addressInput.current?.focus();
     }
-  }, [open, isBrowserTab, activeBrowserTabId, state.url]);
+  }, [ready, open, isBrowserTab, activeBrowserTabId, state.url]);
 
   useEffect(() => {
     if (!bridge) return;
@@ -308,25 +318,39 @@ export function BrowserDrawer({
       if (!active) return;
       setTabState(next.tabId || "main", next);
     };
-    const unsubscribe = bridge.onState(update);
+    const binding =
+      workspace !== undefined && threadId !== undefined
+        ? { workspace, threadId }
+        : undefined;
+    let unsubscribe: (() => void) | undefined;
+    setBound(undefined);
     void bridge
-      .command({ action: "state" })
-      .then(update)
-      .catch(() => {});
+      .command(
+        binding ? { action: "bind", context: binding } : { action: "state" },
+      )
+      .then((next) => {
+        if (!active) return;
+        unsubscribe = bridge.onState(update);
+        setBound(binding);
+        update(next);
+      })
+      .catch(() => {
+        if (active && binding) setBound(null);
+      });
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribe?.();
       void bridge.command({ action: "bounds", visible: false }).catch(() => {});
     };
-  }, [bridge, setTabState]);
+  }, [bridge, workspace, threadId, bindAttempt, setTabState]);
 
   useEffect(() => {
-    if (!bridge || !open || !activeBrowserTabId) return;
+    if (!bridge || !ready || !open || !activeBrowserTabId) return;
     void bridge
       .command({ action: "select-tab", tabId: activeBrowserTabId })
       .then((next) => setTabState(activeBrowserTabId, next))
       .catch(() => {});
-  }, [bridge, open, activeBrowserTabId, sessionEpoch, setTabState]);
+  }, [bridge, ready, open, activeBrowserTabId, setTabState]);
 
   useEffect(() => {
     syncBounds();
@@ -444,7 +468,7 @@ export function BrowserDrawer({
         delete next[tab.id];
         return next;
       });
-      if (bridge) {
+      if (bridge && ready) {
         void bridge
           .command({ action: "close-tab", tabId: tab.id })
           .catch(() => {});
@@ -612,6 +636,24 @@ export function BrowserDrawer({
 
       {!isBrowserTab ? (
         changesContent
+      ) : !ready ? (
+        <div className="flex flex-1 items-center justify-center text-text">
+          {bound === null ? (
+            <button
+              type="button"
+              className="rounded-[9px] border border-border bg-surface px-3 py-2 text-[12px] text-ink hover:bg-sidebar"
+              onClick={() => setBindAttempt((attempt) => attempt + 1)}
+            >
+              {t("retryConnection")}
+            </button>
+          ) : (
+            <LoaderCircle
+              className="animate-grimoire-spin"
+              size={16}
+              aria-label={t("connecting")}
+            />
+          )}
+        </div>
       ) : (
         <>
           {state.url && (

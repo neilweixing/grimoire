@@ -315,7 +315,7 @@ it("supports multi-tab workbench drawer with Changes tab, adding browser tabs, a
   expect(container.textContent).toContain("src/app.ts");
 });
 
-it("keeps address input intact on same-URL state updates, resets on sessionEpoch, and does not close drawer on Escape while a menu is open", async () => {
+it("keeps address input intact on same-URL state updates and does not close drawer on Escape while a menu is open", async () => {
   let stateListener: ((state: any) => void) | undefined;
   const command = vi.fn(async (cmd: any) => ({
     tabId: cmd.tabId || "main",
@@ -360,7 +360,6 @@ it("keeps address input intact on same-URL state updates, resets on sessionEpoch
             open
             tabs={[{ id: "main", kind: "browser" }]}
             activeTabId="main"
-            sessionEpoch={0}
             onClose={onClose}
           />
         </>,
