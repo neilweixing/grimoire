@@ -30,11 +30,11 @@ import {
 } from "./workspaces/chat-completion";
 import { ProjectNavigation } from "./workspaces/project-navigation";
 import { ConfirmDialog } from "./shared/ui/confirm-dialog";
+import { BrowserDrawer, BrowserTopbar } from "./browser/browser-drawer";
 import {
-  BrowserDrawer,
-  BrowserTopbar,
-  type WorkbenchTab,
-} from "./browser/browser-drawer";
+  useSessionDrawer,
+  type DrawerSessions,
+} from "./browser/use-session-drawer";
 import { ChangesPanel } from "./workspaces/changes-drawer";
 import { useWorkspaceGitStatus } from "./workspaces/git-changes";
 import { WorkspaceContext } from "./workspaces/context";
@@ -64,6 +64,7 @@ export function App() {
     workspaceId: string;
     threadId?: string;
   }>();
+  const [drawerSessions] = useState<DrawerSessions>(() => new Map());
   const runningChatsRef = useRef<Map<string, boolean>>(new Map());
   const [completedChats, setCompletedChats] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -88,9 +89,10 @@ export function App() {
     },
     [],
   );
-  const forgetChatCompletion = useCallback(
+  const forgetChat = useCallback(
     (workspaceId: string, threadId: string) => {
       const key = chatKey(workspaceId, threadId);
+      drawerSessions.delete(key);
       runningChatsRef.current.delete(key);
       if (completedChatsRef.current.has(key)) {
         const next = new Set(completedChatsRef.current);
@@ -98,7 +100,7 @@ export function App() {
         setCompletedChats(next);
       }
     },
-    [],
+    [drawerSessions],
   );
   const load = async () => {
     try {
@@ -140,6 +142,9 @@ export function App() {
     setWorkspaces((previous) =>
       previous.filter((workspace) => workspace.id !== id),
     );
+    for (const key of drawerSessions.keys()) {
+      if (key.startsWith(`${id}:`)) drawerSessions.delete(key);
+    }
     const cleaned = clearWorkspaceChatTracking(
       runningChatsRef.current,
       completedChatsRef.current,
@@ -205,9 +210,10 @@ export function App() {
           setTarget({ workspaceId, threadId });
         }}
         onAdded={added}
+        drawerSessions={drawerSessions}
         completedChats={completedChats}
         onSyncChatCompletion={syncChatCompletion}
-        onForgetChatCompletion={forgetChatCompletion}
+        onForgetChat={forgetChat}
       />
     </WorkspaceContext.Provider>
   );
@@ -225,9 +231,10 @@ function WorkspaceApp({
   onNewChat,
   onRenamed,
   onDeleted,
+  drawerSessions,
   completedChats,
   onSyncChatCompletion,
-  onForgetChatCompletion,
+  onForgetChat,
 }: {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
@@ -240,13 +247,14 @@ function WorkspaceApp({
   onNewChat: (workspaceId: string) => void;
   onRenamed: (workspace: Workspace) => void;
   onDeleted: (workspaceId: string) => void;
+  drawerSessions: DrawerSessions;
   completedChats: ReadonlySet<string>;
   onSyncChatCompletion: (
     chats: readonly WorkspaceChat[],
     activeChatKey: string | undefined,
     viewingChat: boolean,
   ) => void;
-  onForgetChatCompletion: (workspaceId: string, threadId: string) => void;
+  onForgetChat: (workspaceId: string, threadId: string) => void;
 }) {
   const { t } = useI18n();
   const chat = useGrimoireChat(workspace.id, workspace.path);
@@ -406,68 +414,13 @@ function WorkspaceApp({
   const [settingsSection, setSettingsSection] = useState<
     "general" | "providers" | null
   >(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTabs, setDrawerTabs] = useState<WorkbenchTab[]>([]);
-  const drawerTabsRef = useRef<WorkbenchTab[]>(drawerTabs);
-  drawerTabsRef.current = drawerTabs;
-  const [activeDrawerTabId, setActiveDrawerTabId] = useState<string | null>(
-    null,
+  const drawer = useSessionDrawer(
+    drawerSessions,
+    workspace.id,
+    chat.currentId,
+    chat.currentRemoteId,
   );
-  const [browserSessionEpoch, setBrowserSessionEpoch] = useState(0);
-  const previousThreadId = useRef<string | null>(chat.currentRemoteId || null);
-  const openChangesTab = () => {
-    setDrawerTabs((previous) =>
-      previous.some((tab) => tab.id === "changes")
-        ? previous
-        : [...previous, { id: "changes", kind: "changes" }],
-    );
-    setActiveDrawerTabId("changes");
-    setDrawerOpen(true);
-  };
-  const openBrowserTab = (preferredId?: string) => {
-    if (preferredId) {
-      setDrawerTabs((previous) =>
-        previous.some((tab) => tab.id === preferredId)
-          ? previous
-          : [...previous, { id: preferredId, kind: "browser" }],
-      );
-      setActiveDrawerTabId(preferredId);
-      setDrawerOpen(true);
-      return;
-    }
-    const existing = drawerTabs.find((tab) => tab.kind === "browser");
-    const targetId = existing?.id ?? "main";
-    if (!existing) {
-      setDrawerTabs((previous) =>
-        previous.some((tab) => tab.id === targetId)
-          ? previous
-          : [...previous, { id: targetId, kind: "browser" }],
-      );
-    }
-    setActiveDrawerTabId(targetId);
-    setDrawerOpen(true);
-  };
-  const addBrowserTab = () => {
-    const id = `tab-${crypto.randomUUID()}`;
-    setDrawerTabs((previous) => [...previous, { id, kind: "browser" }]);
-    setActiveDrawerTabId(id);
-    setDrawerOpen(true);
-  };
-  const closeDrawerTab = (id: string) => {
-    const previous = drawerTabsRef.current;
-    const index = previous.findIndex((tab) => tab.id === id);
-    if (index === -1) return;
-    const next = previous.filter((tab) => tab.id !== id);
-    setDrawerTabs(next);
-    if (next.length === 0) {
-      setActiveDrawerTabId(null);
-      setDrawerOpen(false);
-    } else if (activeDrawerTabId === id) {
-      const fallback = next[Math.min(index, next.length - 1)]!;
-      setActiveDrawerTabId(fallback.id);
-    }
-  };
-  const changesActive = drawerOpen && activeDrawerTabId === "changes";
+  const changesActive = drawer.open && drawer.activeTabId === "changes";
   const [changesRefreshSignal, setChangesRefreshSignal] = useState(0);
   const wasRunning = useRef(chat.isRunning);
   useEffect(() => {
@@ -480,43 +433,6 @@ function WorkspaceApp({
     active: changesActive,
     refreshSignal: changesRefreshSignal,
   });
-  useEffect(
-    () => window.grimoireDesktop?.browser.onOpen(() => openBrowserTab("main")),
-    [],
-  );
-  useEffect(() => {
-    const nextThreadId = chat.currentRemoteId || null;
-    const prevThreadId = previousThreadId.current;
-    previousThreadId.current = nextThreadId;
-    // Preserve tabs opened on a draft when the first message assigns its session ID.
-    const switchedChat =
-      prevThreadId !== nextThreadId &&
-      !(prevThreadId === null && nextThreadId !== null);
-    if (switchedChat) {
-      const previous = drawerTabsRef.current;
-      const hadBrowser = previous.some((tab) => tab.kind === "browser");
-      const preserved = previous.filter((tab) => tab.kind === "changes");
-      const next: WorkbenchTab[] = hadBrowser
-        ? [...preserved, { id: "main", kind: "browser" }]
-        : preserved;
-      setBrowserSessionEpoch((value) => value + 1);
-      setDrawerTabs(next);
-      setActiveDrawerTabId((current) => {
-        if (current && next.some((tab) => tab.id === current)) return current;
-        if (hadBrowser) return "main";
-        return next[0]?.id ?? null;
-      });
-    }
-    void window.grimoireDesktop?.browser
-      .command({
-        action: "bind",
-        context: {
-          workspace: workspace.path,
-          threadId: nextThreadId,
-        },
-      })
-      .catch(() => {});
-  }, [workspace.path, chat.currentRemoteId]);
   const [deletingChat, setDeletingChat] = useState<WorkspaceChat>();
   const requestDeleteChat = (conversation: WorkspaceChat) => {
     setDeleteError("");
@@ -687,14 +603,8 @@ function WorkspaceApp({
           }
         >
           <BrowserTopbar
-            open={drawerOpen}
-            onToggle={() => {
-              if (drawerTabs.length > 0 && activeDrawerTabId) {
-                setDrawerOpen(true);
-              } else {
-                openBrowserTab();
-              }
-            }}
+            open={drawer.open}
+            onToggle={drawer.show}
             changesSummary={
               gitChanges.status
                 ? {
@@ -705,7 +615,7 @@ function WorkspaceApp({
                   }
                 : undefined
             }
-            onToggleChanges={openChangesTab}
+            onToggleChanges={drawer.showChanges}
             onOverviewOpen={() => void gitChanges.refresh()}
           />
           {chat.storageError && (
@@ -750,14 +660,19 @@ function WorkspaceApp({
           )}
         </main>
         <BrowserDrawer
-          open={drawerOpen}
-          tabs={drawerTabs}
-          activeTabId={activeDrawerTabId}
-          sessionEpoch={browserSessionEpoch}
-          onSelectTab={(id) => setActiveDrawerTabId(id)}
-          onNewTab={addBrowserTab}
-          onCloseTab={closeDrawerTab}
-          onClose={() => setDrawerOpen(false)}
+          key={chat.currentId}
+          context={{
+            workspace: workspace.path,
+            threadId: chat.currentRemoteId || null,
+          }}
+          tabStatesRef={drawer.tabStatesRef}
+          open={drawer.open}
+          tabs={drawer.tabs}
+          activeTabId={drawer.activeTabId}
+          onSelectTab={drawer.selectTab}
+          onNewTab={drawer.addTab}
+          onCloseTab={drawer.closeTab}
+          onClose={drawer.hide}
           changesCount={
             gitChanges.status?.isRepo ? gitChanges.status.summary.files : 0
           }
@@ -820,7 +735,7 @@ function WorkspaceApp({
                   entry.id !== target.id,
               ),
             );
-            onForgetChatCompletion(target.workspaceId, target.id);
+            onForgetChat(target.workspaceId, target.id);
             setCatalogRevision((revision) => revision + 1);
             try {
               const key = `grimoire.pi.activeThread.${target.workspaceId}`;
