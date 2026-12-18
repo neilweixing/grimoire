@@ -40,7 +40,13 @@ export type DesktopUpdateBridge = {
   command(command: DesktopUpdateCommand): Promise<DesktopUpdateState>;
   onState(listener: (state: DesktopUpdateState) => void): () => void;
 };
+export type BrowserLayout = {
+  open: boolean;
+  tabs: string[];
+  activeTabId: string | null;
+};
 export type BrowserState = {
+  layout?: BrowserLayout & { urls: Record<string, string> };
   tabId?: string;
   url: string;
   title: string;
@@ -62,9 +68,11 @@ export type BrowserCommand = {
     | "bounds"
     | "settings"
     | "bind"
+    | "save-layout"
     | "select-tab"
     | "close-tab";
   tabId?: string;
+  layout?: BrowserLayout;
   context?: { workspace: string; threadId: string | null };
   ignoreCertificateErrors?: boolean;
   url?: string;

@@ -142,3 +142,46 @@ it("does not select a tab in the previous desktop session if binding fails", asy
   await click(".browser-drawer-close");
   expect(drawer()).toBeNull();
 });
+
+it("restores a saved layout on a fresh mount before saving any defaults", async () => {
+  const layout = {
+    open: true,
+    tabs: ["main", "tab-2"],
+    activeTabId: "tab-2",
+    urls: { "tab-2": "https://example.test/" },
+  };
+  const command = vi.fn(async (cmd: BrowserCommand) => ({
+    tabId: cmd.tabId ?? "main",
+    url: cmd.tabId === "tab-2" ? layout.urls["tab-2"] : "",
+    title: "",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: false,
+    errorCode: "",
+    ignoreCertificateErrors: false,
+    layout: cmd.action === "bind" ? layout : undefined,
+  }));
+  window.grimoireDesktop = {
+    browser: { command, onState: () => () => {}, onOpen: () => () => {} },
+  };
+  await renderChat("saved");
+  expect(tabs()).toHaveLength(2);
+  expect(tabs()[1]!.getAttribute("aria-selected")).toBe("true");
+  expect(command).toHaveBeenCalledWith({
+    action: "select-tab",
+    tabId: "tab-2",
+  });
+  expect(
+    command.mock.calls.some(
+      ([c]) => c.action === "save-layout" && !c.layout?.tabs.length,
+    ),
+  ).toBe(false);
+  await click(".browser-drawer-close");
+  expect(command).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "save-layout",
+      layout: { open: false, tabs: layout.tabs, activeTabId: "tab-2" },
+    }),
+  );
+});

@@ -10,7 +10,11 @@ const { createBrowserSessions } = require("./browser-sessions.cjs");
 const { BrowserPreferences } = require("./browser-preferences.cjs");
 const { createBrowserAutomation } = require("./browser-tools.cjs");
 const { createBrowserDiagnostics } = require("./browser-diagnostics.cjs");
-const { createBrowserData, validateContext } = require("./browser-data.cjs");
+const {
+  createBrowserData,
+  createDrawerStore,
+  validateContext,
+} = require("./browser-data.cjs");
 
 const DEFAULT_TAB_ID = "main";
 
@@ -43,6 +47,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
     session,
     dataPath: app.getPath("sessionData"),
   });
+  const drawers = createDrawerStore(app.getPath("sessionData"));
   let requestedVisible = false;
   let bounds;
   let pages;
@@ -118,6 +123,15 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
     const tabs = new Map();
     const diagnosticsByContentsId = new Map();
     let activeTabId = DEFAULT_TAB_ID;
+    let layout = drawers.load(binding);
+    const pendingUrls = new Map(Object.entries(layout?.urls ?? {}));
+    const saveLayout = (next) => {
+      layout = drawers.save(
+        binding,
+        next,
+        (id) => pendingUrls.get(id) ?? tabs.get(id)?.state.url,
+      );
+    };
     const denyDownload = (event) => event.preventDefault();
     const detachSessionListeners = (targetSession) => {
       if (!targetSession) return;
@@ -208,6 +222,15 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         };
       }
       if (
+        layout?.tabs.includes(tab.id) &&
+        !pendingUrls.has(tab.id) &&
+        (layout.urls[tab.id] ?? "") !== tab.state.url
+      ) {
+        try {
+          saveLayout(layout);
+        } catch {}
+      }
+      if (
         pages.active() === page &&
         !window.isDestroyed() &&
         !window.webContents.isDestroyed()
@@ -253,6 +276,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
     };
 
     const clearTab = (id = activeTabId) => {
+      pendingUrls.delete(id);
       const tab = ensureTab(id);
       if (tab.view) {
         const old = tab.view;
@@ -272,6 +296,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
 
     const navigateTab = (value, id = activeTabId) => {
       const url = browserUrl(value);
+      pendingUrls.delete(id);
       const tab = ensureTab(id);
       if (!tab.view) {
         browserSession ??= configureSession();
@@ -365,12 +390,15 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       const targetId = normalizeTabId(id) || DEFAULT_TAB_ID;
       activeTabId = targetId;
       const tab = ensureTab(targetId);
+      if (!tab.view && pendingUrls.has(targetId))
+        return navigateTab(pendingUrls.get(targetId), targetId);
       position();
       return publishTab(tab);
     };
 
     const closeTab = (id) => {
       const targetId = normalizeTabId(id) || activeTabId;
+      pendingUrls.delete(targetId);
       const tab = tabs.get(targetId);
       if (tab?.view) {
         const old = tab.view;
@@ -459,6 +487,18 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       clear,
       clearTab,
       selectTab,
+      get layout() {
+        return layout;
+      },
+      saveLayout(context, next) {
+        if (
+          context?.workspace !== binding.workspace ||
+          context?.threadId !== binding.threadId
+        )
+          throw new Error("The browser context changed.");
+        if (!layout && next?.tabs?.length === 0) return;
+        saveLayout(next);
+      },
       closeTab,
       activeTab,
       getTab: ensureTab,
@@ -530,8 +570,11 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       case "bind": {
         const selected = pages.bind(command.context);
         for (const entry of pages.values()) entry.position();
-        return selected.publish();
+        return { ...selected.publish(), layout: selected.layout };
       }
+      case "save-layout":
+        page.saveLayout(command.context, command.layout);
+        return page.state;
       case "select-tab":
         return page.selectTab(tabId);
       case "close-tab":
@@ -612,6 +655,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       const restore = await pages.remove(context);
       try {
         await data.clear(context);
+        drawers.clear(context);
       } catch (error) {
         restore();
         current().publish();

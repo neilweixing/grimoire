@@ -231,3 +231,75 @@ function createBrowserData({
   };
 }
 module.exports = { browserPartition, createBrowserData, validateContext };
+
+function createDrawerStore(root) {
+  const hash = (text) => createHash("sha256").update(text).digest("hex");
+  const folder = ({ workspace }) =>
+    join(root, "browser-drawers", hash(workspace));
+  const file = (context) =>
+    join(folder(context), hash(context.threadId) + ".json");
+  const snapshot = (layout, urlFor) => {
+    const { open, tabs, activeTabId } = layout;
+    if (
+      typeof open !== "boolean" ||
+      !Array.isArray(tabs) ||
+      tabs.some(
+        (id) =>
+          typeof id !== "string" ||
+          !/^(main|changes|tab-[a-zA-Z0-9-]{1,100})$/.test(id),
+      ) ||
+      new Set(tabs).size !== tabs.length ||
+      (tabs.length ? !tabs.includes(activeTabId) : activeTabId !== null)
+    )
+      throw new Error("Invalid drawer layout.");
+    const urls = {};
+    for (const id of tabs) {
+      if (id === "changes") continue;
+      const value = urlFor(id);
+      if (!value || typeof value !== "string" || value.length > 8192) continue;
+      try {
+        const url = new URL(value);
+        if (
+          ["https:", "http:"].includes(url.protocol) &&
+          !url.username &&
+          !url.password
+        )
+          urls[id] = url.href;
+      } catch {}
+    }
+    return { open, tabs, activeTabId, urls };
+  };
+  const clear = (context) => {
+    if (context.threadId === undefined)
+      rmSync(folder(context), { recursive: true, force: true });
+    else if (context.threadId) rmSync(file(context), { force: true });
+  };
+  return {
+    clear,
+    load(context) {
+      if (!context.workspace || !context.threadId) return;
+      try {
+        const saved = JSON.parse(readFileSync(file(context), "utf8"));
+        return snapshot(saved, (id) => saved.urls?.[id]);
+      } catch {
+        return undefined;
+      }
+    },
+    save(context, layout, urlFor) {
+      const next = snapshot(layout, urlFor);
+      if (!context.workspace || !context.threadId) return;
+      if (!next.tabs.length) return clear(context);
+      mkdirSync(folder(context), { recursive: true, mode: 0o700 });
+      const target = file(context);
+      const temp = target + "." + randomUUID() + ".tmp";
+      try {
+        writeFileSync(temp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
+        renameSync(temp, target);
+      } finally {
+        rmSync(temp, { force: true });
+      }
+      return next;
+    },
+  };
+}
+module.exports.createDrawerStore = createDrawerStore;

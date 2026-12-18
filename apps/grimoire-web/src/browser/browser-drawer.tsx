@@ -1,4 +1,8 @@
-import type { BrowserState, BrowserCommand } from "@grimoire/core";
+import type {
+  BrowserLayout,
+  BrowserState,
+  BrowserCommand,
+} from "@grimoire/core";
 import {
   useCallback,
   useEffect,
@@ -172,6 +176,7 @@ export function BrowserDrawer({
   activeTabId: controlledActiveTabId,
   context,
   tabStatesRef,
+  onRestoreLayout,
   onSelectTab,
   onNewTab,
   onCloseTab,
@@ -183,6 +188,7 @@ export function BrowserDrawer({
   tabs?: WorkbenchTab[];
   activeTabId?: string | null;
   context?: BrowserCommand["context"];
+  onRestoreLayout?: (layout: BrowserLayout) => void;
   tabStatesRef?: RefObject<Record<string, BrowserState>>;
   onSelectTab?: (id: string) => void;
   onNewTab?: () => void;
@@ -332,7 +338,21 @@ export function BrowserDrawer({
         if (!active) return;
         unsubscribe = bridge.onState(update);
         setBound(binding);
-        update(next);
+        const { layout, ...state } = next;
+        if (layout && onRestoreLayout) {
+          onRestoreLayout(layout);
+          for (const [id, url] of Object.entries(layout.urls)) {
+            if (!tabStatesRef?.current[id]?.url) {
+              setTabState(id, {
+                ...empty,
+                tabId: id,
+                url,
+                title: new URL(url).hostname,
+              });
+            }
+          }
+        }
+        if (state.url || !layout?.urls[state.tabId || "main"]) update(state);
       })
       .catch(() => {
         if (active && binding) setBound(null);
@@ -342,7 +362,30 @@ export function BrowserDrawer({
       unsubscribe?.();
       void bridge.command({ action: "bounds", visible: false }).catch(() => {});
     };
-  }, [bridge, workspace, threadId, bindAttempt, setTabState]);
+  }, [
+    bridge,
+    workspace,
+    threadId,
+    bindAttempt,
+    setTabState,
+    onRestoreLayout,
+    tabStatesRef,
+  ]);
+
+  useEffect(() => {
+    if (!bridge || !ready || !bound || !controlledTabs) return;
+    void bridge
+      .command({
+        action: "save-layout",
+        context: bound,
+        layout: {
+          open,
+          tabs: controlledTabs.map((tab) => tab.id),
+          activeTabId: controlledActiveTabId ?? null,
+        },
+      })
+      .catch(() => {});
+  }, [bridge, ready, bound, open, controlledTabs, controlledActiveTabId]);
 
   useEffect(() => {
     if (!bridge || !ready || !open || !activeBrowserTabId) return;
