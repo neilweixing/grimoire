@@ -149,12 +149,24 @@ it("sends without waiting for the title and reloads authoritative titles without
         </I18nProvider>,
       ),
     );
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        metadata: { id: "thread", status: "idle" },
+        messages: [],
+      }),
+    );
+    await act(async () => {
+      await chat!.client.createThread({});
+    });
+    const created = chat!.conversations[0]?.createdAt;
+    expect(created).toEqual(expect.any(String));
     expect(chat!.isRunning).toBe(false);
     await act(async () => {
       running = true;
       notify();
     });
     expect(chat!.isRunning).toBe(true);
+    expect(chat!.conversations[0]?.createdAt).toBe(created);
     await act(async () => {
       running = false;
       notify();

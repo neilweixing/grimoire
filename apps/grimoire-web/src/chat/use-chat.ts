@@ -59,6 +59,9 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
       content: string;
     }[]
   >([]);
+  const [localCreationTimes, setLocalCreationTimes] = useState<
+    Record<string, string>
+  >({});
   const client = useMemo<PiClient>(() => {
     const remote = createGrimoirePiClient(
       createPiHttpClient({
@@ -104,6 +107,13 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
       })());
     return {
       ...remote,
+      createThread: async (input) => {
+        const snapshot = await remote.createThread(input);
+        const { id, createdAt } = snapshot.metadata;
+        const timestamp = createdAt ?? new Date().toISOString();
+        setLocalCreationTimes((previous) => ({ ...previous, [id]: timestamp }));
+        return snapshot;
+      },
       sendMessage: async (threadId, input) => {
         const owner = runtimeRef.current;
         await window.grimoireDesktop?.browser.command({
@@ -245,6 +255,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     conversations: list.threadIds.map((id) => ({
       id,
       remoteId: list.threadItems[id]?.remoteId ?? id,
+      createdAt: localCreationTimes[list.threadItems[id]?.remoteId ?? id],
       title: list.threadItems[id]?.title || "",
     })),
     createChat: () => report(runtime.threads.switchToNewThread()),

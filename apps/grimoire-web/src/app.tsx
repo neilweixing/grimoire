@@ -44,6 +44,7 @@ import {
   WorkspacePicker,
 } from "./workspaces/workspace";
 import { workspaceApi } from "./workspaces/api";
+import { visibleChatTitle } from "./workspaces/chat-title";
 import { type Workspace, type WorkspaceChat } from "./workspaces/types";
 
 export function App() {
@@ -285,14 +286,14 @@ function WorkspaceApp({
             Array<{
               id: string;
               title?: string;
-              updatedAt?: string;
+              createdAt?: string;
               status?: string;
             }>
           >(entry.id, "/pi/threads", { signal: controller.signal });
           return threads.map((thread) => ({
             id: thread.id,
             title: thread.title || "",
-            updatedAt: thread.updatedAt,
+            createdAt: thread.createdAt,
             running: thread.status === "running",
             workspaceId: entry.id,
           }));
@@ -367,14 +368,30 @@ function WorkspaceApp({
                 entry.workspaceId === workspace.id &&
                 entry.id === conversation.remoteId,
             )?.running,
-      updatedAt:
-        catalog.find((entry) => entry.id === conversation.remoteId)
-          ?.updatedAt ?? new Date().toISOString(),
+      createdAt:
+        catalog.find(
+          (entry) =>
+            entry.workspaceId === workspace.id &&
+            entry.id === conversation.remoteId,
+        )?.createdAt ?? conversation.createdAt,
     })),
   ];
   const activeChatKey = chat.currentRemoteId
     ? chatKey(workspace.id, chat.currentRemoteId)
     : undefined;
+  const currentChatTitle =
+    visibleChatTitle(
+      chat.conversations.find(
+        (conversation) => conversation.remoteId === chat.currentRemoteId,
+      )?.title,
+    ) ||
+    visibleChatTitle(
+      catalog.find(
+        (entry) =>
+          entry.workspaceId === workspace.id &&
+          entry.id === chat.currentRemoteId,
+      )?.title,
+    );
   const completionSignature = JSON.stringify([
     activeChatKey,
     !pluginsOpen,
@@ -388,7 +405,7 @@ function WorkspaceApp({
     completed: completedChats.has(chatKey(entry.workspaceId, entry.id)),
   }));
   const recent = [...allChats]
-    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
     .slice(0, 30);
   const [settings, setSettings] = useState<ProviderSettings>({
     providers: [],
@@ -617,6 +634,7 @@ function WorkspaceApp({
             }
             onToggleChanges={drawer.showChanges}
             onOverviewOpen={() => void gitChanges.refresh()}
+            title={pluginsOpen ? undefined : currentChatTitle}
           />
           {chat.storageError && (
             <div

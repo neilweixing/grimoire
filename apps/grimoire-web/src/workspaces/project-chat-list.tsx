@@ -21,7 +21,7 @@ export function ProjectChatList({
   const [showAll, setShowAll] = useState(false);
   const listId = useId();
   const ordered = [...chats].sort((a, b) =>
-    (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
+    (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
   );
   const visible = showAll ? ordered : ordered.slice(0, 5);
   return (
