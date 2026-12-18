@@ -15,6 +15,7 @@ import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthr
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   isCodexProvider,
+  modelDisplayName,
   type ChatMessage,
   type ThinkingLevel,
 } from "@grimoire/core";
@@ -71,7 +72,7 @@ export function providerRuntime(
   const model: Model<Api> = {
     ...(known ?? demoModel),
     id: provider.model,
-    name: provider.model,
+    name: modelDisplayName(provider, provider.model),
     provider: provider.id,
     api,
     reasoning: modelThinkingLevels(provider).some((level) => level !== "off"),

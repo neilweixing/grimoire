@@ -892,14 +892,12 @@ export function ChatThread({
   settings,
   onSelectModel,
   modelPending,
-  onConfigureModel,
   ensureThread,
 }: {
   isDemo: boolean;
   settings: ProviderSettings;
   onSelectModel: (providerId: string, model: string) => Promise<void>;
   modelPending: boolean;
-  onConfigureModel: () => void;
   ensureThread: () => Promise<string>;
 }) {
   const { t } = useI18n();
@@ -1094,7 +1092,6 @@ export function ChatThread({
                       await extras.setModel({ provider, modelId });
                       await onSelectModel(provider, modelId);
                     }}
-                    onConfigureModel={onConfigureModel}
                     pending={modelPending}
                   />
                   <ComposerSendControls disabled={sendDisabled} />

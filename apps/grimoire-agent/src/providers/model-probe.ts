@@ -1,6 +1,7 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   thinkingLevelSchema,
+  type ModelConnectionTestResult,
   type ModelProbeResult,
   type ThinkingLevel,
 } from "@grimoire/core";
@@ -161,4 +162,114 @@ export async function probeModel(
     });
   }
   return result;
+}
+
+export async function testModelConnection(
+  provider: StoredProvider,
+  signal?: AbortSignal,
+  authRuntime?: ModelRuntime,
+): Promise<ModelConnectionTestResult> {
+  const started = performance.now();
+  const timeout = AbortSignal.timeout(15_000);
+  const requestSignal = AbortSignal.any([...(signal ? [signal] : []), timeout]);
+  let httpStatus: number | undefined;
+  let message: AssistantMessage | undefined;
+  let errorText = "";
+  try {
+    const { model, streamFn } = providerRuntime(
+      provider,
+      "en",
+      "off",
+      undefined,
+      authRuntime,
+    );
+    const stream = await streamFn(
+      { ...model, maxTokens: Math.min(model.maxTokens, 2048) },
+      normalizeContext({
+        messages: [
+          {
+            role: "user",
+            content: "Reply with OK.",
+            timestamp: Date.now(),
+          },
+        ],
+      }),
+      {
+        signal: requestSignal,
+        maxTokens: 16,
+        timeoutMs: 15_000,
+        maxRetries: 0,
+        transport: "sse",
+        disableContinuation: true,
+        onResponse: (response) => {
+          httpStatus = response.status;
+        },
+      },
+    );
+    message = await stream.result();
+    errorText = message.errorMessage ?? "";
+  } catch (error) {
+    errorText = error instanceof Error ? error.message : "";
+  }
+  signal?.throwIfAborted();
+  // OAuth token-endpoint failures can contain a 4xx status that is not the
+  // model request's status; keep it out of httpStatus and classify as auth.
+  const authenticationFailure = isAuthenticationError(errorText);
+  if (!authenticationFailure)
+    httpStatus ??= Number(errorText.match(/\b([45]\d{2})\b/)?.[1]) || undefined;
+  const failed =
+    !message ||
+    message.stopReason === "error" ||
+    message.stopReason === "aborted" ||
+    Boolean(httpStatus && httpStatus >= 400);
+  const latencyMs = Math.round(performance.now() - started);
+  if (!failed) return { ok: true, latencyMs };
+  let reason: ModelConnectionTestResult["reason"] = "requestFailed";
+  if (timeout.aborted) reason = "timeout";
+  else if (httpStatus === 401 || httpStatus === 403) reason = "authentication";
+  else if (httpStatus === 429) reason = "rateLimited";
+  else if (httpStatus === 404) reason = "modelNotFound";
+  else if (
+    !httpStatus &&
+    provider.kind === "native" &&
+    !provider.apiKey &&
+    (await missingStoredCredentials(
+      provider.nativeProvider,
+      authRuntime,
+      errorText,
+    ))
+  )
+    reason = "authentication";
+  return {
+    ok: false,
+    latencyMs,
+    reason,
+    ...(httpStatus ? { httpStatus } : {}),
+  };
+}
+
+const authenticationErrorPattern =
+  /Provider is not configured|OAuth refresh (?:failed|returned)|OAuth auth derivation failed|token refresh failed|invalid_grant/i;
+
+function isAuthenticationError(message: string): boolean {
+  return authenticationErrorPattern.test(message);
+}
+
+// The runtime's auth snapshot is not refreshed on startup (refreshOnCreate: false),
+// so read the fresh credential store instead of trusting getProviderAuthStatus().
+async function missingStoredCredentials(
+  nativeProvider: string | undefined,
+  authRuntime: ModelRuntime | undefined,
+  errorText: string,
+): Promise<boolean> {
+  if (isAuthenticationError(errorText)) return true;
+  if (!nativeProvider || !authRuntime) return false;
+  try {
+    const credentials = await authRuntime.listCredentials();
+    return !credentials.some(
+      (credential) => credential.providerId === nativeProvider,
+    );
+  } catch {
+    return false;
+  }
 }

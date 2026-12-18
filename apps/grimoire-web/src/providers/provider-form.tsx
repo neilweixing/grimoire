@@ -4,6 +4,7 @@ import {
   LoaderCircle,
   RefreshCw,
   FlaskConical,
+  Plug,
   Trash2,
   X,
 } from "lucide-react";
@@ -11,7 +12,9 @@ import {
   thinkingLevelSchema,
   isCodexProvider,
   configuredModelIds,
+  modelDisplayName,
   type ModelCapabilities,
+  type ModelConnectionTestResult,
   type ModelProbeResult,
   type ProviderCatalog,
   type ProviderInput,
@@ -26,6 +29,43 @@ import { Select } from "../shared/ui/select";
 import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
 import { levelLabels } from "./model-picker";
+
+export function formatLatency(milliseconds: number) {
+  return milliseconds < 1000
+    ? `${Math.max(1, Math.round(milliseconds))} ms`
+    : `${(milliseconds / 1000).toFixed(1)} s`;
+}
+
+export function connectionTestReason(
+  reason?: ModelConnectionTestResult["reason"],
+):
+  | "connectionTestAuthentication"
+  | "connectionTestRateLimited"
+  | "connectionTestTimeout"
+  | "connectionTestModelNotFound"
+  | "connectionTestRequestFailed" {
+  switch (reason) {
+    case "authentication":
+      return "connectionTestAuthentication";
+    case "rateLimited":
+      return "connectionTestRateLimited";
+    case "timeout":
+      return "connectionTestTimeout";
+    case "modelNotFound":
+      return "connectionTestModelNotFound";
+    default:
+      return "connectionTestRequestFailed";
+  }
+}
+
+function cleanModelNames(names?: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(names ?? {}).flatMap(([model, name]) => {
+      const trimmed = name.trim();
+      return trimmed && trimmed !== model ? [[model, trimmed]] : [];
+    }),
+  );
+}
 
 export function ProviderForm({
   provider,
@@ -71,6 +111,35 @@ export function ProviderForm({
   const [editingModel, setEditingModel] = useState(provider?.model ?? "");
   const [probeConfirm, setProbeConfirm] = useState(false);
   const [probing, setProbing] = useState(false);
+  const [tests, setTests] = useState<
+    Record<
+      string,
+      {
+        pending: boolean;
+        result?: ModelConnectionTestResult;
+        error?: string;
+      }
+    >
+  >({});
+  const request = useRef<AbortController | null>(null);
+  const testRequests = useRef(new Map<string, AbortController>());
+  const clearTests = (id?: string) => {
+    if (id === undefined) {
+      for (const controller of testRequests.current.values())
+        controller.abort();
+      testRequests.current.clear();
+    } else {
+      testRequests.current.get(id)?.abort();
+      testRequests.current.delete(id);
+    }
+    setTests((value) => {
+      if (id === undefined) return {};
+      if (!(id in value)) return value;
+      const next = { ...value };
+      delete next[id];
+      return next;
+    });
+  };
   const configured = form.model ? configuredModelIds(form) : [];
   const addModel = (id: string) => {
     setForm((value) => ({
@@ -87,13 +156,17 @@ export function ProviderForm({
     setForm((value) => {
       const modelOverrides = { ...value.modelOverrides };
       delete modelOverrides[id];
+      const modelNames = { ...value.modelNames };
+      delete modelNames[id];
       return {
         ...value,
         model: value.model === id ? (remaining[0] ?? "") : value.model,
         models: remaining,
         modelOverrides,
+        modelNames,
       };
     });
+    clearTests(id);
     if (editingModel === id) setEditingModel(remaining[0] ?? "");
   };
   const [catalog, setCatalog] = useState<ProviderCatalog["providers"]>([]);
@@ -101,7 +174,6 @@ export function ProviderForm({
   const [loading, setLoading] = useState(true);
   const [discovering, setDiscovering] = useState(false);
   const [error, setError] = useState("");
-  const request = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     void api<ProviderCatalog>("/providers/catalog", {
@@ -121,6 +193,9 @@ export function ProviderForm({
     return () => {
       controller.abort();
       request.current?.abort();
+      for (const pendingTest of testRequests.current.values())
+        pendingTest.abort();
+      testRequests.current.clear();
     };
   }, []);
   const native = form.kind === "native";
@@ -157,10 +232,54 @@ export function ProviderForm({
     request.current?.abort();
     setRemote([]);
     setError("");
+    clearTests();
     setAuthenticated(false);
     setAuthBusy(false);
     setForm(input);
     setEditingModel(input.model);
+  };
+  const setModelName = (id: string, name: string) =>
+    setForm((value) => ({
+      ...value,
+      modelNames: { ...value.modelNames, [id]: name },
+    }));
+  const cleanProvider = (value: ProviderInput) => {
+    const { modelNames: _ignored, ...rest } = value;
+    const modelNames = cleanModelNames(value.modelNames);
+    return Object.keys(modelNames).length ? { ...rest, modelNames } : rest;
+  };
+  const testConnection = async (id: string) => {
+    testRequests.current.get(id)?.abort();
+    const controller = new AbortController();
+    testRequests.current.set(id, controller);
+    setTests((value) => ({ ...value, [id]: { pending: true } }));
+    try {
+      const result = await api<ModelConnectionTestResult>("/providers/test", {
+        method: "POST",
+        signal: controller.signal,
+        body: JSON.stringify({
+          id: provider?.id,
+          provider: { ...cleanProvider(form), model: id },
+        }),
+      });
+      if (controller.signal.aborted) return;
+      setTests((value) => ({ ...value, [id]: { pending: false, result } }));
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setTests((value) => ({
+        ...value,
+        [id]: {
+          pending: false,
+          error:
+            cause instanceof Error
+              ? cause.message
+              : t("connectionTestUnavailable"),
+        },
+      }));
+    } finally {
+      if (testRequests.current.get(id) === controller)
+        testRequests.current.delete(id);
+    }
   };
   const discover = async () => {
     request.current?.abort();
@@ -174,7 +293,10 @@ export function ProviderForm({
         signal: controller.signal,
         body: JSON.stringify({
           id: provider?.id,
-          provider: { ...form, models: form.model ? form.models : undefined },
+          provider: {
+            ...cleanProvider(form),
+            models: form.model ? form.models : undefined,
+          },
         }),
       });
       if (controller.signal.aborted) return;
@@ -216,7 +338,7 @@ export function ProviderForm({
         signal: controller.signal,
         body: JSON.stringify({
           id: provider?.id,
-          provider: { ...form, model: editingModel },
+          provider: { ...cleanProvider(form), model: editingModel },
         }),
       });
       if (!controller.signal.aborted) {
@@ -251,7 +373,7 @@ export function ProviderForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (codex && (!authenticated || authBusy)) return;
-    void onSave(form);
+    void onSave(cleanProvider(form));
   };
   const levels = override.thinkingLevels ??
     automatic?.thinkingLevels ?? ["off"];
@@ -436,7 +558,10 @@ export function ProviderForm({
           )}
           {codex ? (
             <CodexLogin
-              onAuthenticated={setAuthenticated}
+              onAuthenticated={(signedIn) => {
+                clearTests();
+                setAuthenticated(signedIn);
+              }}
               onBusyChange={setAuthBusy}
             />
           ) : (
@@ -456,9 +581,10 @@ export function ProviderForm({
                     ? t("keepKey")
                     : t("apiKey")
                 }
-                onChange={(event) =>
-                  setForm({ ...form, apiKey: event.target.value })
-                }
+                onChange={(event) => {
+                  clearTests();
+                  setForm({ ...form, apiKey: event.target.value });
+                }}
               />
             </label>
           )}
@@ -512,50 +638,115 @@ export function ProviderForm({
             className={"configured-models grid gap-[4px] mt-[16px]"}
             aria-label={t("configuredModels")}
           >
-            {configured.map((id) => (
-              <div
-                className={
-                  "configured-model-row flex items-center gap-[8px] min-w-0 pt-[4px] pr-[8px] pb-[4px] pl-[8px] [border:1px_solid_var(--border)] rounded-[8px] [&:has(.configured-model-name[aria-pressed=true])]:bg-accent-soft"
-                }
-                key={id}
-              >
-                <button
-                  type="button"
+            {configured.map((id) => {
+              const name = modelDisplayName(form, id);
+              const test = tests[id];
+              return (
+                <div
                   className={
-                    "configured-model-name flex-1 min-w-0 text-left [border:0] bg-transparent pt-[8px] pr-0 pb-[8px] pl-0 text-[13px] leading-[20px] text-ink [&_span]:block [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap"
+                    "configured-model min-w-0 [border:1px_solid_var(--border)] rounded-[8px] overflow-hidden"
                   }
-                  aria-pressed={editingModel === id}
-                  onClick={() => {
-                    setEditingModel(id);
-                  }}
-                  title={id}
+                  key={id}
                 >
-                  <span>{id}</span>
-                </button>
-                <button
-                  type="button"
-                  className={
-                    "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 configured-model-default shrink-0 text-[12px]"
-                  }
-                  aria-label={`${t("setDefaultModel")}: ${id}`}
-                  aria-pressed={form.model === id}
-                  onClick={() => setForm({ ...form, model: id })}
-                >
-                  {form.model === id && <Check size={14} />}
-                  {t(form.model === id ? "defaultModel" : "setDefaultModel")}
-                </button>
-                <button
-                  type="button"
-                  className={
-                    "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-                  }
-                  aria-label={`${t("removeModel")}: ${id}`}
-                  onClick={() => removeModel(id)}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            ))}
+                  <div
+                    className={
+                      "configured-model-row flex items-center gap-[8px] min-w-0 pt-[4px] pr-[8px] pb-[4px] pl-[8px] [&:has(.configured-model-name[aria-pressed=true])]:bg-accent-soft"
+                    }
+                  >
+                    <button
+                      type="button"
+                      className={
+                        "configured-model-name flex-1 min-w-0 text-left [border:0] bg-transparent pt-[8px] pr-0 pb-[8px] pl-0 text-[13px] leading-[20px] text-ink [&_span]:block [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap"
+                      }
+                      aria-pressed={editingModel === id}
+                      onClick={() => {
+                        setEditingModel(id);
+                      }}
+                      title={name === id ? id : `${name} · ${id}`}
+                    >
+                      <span>{name}</span>
+                      {name !== id && (
+                        <span
+                          className={"text-[12px] leading-[18px] text-text"}
+                        >
+                          {id}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                      }
+                      disabled={
+                        test?.pending ||
+                        (!native && !form.baseUrl) ||
+                        (codex && (!authenticated || authBusy))
+                      }
+                      aria-label={`${t("testConnection")}: ${name}`}
+                      title={t("testConnection")}
+                      onClick={() => void testConnection(id)}
+                    >
+                      {test?.pending ? (
+                        <LoaderCircle
+                          size={16}
+                          className={"spin animate-grimoire-spin"}
+                        />
+                      ) : (
+                        <Plug size={16} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        "text-button inline-flex items-center justify-center gap-[6px] leading-[20px] align-middle whitespace-nowrap bg-transparent text-ink pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0 configured-model-default shrink-0 text-[12px]"
+                      }
+                      aria-label={`${t("setDefaultModel")}: ${id}`}
+                      aria-pressed={form.model === id}
+                      onClick={() => setForm({ ...form, model: id })}
+                    >
+                      {form.model === id && <Check size={14} />}
+                      {t(
+                        form.model === id ? "defaultModel" : "setDefaultModel",
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                      }
+                      aria-label={`${t("removeModel")}: ${id}`}
+                      onClick={() => removeModel(id)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                  {test && !test.pending && (test.result || test.error) && (
+                    <p
+                      className={
+                        "connection-test-result mt-0 mr-0 mb-0 ml-0 pt-[6px] pr-[8px] pb-[8px] pl-[8px] text-[12px] leading-[18px] [border-top:1px_solid_var(--border)] " +
+                        (test.result?.ok
+                          ? "text-text"
+                          : "[color:var(--theme-danger,_#a05f45)]")
+                      }
+                      role={test.result?.ok ? "status" : "alert"}
+                    >
+                      {test.result?.ok
+                        ? t("connectionTestSuccess").replace(
+                            "{duration}",
+                            formatLatency(test.result.latencyMs),
+                          )
+                        : test.result
+                          ? t("connectionTestFailed").replace(
+                              "{reason}",
+                              t(connectionTestReason(test.result.reason)),
+                            )
+                          : test.error}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
         {editingModel && (
@@ -565,13 +756,6 @@ export function ProviderForm({
             }
             aria-label={`${t("modelCapabilities")}: ${editingModel}`}
           >
-            <p
-              className={
-                "capability-model-id [overflow-wrap:anywhere] mt-0 mr-0 mb-[8px] ml-0 text-[12px] leading-[18px] text-text"
-              }
-            >
-              {editingModel}
-            </p>
             <div
               className={
                 "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-semibold [&_h4]:text-[16px] [&_h4]:leading-[24px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
@@ -607,6 +791,32 @@ export function ProviderForm({
                 "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:text-ink [&_input]:text-[12px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[12px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
               }
             >
+              <label>
+                {t("modelDisplayName")}
+                <input
+                  maxLength={80}
+                  value={
+                    form.modelNames &&
+                    Object.hasOwn(form.modelNames, editingModel)
+                      ? form.modelNames[editingModel]
+                      : editingModel
+                  }
+                  placeholder={editingModel}
+                  onChange={(event) =>
+                    setModelName(editingModel, event.target.value)
+                  }
+                />
+              </label>
+              <label>
+                {t("modelId")}
+                <input
+                  readOnly
+                  value={editingModel}
+                  className={
+                    "capability-model-id [color:var(--theme-text,_#77716a)]"
+                  }
+                />
+              </label>
               <label>
                 {t("contextWindowSize")}
                 <input
