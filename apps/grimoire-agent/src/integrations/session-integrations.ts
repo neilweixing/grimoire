@@ -20,6 +20,7 @@ export class SessionIntegrations {
       idle: () => boolean;
       model: () => ExtensionContext["model"];
       skills: () => string;
+      agents: () => string;
       checkpoint: () => void;
     }
   >();
@@ -38,6 +39,7 @@ export class SessionIntegrations {
   attach(
     pi: ExtensionAPI,
     getSkills: () => string,
+    getAgents: () => string,
     toolNames: string[],
     isCurrent = () => true,
   ) {
@@ -72,6 +74,7 @@ export class SessionIntegrations {
         idle: () => ctx.isIdle(),
         model: () => ctx.model,
         skills: getSkills,
+        agents: getAgents,
         checkpoint: () => {
           // Pi defers files for empty chats. Preserve their native entries before
           // replacing an idle host so its original session ID can be reopened.

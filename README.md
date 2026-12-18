@@ -72,6 +72,8 @@ Installing and enabling Memory authorizes its tools, including `scratchpad`, to 
 
 Project registration is stored in `~/.grimoire/workspaces.json`, and each project keeps its chats and runtime state under `~/.grimoire/workspaces/<id>/`. Previous chat data under `pi/` is not migrated automatically.
 
+You can add global instructions shared by every project in `~/.grimoire/AGENTS.md` (`%USERPROFILE%\.grimoire\AGENTS.md` on Windows). Project and parent folders' `AGENTS.md` files are not loaded automatically. Edits apply on the next message in idle chats; running tasks keep their current instructions until the next turn.
+
 Deleting a project from Grimoire removes its chats and application data while keeping the local source folder.
 
 ## Run from source
