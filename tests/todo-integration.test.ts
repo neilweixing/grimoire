@@ -333,7 +333,12 @@ it("does not exempt an external extension tool named todo", async () => {
       handlers.set(event, handler);
     },
   };
-  sessionIntegrations.attach(fakePi as never, () => "[]", ["read"]);
+  sessionIntegrations.attach(
+    fakePi as never,
+    () => "[]",
+    () => "missing",
+    ["read"],
+  );
   const toolCall = handlers.get("tool_call")!;
 
   const workspaceDenied = await toolCall(

@@ -257,6 +257,8 @@ export class WorkspaceRegistry {
         integrationsUpdating: () => this.updatingIntegrations,
         workspace: entry.path,
         executor: id === "default" ? this.options.executor : undefined,
+        globalAgentsFile:
+          this.options.globalAgentsFile ?? join(this.dataDir, "AGENTS.md"),
         dataDir: join(this.dataDir, "workspaces", id),
       });
       this.services.set(id, service);

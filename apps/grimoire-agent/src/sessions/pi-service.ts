@@ -67,9 +67,14 @@ import { IntegrationStore } from "../integrations/integrations.js";
 import { AttachmentStore } from "../attachments/attachments.js";
 import { attachTodoExtension } from "../todo/extension.js";
 import { TodoStore } from "../todo/store.js";
+import {
+  readGlobalAgentsFile,
+  resolveGlobalAgentsFile,
+} from "../integrations/global-agents.js";
 
 export type PiServiceOptions = {
   dataDir?: string;
+  globalAgentsFile?: string;
   integrationDir?: string;
   workspace?: string;
   globalSkillRoot?: string;
@@ -116,6 +121,7 @@ export class PiService {
   private readonly fullExecutor: SandboxExecutor;
   private readonly agentDir: string;
   private readonly dataDir: string;
+  private readonly globalAgentsFile: string;
   private readonly audit: AuditLog;
   readonly integrations: IntegrationStore;
   readonly skills: SkillCatalog;
@@ -140,6 +146,9 @@ export class PiService {
     private readonly options: PiServiceOptions = {},
   ) {
     this.dataDir = resolve(options.dataDir ?? defaultPiDataDir);
+    this.globalAgentsFile = options.globalAgentsFile
+      ? resolve(options.globalAgentsFile)
+      : resolveGlobalAgentsFile(this.dataDir);
     this.agentDir = join(this.dataDir, "agent");
     this.workspace = resolve(
       options.workspace ??
@@ -235,11 +244,13 @@ export class PiService {
   async integrationSnapshot() {
     await this.skills.scan();
     const runtime = this.sessionIntegrations.snapshot();
+    const globalAgents = readGlobalAgentsFile(this.globalAgentsFile);
     return {
       ...runtime,
       config: this.integrations.config(),
       skills: this.skills.skillSnapshot(),
       diagnostics: [
+        ...(globalAgents.issue ? [globalAgents.issue] : []),
         // Session integrations tag their own origin: builtin plugin extension
         // load failures as "plugins" and MCP registration failures as "mcp";
         // other extension errors stay untagged and show on both tabs.
@@ -275,7 +286,11 @@ export class PiService {
         const selected = await this.skills.scan();
         if (!valid() || this.sessionIntegrations.runtime(threadId) !== runtime)
           return;
-        if (runtime.skills() !== skillSignature(selected.skills))
+        const globalAgents = readGlobalAgentsFile(this.globalAgentsFile);
+        if (
+          runtime.skills() !== skillSignature(selected.skills) ||
+          runtime.agents() !== globalAgents.signature
+        )
           this.sessionIntegrations.markForReload(threadId);
       }
     }
@@ -354,6 +369,7 @@ export class PiService {
     const extension = (
       pi: ExtensionAPI,
       getSkills: () => Skill[],
+      getAgents: () => string,
       isCurrent: () => boolean,
     ) => {
       this.inputSources.attach(pi, isCurrent, getSkills, (id) =>
@@ -362,6 +378,7 @@ export class PiService {
       this.sessionIntegrations.attach(
         pi,
         () => skillSignature(getSkills()),
+        getAgents,
         [...this.tools().map((tool) => tool.name)],
         isCurrent,
       );
@@ -456,6 +473,7 @@ export class PiService {
             cacheWarming: "off",
             enableSkillCommands: true,
           });
+          let loadedAgentsSignature = "missing";
           const resourceLoader: DefaultResourceLoader =
             new DefaultResourceLoader({
               cwd,
@@ -471,6 +489,23 @@ export class PiService {
               noPromptTemplates: true,
               noThemes: true,
               noContextFiles: true,
+              agentsFilesOverride: () => {
+                const globalAgents = readGlobalAgentsFile(
+                  this.globalAgentsFile,
+                );
+                loadedAgentsSignature = globalAgents.signature;
+                return {
+                  agentsFiles:
+                    globalAgents.content === undefined
+                      ? []
+                      : [
+                          {
+                            path: globalAgents.path,
+                            content: globalAgents.content,
+                          },
+                        ],
+                };
+              },
               packageCommandOutput: "capture",
               extensionsOverride: (base) => {
                 if (isCurrent())
@@ -511,6 +546,7 @@ export class PiService {
                   extension(
                     pi,
                     () => resourceLoader.getSkills().skills,
+                    () => loadedAgentsSignature,
                     isCurrent,
                   ),
               ],
