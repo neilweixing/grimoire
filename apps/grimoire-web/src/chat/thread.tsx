@@ -43,6 +43,7 @@ import {
   Square,
   Terminal,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { usePiRuntimeExtras } from "@assistant-ui/react-pi";
 import { userInputSource } from "./pi-client";
@@ -129,12 +130,10 @@ function Welcome() {
 }
 function ToolActivity({
   phase,
-  interrupted,
   durationMs,
   children,
 }: PropsWithChildren<{
   phase: ActivityPhase;
-  interrupted: boolean;
   durationMs?: number;
 }>) {
   const { t, locale } = useI18n();
@@ -145,9 +144,8 @@ function ToolActivity({
     if (previousPhase.current !== phase && phase === "settled") setOpen(false);
     previousPhase.current = phase;
   }, [phase]);
-  const label = interrupted
-    ? t("activityInterrupted")
-    : durationMs !== undefined
+  const label =
+    durationMs !== undefined
       ? t("activityElapsed").replace(
           "{duration}",
           formatActivityDuration(durationMs, locale),
@@ -163,15 +161,11 @@ function ToolActivity({
       }}
     >
       <summary
-        className={
-          interrupted ? "text-[color:var(--theme-danger,_#a3543c)]" : undefined
-        }
         hidden={active}
         aria-hidden={active || undefined}
         aria-label={active ? undefined : label}
         tabIndex={active ? -1 : undefined}
       >
-        {!active && interrupted && <TriangleAlert size={14} />}
         <span className={"activity-label min-w-0"} role="status">
           {!active && label}
         </span>
@@ -320,6 +314,15 @@ function useToolDisclosure(
 const activityFlowClassName =
   "animate-tool-flow bg-[linear-gradient(100deg,var(--text)_46%,var(--activity-shimmer)_50%,var(--text)_54%)] bg-[length:200%_100%] bg-clip-text [-webkit-text-fill-color:transparent] motion-reduce:animate-none";
 
+function toolIssue(
+  status: ToolCallMessagePartProps["status"],
+  isError?: boolean,
+) {
+  if (status.type === "incomplete" && status.reason === "cancelled")
+    return "cancelled";
+  if (isError || status.type === "incomplete") return "failed";
+}
+
 function ToolBatch({
   indices,
   parts,
@@ -361,7 +364,7 @@ function ToolBatch({
             ? Wrench
             : FileText;
   const description = summarizeToolActivity(latest.toolName, latest.args);
-  const failed = latest.isError || latest.status.type === "incomplete";
+  const issue = toolIssue(latest.status, latest.isError);
   const running = latest.status.type === "running";
   const todoAction =
     latest.toolName === "todo"
@@ -369,8 +372,8 @@ function ToolBatch({
       : undefined;
   const action = waiting
     ? t(latest.toolName === "ask_user" ? "waitingForAnswer" : "toolWaiting")
-    : failed
-      ? t("toolFailed")
+    : issue
+      ? t(issue === "cancelled" ? "toolCancelled" : "toolFailed")
       : latest.toolName === "ask_user"
         ? t(running ? "askUser" : "askUserDone")
         : todoAction
@@ -388,19 +391,15 @@ function ToolBatch({
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary
-        className={`flex min-h-8 w-full max-w-[440px] cursor-pointer list-none items-center gap-2 rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden [&>svg]:shrink-0 ${failed ? "text-[color:var(--theme-danger,_#a3543c)]" : ""}`}
-      >
-        {waiting ? (
+      <summary className="flex min-h-8 w-full max-w-[440px] cursor-pointer list-none items-center gap-2 rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden [&>svg]:shrink-0">
+        {waiting || issue === "cancelled" ? (
           <Square size={14} />
-        ) : failed ? (
-          <TriangleAlert size={14} />
         ) : (
           <Icon size={14} />
         )}
         <span
           role={current ? "status" : undefined}
-          className={`min-w-0 truncate ${(current || active) && !waiting && !failed ? activityFlowClassName : ""}`}
+          className={`min-w-0 truncate ${(current || active) && !waiting && !issue ? activityFlowClassName : ""}`}
         >
           {label}
         </span>
@@ -464,22 +463,22 @@ export function ToolCall({
   const { t } = useI18n();
   const [open, setOpen] = useToolDisclosure("tool", [toolCallId]);
   const pending = status.type === "running";
-  const interrupted = isError || status.type === "incomplete";
+  const issue = toolIssue(status, isError);
   const waiting = status.type === "requires-action";
   const presentation = presentToolInput(toolName, args);
   const label = toolLabel(toolName, args, t);
   const stateLabel = pending
     ? t("toolRunning")
-    : interrupted
-      ? t("toolFailed")
+    : issue
+      ? t(issue === "cancelled" ? "toolCancelled" : "toolFailed")
       : waiting
         ? t(toolName === "ask_user" ? "waitingForAnswer" : "toolWaiting")
         : t("toolSuccess");
   const StateIcon = pending
     ? LoaderCircle
-    : interrupted
-      ? TriangleAlert
-      : waiting
+    : issue === "failed"
+      ? X
+      : waiting || issue === "cancelled"
         ? Square
         : Check;
 
@@ -487,22 +486,12 @@ export function ToolCall({
     <details
       className={`tool-call [&_>_summary]:flex [&_>_summary]:list-none [&_>_summary]:items-center [&_>_summary]:gap-[8px] [&_>_summary]:cursor-pointer [&_>_summary]:rounded-[7px] [&_>_summary]:min-h-[32px] [&_>_summary]:pt-[5px] [&_>_summary]:pr-[8px] [&_>_summary]:pb-[5px] [&_>_summary]:pl-[8px] [&_>_summary:hover]:bg-accent-soft [&_>_summary:focus-visible]:[outline:2px_solid_var(--accent)] [&_>_summary:focus-visible]:[outline-offset:2px] [&_>_summary::-webkit-details-marker]:hidden [&_>_summary_>_svg]:shrink-0 mt-[2px] mr-0 mb-[2px] ml-0 min-w-0 text-[13px] [&_>_summary_>_span:first-of-type]:overflow-hidden [&_>_summary_>_span:first-of-type]:text-ellipsis [&_>_summary_>_span:first-of-type]:whitespace-nowrap [&_>_summary_>_span:first-of-type]:min-w-0 `}
       data-state={
-        interrupted
-          ? "failed"
-          : waiting
-            ? "waiting"
-            : pending
-              ? "running"
-              : "success"
+        issue ?? (waiting ? "waiting" : pending ? "running" : "success")
       }
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary
-        className={
-          interrupted ? "text-[color:var(--theme-danger,_#a3543c)]" : undefined
-        }
-      >
+      <summary>
         {presentation.shell ? (
           <Terminal size={15} />
         ) : (
@@ -551,7 +540,7 @@ export function ToolCall({
             )}
           </div>
           <div
-            className={`tool-detail-status flex items-center justify-end gap-[6px] pt-[8px] pr-[16px] pb-[12px] pl-[16px] text-[12px] leading-[18px] [&_svg]:shrink-0 ${interrupted ? "text-[color:var(--theme-danger,_#a3543c)]" : "text-muted"}`}
+            className="tool-detail-status flex items-center justify-end gap-[6px] pt-[8px] pr-[16px] pb-[12px] pl-[16px] text-[12px] leading-[18px] [&_svg]:shrink-0 text-muted"
             role="status"
           >
             <StateIcon
@@ -760,6 +749,12 @@ export function AssistantMessage() {
   }));
   const status = useAuiState((state) => state.message.status);
   const parts = useAuiState((state) => state.message.parts);
+  const isLast = useAuiState((state) => state.message.isLast);
+  const running = useAuiState(
+    (state) => state.message.isLast && state.thread.isRunning,
+  );
+  const cancelled =
+    status?.type === "incomplete" && status.reason === "cancelled";
   const view = splitAssistantActivity(parts, status);
   const copyText = assistantCopyText(parts, status);
   const groups = groupAssistantActivity(parts, view.activity);
@@ -768,7 +763,8 @@ export function AssistantMessage() {
       state.message.content.length > 0 &&
       state.message.content.every((part) => part.type === "data"),
   );
-  if (dataOnly) return null;
+  if (dataOnly || (cancelled && !isLast && !groups.length && !view.hasAnswer))
+    return null;
   return (
     <MessagePrimitive.Root
       className={
@@ -794,11 +790,7 @@ export function AssistantMessage() {
             </div>
           )}
           {groups.length > 0 && (
-            <ToolActivity
-              phase={view.phase}
-              interrupted={status?.type === "incomplete"}
-              durationMs={durationMs}
-            >
+            <ToolActivity phase={view.phase} durationMs={durationMs}>
               {groups.map((group) =>
                 group.type === "text" ? (
                   <MessagePrimitive.PartByIndex
@@ -846,31 +838,42 @@ export function AssistantMessage() {
             ))}
           </div>
           {!view.currentTools.length && <CurrentActivity phase={view.phase} />}
-          {status?.type === "incomplete" && status.reason === "error" && (
-            <div
-              className={
-                "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
-              }
-              role="alert"
-            >
-              <TriangleAlert size={15} />
-              {typeof status.error === "string"
-                ? status.error
-                : t("requestFailed")}
-            </div>
+          {status?.type === "incomplete" && status.reason === "length" && (
+            <p className="mt-2 text-xs text-muted" role="status">
+              {t("outputLimitReached")}
+            </p>
           )}
           {status?.type === "incomplete" &&
-            status.reason === "cancelled" &&
-            !groups.length && (
-              <p
-                className={
-                  "stopped flex items-center gap-[7px] [color:var(--theme-muted,_#a79789)] text-[11px]"
-                }
-              >
-                <Square size={11} />
-                {t("stopped")}
+            status.reason === "error" &&
+            (running ? (
+              <p className="mt-2 text-xs text-muted" role="status">
+                {t("activityContinuing")}
               </p>
-            )}
+            ) : (
+              <div
+                className={
+                  !isLast
+                    ? "mt-2 text-xs text-muted"
+                    : "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
+                }
+                role={isLast ? "alert" : undefined}
+              >
+                {isLast && <TriangleAlert size={15} />}
+                {typeof status.error === "string"
+                  ? status.error
+                  : t("requestFailed")}
+              </div>
+            ))}
+          {cancelled && isLast && !groups.length && (
+            <p
+              className={
+                "stopped flex items-center gap-[7px] [color:var(--theme-muted,_#a79789)] text-[11px]"
+              }
+            >
+              <Square size={11} />
+              {t("stopped")}
+            </p>
+          )}
           {view.hasAnswer && (
             <ActionBarPrimitive.Root
               hideWhenRunning

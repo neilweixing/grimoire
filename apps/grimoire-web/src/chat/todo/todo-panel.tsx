@@ -103,7 +103,7 @@ export function TodoPanel({
       ? formatProgressText(t("todoCompletedSummary"), counts)
       : executionState === "waiting"
         ? formatProgressText(t("todoWaiting"), counts)
-        : executionState === "interrupted"
+        : executionState === "interrupted" || executionState === "cancelled"
           ? formatProgressText(t("todoInterrupted"), counts)
           : executionState === "running"
             ? formatProgressText(t("todoRunning"), counts)
@@ -119,7 +119,7 @@ export function TodoPanel({
   const HeaderIcon =
     executionState === "completed"
       ? CheckCircle2
-      : executionState === "waiting"
+      : executionState === "waiting" || executionState === "cancelled"
         ? Square
         : executionState === "interrupted"
           ? TriangleAlert
@@ -132,7 +132,7 @@ export function TodoPanel({
       ? "shrink-0 text-accent animate-grimoire-spin"
       : executionState === "interrupted"
         ? "shrink-0 text-[color:var(--theme-danger,_#a3543c)]"
-        : executionState === "completed"
+        : executionState === "completed" || executionState === "cancelled"
           ? "shrink-0 text-muted"
           : "shrink-0 text-text";
 
@@ -173,9 +173,11 @@ export function TodoPanel({
               className={`shrink-0 ${
                 executionState === "interrupted"
                   ? "font-medium text-[color:var(--theme-danger,_#a3543c)]"
-                  : summaryPreview || allCompleted
-                    ? "font-normal text-text"
-                    : "font-medium text-ink"
+                  : executionState === "cancelled"
+                    ? "text-muted"
+                    : summaryPreview || allCompleted
+                      ? "font-normal text-text"
+                      : "font-medium text-ink"
               }`}
             >
               {statusText}
