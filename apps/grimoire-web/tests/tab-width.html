@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Open /tests/tab-width.html on the Vite dev server. happy-dom cannot measure flex layout. -->
+<meta charset="utf-8" />
+<title>Browser tab width regression</title>
+<div id="root"></div>
+<output>Running</output>
+<script type="module">
+  import { createElement } from "react";
+  import { flushSync } from "react-dom";
+  import { createRoot } from "react-dom/client";
+  import { BrowserDrawer } from "../src/browser/browser-drawer";
+  import "../src/tailwind.css";
+
+  const titles = ["Long title ".repeat(30), "Example documentation page", "A"];
+  const tabs = titles.map((title, i) => ({ id: String(i), kind: "browser" }));
+  const current = Object.fromEntries(
+    tabs.map(({ id }, i) => [id, { title: titles[i], url: "" }]),
+  );
+  const root = createRoot(document.querySelector("#root"));
+  flushSync(() =>
+    root.render(
+      createElement(BrowserDrawer, {
+        open: true,
+        tabs,
+        tabStatesRef: { current },
+        onClose() {},
+        onCloseTab() {},
+      }),
+    ),
+  );
+  await document.fonts.ready;
+  const list = document.querySelector('[role="tablist"]');
+  const output = document.querySelector("output");
+  function check(width, expected, overflow = 0) {
+    list.style.flex = "0 0 " + width + "px";
+    const actual = [...list.querySelectorAll('[role="tab"]')].map(
+      (tab) => tab.offsetWidth,
+    );
+    const extra = list.scrollWidth - list.clientWidth;
+    if (actual.join() !== expected.join() || extra !== overflow) {
+      output.value =
+        "FAIL at " + width + "px: widths " + actual + ", overflow " + extra;
+      throw new Error(output.value);
+    }
+  }
+  // Three gaps and the new-tab button reserve 42px.
+  check(650, [200, 200, 80]);
+  check(522, [200, 200, 80]);
+  check(520, [199, 199, 80]);
+  check(400, [139, 139, 80]);
+  check(284, [81, 81, 80]);
+  check(282, [80, 80, 80]);
+  check(281, [80, 80, 80], 1);
+  output.value = "PASS";
+</script>
