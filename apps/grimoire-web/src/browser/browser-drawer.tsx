@@ -63,6 +63,7 @@ export function BrowserTopbar({
   changesSummary,
   onToggleChanges,
   onOverviewOpen,
+  workspaceName,
   title,
 }: {
   open: boolean;
@@ -70,6 +71,7 @@ export function BrowserTopbar({
   changesSummary?: ChangesSummary;
   onToggleChanges?: () => void;
   onOverviewOpen?: () => void;
+  workspaceName?: string;
   title?: string;
 }) {
   const { t } = useI18n();
@@ -117,6 +119,16 @@ export function BrowserTopbar({
               className="overview-menu w-[252px]"
               aria-label={t("workspaceOverview")}
             >
+              {workspaceName && (
+                <Menu.Label className="px-[10px] py-[6px]">
+                  <span
+                    className="block truncate text-[13px] leading-[20px] font-medium text-ink"
+                    title={workspaceName}
+                  >
+                    {workspaceName}
+                  </span>
+                </Menu.Label>
+              )}
               <Menu.Label className="px-[10px] py-[6px] text-[12px] leading-[18px] font-medium text-muted">
                 {t("workspaceOverview")}
               </Menu.Label>

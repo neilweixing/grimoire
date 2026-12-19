@@ -645,6 +645,7 @@ function WorkspaceApp({
             }
             onToggleChanges={drawer.showChanges}
             onOverviewOpen={() => void gitChanges.refresh()}
+            workspaceName={workspace.name}
             title={pluginsOpen ? undefined : currentChatTitle}
           />
           {chat.storageError && (
