@@ -71,18 +71,30 @@ export function useSessionDrawer(
 
   const restoreLayout = useCallback((layout: BrowserLayout) => {
     setCurrent((previous) => {
-      if (previous.drawer.tabs.length) return previous;
+      const { drawer } = previous;
+      // Links can create tabs before the first desktop bind returns.
+      if (
+        drawer.tabs.length &&
+        !drawer.tabs.some(
+          (tab) =>
+            tab.kind === "browser" &&
+            tab.initialUrl &&
+            !drawer.tabStatesRef.current[tab.id],
+        )
+      )
+        return previous;
+      const saved = layout.tabs
+        .filter((id) => !drawer.tabs.some((tab) => tab.id === id))
+        .map((id): WorkbenchTab =>
+          id === "changes" ? { id, kind: "changes" } : { id, kind: "browser" },
+        );
       return {
         ...previous,
         drawer: {
-          ...previous.drawer,
-          open: layout.open,
-          activeTabId: layout.activeTabId,
-          tabs: layout.tabs.map((id): WorkbenchTab =>
-            id === "changes"
-              ? { id, kind: "changes" }
-              : { id, kind: "browser" },
-          ),
+          ...drawer,
+          open: drawer.tabs.length ? drawer.open : layout.open,
+          activeTabId: drawer.activeTabId ?? layout.activeTabId,
+          tabs: [...saved, ...drawer.tabs],
         },
       };
     });
@@ -112,8 +124,12 @@ export function useSessionDrawer(
         ? update({ open: true })
         : openTab({ id: "main", kind: "browser" }),
     showChanges: () => openTab({ id: "changes", kind: "changes" }),
-    addTab: () =>
-      openTab({ id: `tab-${crypto.randomUUID()}`, kind: "browser" }),
+    addTab: (initialUrl?: string) =>
+      openTab({
+        id: `tab-${crypto.randomUUID()}`,
+        kind: "browser",
+        initialUrl,
+      }),
     selectTab: (id: string) => update({ activeTabId: id }),
     closeTab,
     hide: () => update({ open: false }),

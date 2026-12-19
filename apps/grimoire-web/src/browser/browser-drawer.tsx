@@ -6,6 +6,7 @@ import type {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -34,7 +35,8 @@ import * as Menu from "../shared/ui/menu";
 import { normalizeBrowserUrl } from "./browser-url";
 
 export type WorkbenchTab =
-  { id: "changes"; kind: "changes" } | { id: string; kind: "browser" };
+  | { id: "changes"; kind: "changes" }
+  | { id: string; kind: "browser"; initialUrl?: string };
 
 const empty: BrowserState = {
   url: "",
@@ -396,14 +398,6 @@ export function BrowserDrawer({
   }, [bridge, ready, bound, open, controlledTabs, controlledActiveTabId]);
 
   useEffect(() => {
-    if (!bridge || !ready || !open || !activeBrowserTabId) return;
-    void bridge
-      .command({ action: "select-tab", tabId: activeBrowserTabId })
-      .then((next) => setTabState(activeBrowserTabId, next))
-      .catch(() => {});
-  }, [bridge, ready, open, activeBrowserTabId, setTabState]);
-
-  useEffect(() => {
     syncBounds();
     if (!open) return;
     const resize = new ResizeObserver(syncBounds);
@@ -464,12 +458,11 @@ export function BrowserDrawer({
     }
   };
 
-  const navigate = async (event: FormEvent) => {
-    event.preventDefault();
+  const navigateTo = async (value: string) => {
     if (!activeBrowserTabId) return;
     let url: string;
     try {
-      url = normalizeBrowserUrl(address);
+      url = normalizeBrowserUrl(value);
     } catch {
       setInputError(true);
       return;
@@ -505,6 +498,30 @@ export function BrowserDrawer({
       });
     }
   };
+
+  const navigate = (event: FormEvent) => {
+    event.preventDefault();
+    return navigateTo(address);
+  };
+
+  // A link only seeds a new tab. Returning to it must keep its current page.
+  const activateTab = useEffectEvent((id: string) => {
+    const initialUrl =
+      activeTab.kind === "browser" && !tabStates[id]
+        ? activeTab.initialUrl
+        : undefined;
+    const selection = bridge?.command({ action: "select-tab", tabId: id });
+    if (initialUrl) {
+      void selection?.catch(() => {});
+      void navigateTo(initialUrl);
+    } else {
+      void selection?.then((next) => setTabState(id, next)).catch(() => {});
+    }
+  });
+
+  useEffect(() => {
+    if (ready && open && activeBrowserTabId) activateTab(activeBrowserTabId);
+  }, [bridge, ready, open, activeBrowserTabId]);
 
   const handleCloseTab = (tab: WorkbenchTab) => {
     if (tab.kind === "browser") {
@@ -867,11 +884,12 @@ export function BrowserDrawer({
                   {t("browserReload")}
                 </button>
               </div>
-            ) : !bridge ? (
+            ) : null}
+            {!bridge &&
               browserTabs.map((tab) => {
                 const tabUrl = tabStates[tab.id]?.url;
                 if (!tabUrl) return null;
-                const isCurrent = tab.id === activeBrowserTabId;
+                const visible = tab.id === activeBrowserTabId && !state.error;
                 return (
                   <iframe
                     key={tab.id}
@@ -881,11 +899,16 @@ export function BrowserDrawer({
                     src={tabUrl}
                     title={tabStates[tab.id]?.title || tabUrl}
                     sandbox="allow-scripts allow-forms allow-same-origin"
-                    hidden={!isCurrent}
+                    // Keep inactive frames sized so Chromium preserves their scroll position.
+                    className={
+                      visible
+                        ? "absolute inset-0"
+                        : "absolute inset-0 invisible"
+                    }
+                    inert={!visible}
                   />
                 );
-              })
-            ) : null}
+              })}
           </div>
         </>
       )}

@@ -13,12 +13,14 @@ import { I18nProvider } from "../i18n/i18n";
 import { UserPreferencesProvider } from "../settings/preferences";
 import { writeClipboardText } from "../desktop/clipboard";
 import { renderMermaid } from "./render-mermaid";
+import { ChatMessages } from "./chat-messages";
 import { Markdown } from "./markdown";
 
 vi.mock("../desktop/clipboard", () => ({ writeClipboardText: vi.fn() }));
 vi.mock("./render-mermaid", () => ({ renderMermaid: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const copy = vi.mocked(writeClipboardText);
+const openLink = vi.fn();
 const diagram = vi.mocked(renderMermaid);
 
 function Text() {
@@ -78,9 +80,11 @@ function Fixture({
       <I18nProvider>
         <AssistantRuntimeProvider runtime={runtime}>
           <ThreadPrimitive.Root>
-            <ThreadPrimitive.Messages
-              components={{ AssistantMessage: Text, UserMessage: () => null }}
-            />
+            <ChatMessages className="messages" onOpenLink={openLink}>
+              <ThreadPrimitive.Messages
+                components={{ AssistantMessage: Text, UserMessage: () => null }}
+              />
+            </ChatMessages>
           </ThreadPrimitive.Root>
         </AssistantRuntimeProvider>
       </I18nProvider>
@@ -294,4 +298,83 @@ it("ignores late diagram responses after the source changes", async () => {
   );
   await act(async () => finish("<svg><text>Old</text></svg>"));
   expect(container.querySelector('[role="img"] text')?.textContent).toBe("New");
+});
+
+it("opens and copies the target of a formatted Markdown link from its context menu", async () => {
+  const openWebUrl = vi.fn(async () => {});
+  vi.stubGlobal("grimoireDesktop", { app: { openWebUrl } });
+  try {
+    const url = "https://example.org/docs?q=hello#part";
+    await render("[**Documentation**](" + url + ") [Local](#top)");
+    const items = () => [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    const context = async (target: Element) => {
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      });
+      await act(async () => {
+        target.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+    expect(await context(container.querySelector('a[href^="#"]')!)).toBe(false);
+    expect(items()).toHaveLength(0);
+    const label = container.querySelector("a strong")!;
+    expect(await context(label)).toBe(true);
+    expect(items()).toHaveLength(2);
+    await act(async () => items()[0]!.click());
+    expect(openWebUrl).toHaveBeenCalledExactlyOnceWith(url);
+    expect(items()).toHaveLength(0);
+    expect(await context(container.querySelector("a strong")!)).toBe(true);
+    await act(async () => items()[1]!.click());
+    expect(copy).toHaveBeenCalledExactlyOnceWith(url);
+    expect(items()).toHaveLength(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a web link in a separate tab without access to the chat window", async () => {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    await render("[Example](https://example.org/)", { language: "en" });
+    await act(async () => {
+      container
+        .querySelector("a")!
+        .dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+    });
+    await act(async () =>
+      document.querySelector<HTMLElement>('[role="menuitem"]')!.click(),
+    );
+    expect(open).toHaveBeenCalledWith(
+      "https://example.org/",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it("opens the formatted link in the drawer only on a plain primary click", async () => {
+  await render("[**Docs**](https://example.org/guide#intro)");
+  const label = container.querySelector("a strong")!;
+  const click = new MouseEvent("click", {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  await act(async () => {
+    label.dispatchEvent(click);
+  });
+  expect(click.defaultPrevented).toBe(true);
+  expect(openLink).toHaveBeenCalledExactlyOnceWith(
+    "https://example.org/guide#intro",
+  );
+  expect(document.querySelector('[role="menu"]')).toBeNull();
 });

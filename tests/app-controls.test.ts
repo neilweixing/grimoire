@@ -23,13 +23,13 @@ function fixture() {
   const ipc = { handle: vi.fn((name, handler) => handlers.set(name, handler)) };
   minimizeOnClose(window, () => quitting);
   const clearCache = vi.fn(async () => {});
-  const openAuthUrl = vi.fn(async (_url: string) => {});
+  const openExternal = vi.fn(async (_url: string) => {});
   attachAppBridge(
     ipc,
     app,
     () => window,
     () => "http://127.0.0.1:12345",
-    { clearCache, openAuthUrl },
+    { clearCache, openExternal },
   );
   return {
     window,
@@ -38,7 +38,11 @@ function fixture() {
     quit: handlers.get("grimoire:app-quit")!,
     cleanup: handlers.get("grimoire:app-clear-cache")!,
     clearCache,
-    openAuthUrl,
+    openExternal,
+    openWeb: handlers.get("grimoire:open-web-url")! as (
+      event: unknown,
+      url: unknown,
+    ) => Promise<void>,
     openAuth: handlers.get("grimoire:auth-open-url")! as (
       event: any,
       url: unknown,
@@ -106,10 +110,10 @@ it("permits cache cleanup only from the main app frame and propagates failures",
 });
 
 it("opens only OpenAI login URLs from the main app frame in the system browser", async () => {
-  const { openAuth, openAuthUrl, event } = fixture();
+  const { openAuth, openExternal, event } = fixture();
   const allowed = "https://auth.openai.com/oauth/authorize?state=fixture";
   await openAuth(event, allowed);
-  expect(openAuthUrl).toHaveBeenCalledWith(allowed);
+  expect(openExternal).toHaveBeenCalledWith(allowed);
   await openAuth(event, "https://auth.openai.com/codex/device");
   for (const url of [
     "file:///tmp/file",
@@ -131,5 +135,36 @@ it("opens only OpenAI login URLs from the main app frame in the system browser",
       allowed,
     ),
   ).rejects.toThrow("main application");
-  expect(openAuthUrl).toHaveBeenCalledTimes(2);
+  expect(openExternal).toHaveBeenCalledTimes(2);
+});
+
+it("opens web links only from the trusted application frame", async () => {
+  const { openWeb, openExternal, event } = fixture();
+  for (const url of [
+    "https://example.org/docs?a=1#top",
+    "http://localhost:5173/",
+  ]) {
+    await openWeb(event, url);
+    expect(openExternal).toHaveBeenCalledWith(url);
+  }
+  for (const url of [
+    "file:///tmp/x",
+    "javascript:alert(1)",
+    "data:text/html,test",
+    "custom:open",
+    "https://user:pass@example.org/",
+    "/local",
+    null,
+  ]) {
+    await expect(openWeb(event, url)).rejects.toThrow();
+  }
+  for (const sender of [
+    { ...event, sender: {} },
+    { ...event, senderFrame: { url: event.senderFrame.url } },
+  ]) {
+    await expect(openWeb(sender, "https://example.org")).rejects.toThrow(
+      "main application",
+    );
+  }
+  expect(openExternal).toHaveBeenCalledTimes(2);
 });

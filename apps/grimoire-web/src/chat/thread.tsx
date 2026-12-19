@@ -28,6 +28,7 @@ import {
   assistantCopyText,
   skillMessagePresentation,
 } from "./message-copy";
+import { ChatMessages } from "./chat-messages";
 import { Markdown } from "./markdown";
 import {
   ArrowDown,
@@ -892,6 +893,7 @@ export function AssistantMessage() {
 }
 
 export function ChatThread({
+  onOpenLink,
   queueActions,
   isDemo,
   settings,
@@ -904,6 +906,7 @@ export function ChatThread({
   onSelectModel: (providerId: string, model: string) => Promise<void>;
   modelPending: boolean;
   ensureThread: () => Promise<string>;
+  onOpenLink: (url: string) => void;
   queueActions: QueueActions;
 }) {
   const { t } = useI18n();
@@ -986,7 +989,9 @@ export function ChatThread({
           <ThreadPrimitive.Empty>
             <Welcome />
           </ThreadPrimitive.Empty>
-          <div
+          <ChatMessages
+            key={extras.state.threadId}
+            onOpenLink={onOpenLink}
             className={
               "messages w-full max-w-[740px] mt-0 mr-auto mb-0 ml-auto [@media_(min-width:_1500px)]:max-w-[800px]"
             }
@@ -1009,7 +1014,7 @@ export function ChatThread({
                 />
               ))}
             </ActivityTimingProvider>
-          </div>
+          </ChatMessages>
           <ThreadPrimitive.ViewportFooter
             className={
               "viewport-footer sticky bottom-[12px] flex justify-center mt-auto"
