@@ -34,6 +34,8 @@ let container: HTMLDivElement;
 let root: Root | undefined;
 
 beforeEach(() => {
+  HTMLElement.prototype.showPopover = vi.fn();
+  HTMLElement.prototype.hidePopover = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -50,6 +52,8 @@ afterEach(async () => {
   mocks.api.mockReset();
   mocks.setText.mockReset();
   mocks.copy.mockReset();
+  Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
 });
 
 const sampleStatus: WorkspaceGitStatus = {
@@ -282,9 +286,7 @@ it("supports multi-tab workbench drawer with Changes tab, adding browser tabs, a
 
   // Open Overview popover -> shows Review with +3 -1, clicking opens Changes tab
   await act(async () => {
-    overviewButton.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
-    );
+    overviewButton.click();
   });
   const reviewItem = document.querySelector<HTMLElement>(
     ".overview-review-item",
@@ -416,12 +418,10 @@ it("keeps address input intact on same-URL state updates and does not close draw
     const overviewButton =
       container.querySelector<HTMLButtonElement>(".overview-toggle")!;
     await act(async () => {
-      overviewButton.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
-      );
+      overviewButton.click();
     });
     expect(
-      document.querySelector('[role="menu"][data-state="open"]'),
+      document.querySelector('.overview-menu[data-state="open"]'),
     ).not.toBeNull();
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));

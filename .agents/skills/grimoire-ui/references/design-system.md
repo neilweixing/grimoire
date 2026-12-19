@@ -135,6 +135,12 @@ The collapsed rail uses `--sidebar`; its temporary Projects panel uses the light
 
 Verify the full pointer route in the running UI: trigger → gap → panel → project controls/blank space → one pixel beyond the right edge. Also test leaving then returning within 300ms, a focused disclosure followed by rightward exit, keyboard dismissal, and rail widths of 64px and 72px. Use a real browser/Electron pointer-input check when available; DOM event tests alone do not prove actual hit regions or top-layer behavior. Keep test configuration and conversations isolated, and leave stopped standalone Web services stopped when checking the desktop host.
 
+### Overview panel
+
+The topbar Overview panel is a 252px native top-layer popover below the toolbar, flush with the window's right edge. Use the shared menu surface, typography, and action styles; retain leading menu-radius corners and use square trailing corners. Shrink to fit narrow windows and scroll vertically when necessary. Keep the current project name first, truncated on one line with the full value available on hover.
+
+Open once when the current chat starts running, including when opening an already-running chat. Automatic opening must preserve the current keyboard focus. Manual dismissal remains effective until the next run, and switching chats resets the panel state. Keep the panel open when execution finishes. Outside click and Escape dismiss it. Arrow keys enter the Review action; keyboard dismissal from inside returns focus to the trigger, while dismissal during typing preserves the input focus. Clicking Review opens the existing Changes drawer. Hide the desktop's native embedded browser view while this panel overlays it, following the existing dialog behavior.
+
 ### Composer permission menu
 
 The permission trigger and its options do not use hover tooltips or native `title` popups. Open the menu on click or keyboard activation. Keep the existing Read only / Ask for approval / Full access modes. Each row has a leading mode icon, a 13px / 20px name, a short 12px / 18px secondary description, and a reserved trailing check slot. Use the shared menu surface, radius, hover, and selection colors. The preferred width is 340px, shrinking to fit the chat pane and viewport; wrap descriptions instead of shrinking text.

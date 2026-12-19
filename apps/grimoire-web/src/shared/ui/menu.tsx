@@ -2,6 +2,11 @@ import type { ComponentProps, KeyboardEvent } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, Search as SearchIcon } from "lucide-react";
 
+export const menuSurfaceClassName =
+  "pt-[5px] pr-[5px] pb-[5px] pl-[5px] overflow-y-auto [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] text-ink text-[14px] leading-[20px]";
+export const menuItemClassName =
+  "cascade-menu-item flex items-center gap-[6px] shrink-0 w-full min-h-[36px] pt-[8px] pr-[12px] pb-[8px] pl-[12px] [border:0] rounded-[var(--menu-row-radius)] bg-transparent text-ink text-left [font-family:inherit] text-[14px] leading-[20px] cursor-pointer [outline:none] select-none [&[data-highlighted]]:bg-accent-soft [&[aria-checked=true]]:bg-accent-soft [&:focus-visible]:[outline:1px_solid_var(--accent)] [&:focus-visible]:[outline-offset:-2px] [&[data-disabled]]:opacity-[0.45] [&[data-disabled]]:cursor-not-allowed [&_>_svg]:shrink-0";
+
 export const Root = Dropdown.Root;
 export const Trigger = Dropdown.Trigger;
 export const Sub = Dropdown.Sub;
@@ -42,7 +47,7 @@ export function Content({
         collisionPadding={12}
         loop
         {...props}
-        className={`cascade-menu z-[100] flex flex-col w-[228px] max-w-[min(_calc(100vw_-_24px),_var(--radix-dropdown-menu-content-available-width,_calc(100vw_-_24px))_)] max-h-[min(_360px,_var(--radix-dropdown-menu-content-available-height,_calc(100dvh_-_24px))_)] pt-[5px] pr-[5px] pb-[5px] pl-[5px] overflow-y-auto [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] text-ink text-[14px] leading-[20px] [&.model-menu]:w-[288px] [@media_(max-width:_560px)]:w-[calc((100vw_-_32px)_*_0.4)] ${className}`}
+        className={`cascade-menu z-[100] flex flex-col w-[228px] max-w-[min(_calc(100vw_-_24px),_var(--radix-dropdown-menu-content-available-width,_calc(100vw_-_24px))_)] max-h-[min(_360px,_var(--radix-dropdown-menu-content-available-height,_calc(100dvh_-_24px))_)] ${menuSurfaceClassName} [&.model-menu]:w-[288px] [@media_(max-width:_560px)]:w-[calc((100vw_-_32px)_*_0.4)] ${className}`}
       />
     </Dropdown.Portal>
   );
@@ -60,7 +65,7 @@ export function SubContent({
         collisionPadding={12}
         loop
         {...props}
-        className={`cascade-menu z-[100] flex flex-col max-w-[min(_calc(100vw_-_24px),_var(--radix-dropdown-menu-content-available-width,_calc(100vw_-_24px))_)] max-h-[min(_360px,_var(--radix-dropdown-menu-content-available-height,_calc(100dvh_-_24px))_)] pt-[5px] pr-[5px] pb-[5px] pl-[5px] overflow-y-auto [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] text-ink text-[14px] leading-[20px] [&.model-menu]:w-[288px] [@media_(max-width:_560px)]:w-[calc((100vw_-_32px)_*_0.4)] cascade-submenu w-[304px] [@media_(max-width:_560px)]:w-[calc((100vw_-_32px)_*_0.6)] ${className}`}
+        className={`cascade-menu z-[100] flex flex-col max-w-[min(_calc(100vw_-_24px),_var(--radix-dropdown-menu-content-available-width,_calc(100vw_-_24px))_)] max-h-[min(_360px,_var(--radix-dropdown-menu-content-available-height,_calc(100dvh_-_24px))_)] ${menuSurfaceClassName} [&.model-menu]:w-[288px] [@media_(max-width:_560px)]:w-[calc((100vw_-_32px)_*_0.4)] cascade-submenu w-[304px] [@media_(max-width:_560px)]:w-[calc((100vw_-_32px)_*_0.6)] ${className}`}
         onKeyDownCapture={(event) => {
           searchableKeyboard(event);
           if (!event.defaultPrevented) onKeyDownCapture?.(event);
@@ -74,10 +79,7 @@ export function Item({
   ...props
 }: ComponentProps<typeof Dropdown.Item>) {
   return (
-    <Dropdown.Item
-      {...props}
-      className={`cascade-menu-item flex items-center gap-[6px] shrink-0 w-full min-h-[36px] pt-[8px] pr-[12px] pb-[8px] pl-[12px] [border:0] rounded-[var(--menu-row-radius)] bg-transparent text-ink text-left [font-family:inherit] text-[14px] leading-[20px] cursor-pointer [outline:none] select-none [&[data-highlighted]]:bg-accent-soft [&[aria-checked=true]]:bg-accent-soft [&:focus-visible]:[outline:1px_solid_var(--accent)] [&:focus-visible]:[outline-offset:-2px] [&[data-disabled]]:opacity-[0.45] [&[data-disabled]]:cursor-not-allowed [&_>_svg]:shrink-0 ${className}`}
-    />
+    <Dropdown.Item {...props} className={`${menuItemClassName} ${className}`} />
   );
 }
 export function SubTrigger({
@@ -88,7 +90,7 @@ export function SubTrigger({
   return (
     <Dropdown.SubTrigger
       {...props}
-      className={`cascade-menu-item flex items-center gap-[6px] shrink-0 w-full min-h-[36px] pt-[8px] pr-[12px] pb-[8px] pl-[12px] [border:0] rounded-[var(--menu-row-radius)] bg-transparent text-ink text-left [font-family:inherit] text-[14px] leading-[20px] cursor-pointer [outline:none] select-none [&[data-highlighted]]:bg-accent-soft [&[aria-checked=true]]:bg-accent-soft [&:focus-visible]:[outline:1px_solid_var(--accent)] [&:focus-visible]:[outline-offset:-2px] [&[data-disabled]]:opacity-[0.45] [&[data-disabled]]:cursor-not-allowed [&_>_svg]:shrink-0 cascade-menu-subtrigger [&[data-state=open]]:bg-accent-soft ${className}`}
+      className={`${menuItemClassName} cascade-menu-subtrigger [&[data-state=open]]:bg-accent-soft ${className}`}
     >
       {children}
       <ChevronRight size={14} className={"menu-sub-arrow shrink-0"} />
@@ -103,7 +105,7 @@ export function RadioItem({
   return (
     <Dropdown.RadioItem
       {...props}
-      className={`cascade-menu-item flex items-center gap-[6px] shrink-0 w-full min-h-[36px] pt-[8px] pr-[12px] pb-[8px] pl-[12px] [border:0] rounded-[var(--menu-row-radius)] bg-transparent text-ink text-left [font-family:inherit] text-[14px] leading-[20px] cursor-pointer [outline:none] select-none [&[data-highlighted]]:bg-accent-soft [&[aria-checked=true]]:bg-accent-soft [&:focus-visible]:[outline:1px_solid_var(--accent)] [&:focus-visible]:[outline-offset:-2px] [&[data-disabled]]:opacity-[0.45] [&[data-disabled]]:cursor-not-allowed [&_>_svg]:shrink-0 ${className}`}
+      className={`${menuItemClassName} ${className}`}
     >
       {children}
       <Dropdown.ItemIndicator
