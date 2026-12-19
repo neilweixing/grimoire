@@ -15,7 +15,12 @@ import { useWorkspace } from "../../workspaces/context";
 import { workspaceApi } from "../../workspaces/api";
 
 export type ThreadTodoExecutionState =
-  "running" | "waiting" | "interrupted" | "unfinished" | "completed";
+  | "running"
+  | "waiting"
+  | "cancelled"
+  | "interrupted"
+  | "unfinished"
+  | "completed";
 
 export function useThreadTodos() {
   const { metadata, status, state, hostUiRequests } = usePiRuntimeExtras();
@@ -155,7 +160,8 @@ export function useThreadTodos() {
     if (counts.total > 0 && counts.completed === counts.total)
       return "completed";
     if (hostUiRequests.length > 0) return "waiting";
-    if (status === "running") return "running";
+    if (status === "running" || state.retry.active || state.compaction.active)
+      return "running";
     const lastAssistant = [...state.messages]
       .reverse()
       .find((message) => message.role === "assistant");
@@ -163,12 +169,8 @@ export function useThreadTodos() {
       lastAssistant && "stopReason" in lastAssistant
         ? lastAssistant.stopReason
         : undefined;
-    if (
-      status === "failed" ||
-      state.lastError !== undefined ||
-      stopReason === "error" ||
-      stopReason === "aborted"
-    ) {
+    if (stopReason === "aborted" && status !== "failed") return "cancelled";
+    if (status === "failed" || stopReason === "error") {
       return "interrupted";
     }
     return "unfinished";
@@ -178,7 +180,8 @@ export function useThreadTodos() {
     hostUiRequests.length,
     status,
     state.messages,
-    state.lastError,
+    state.retry.active,
+    state.compaction.active,
   ]);
 
   const todoSignature = useMemo(() => JSON.stringify(todoState), [todoState]);

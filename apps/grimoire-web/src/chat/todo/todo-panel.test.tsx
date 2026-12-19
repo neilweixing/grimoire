@@ -25,6 +25,7 @@ const fixture = vi.hoisted(() => ({
       messages: [] as any[],
       toolExecutions: {} as Record<string, any>,
       compaction: { active: false },
+      retry: { active: false, attempt: 0 },
       lastError: undefined as string | undefined,
     },
     hostUiRequests: [] as any[],
@@ -310,6 +311,7 @@ describe("TodoPanel", () => {
         ],
         toolExecutions: {},
         compaction: { active: false },
+        retry: { active: false, attempt: 0 },
         lastError: undefined,
       },
       hostUiRequests: [],
@@ -482,6 +484,7 @@ describe("TodoPanel", () => {
         ],
         toolExecutions: {},
         compaction: { active: false },
+        retry: { active: false, attempt: 0 },
         lastError: undefined,
       },
       hostUiRequests: [],
@@ -558,6 +561,7 @@ describe("TodoPanel", () => {
           ],
           toolExecutions: {},
           compaction: { active: false },
+          retry: { active: false, attempt: 0 },
           lastError: undefined,
         },
         hostUiRequests: [],
@@ -610,6 +614,7 @@ describe("TodoPanel", () => {
         ],
         toolExecutions: {},
         compaction: { active: false },
+        retry: { active: false, attempt: 0 },
         lastError: undefined,
       },
       hostUiRequests: [],
@@ -652,6 +657,34 @@ describe("TodoPanel", () => {
     expect(container.textContent).toContain("已中断 · 0/1");
     expect(container.querySelectorAll(".animate-grimoire-spin").length).toBe(0);
 
+    expect(container.querySelector('[data-state="cancelled"]')).not.toBeNull();
+    expect(container.querySelector(".lucide-triangle-alert")).toBeNull();
+
+    fixture.extras = {
+      ...fixture.extras,
+      state: {
+        ...fixture.extras.state,
+        messages: [
+          ...fixture.extras.state.messages,
+          { role: "assistant", stopReason: "error" },
+        ],
+      },
+    };
+    await rerender();
+    expect(
+      container.querySelector(
+        '[data-state="interrupted"] .lucide-triangle-alert',
+      ),
+    ).not.toBeNull();
+
+    fixture.extras = {
+      ...fixture.extras,
+      state: { ...fixture.extras.state, retry: { active: true, attempt: 1 } },
+    };
+    await rerender();
+    expect(container.querySelector('[data-state="running"]')).not.toBeNull();
+    expect(container.querySelector(".lucide-triangle-alert")).toBeNull();
+
     // Codemode sync returns backend tasks even without a direct todo toolResult.
     fixture.workspaceApiMock.mockResolvedValueOnce({
       tasks: [{ id: 1, subject: "Codemode synced", status: "pending" }],
@@ -664,6 +697,7 @@ describe("TodoPanel", () => {
         messages: [{ role: "toolResult", toolName: "codemode", details: {} }],
         toolExecutions: {},
         compaction: { active: false },
+        retry: { active: false, attempt: 0 },
         lastError: undefined,
       },
       hostUiRequests: [],
@@ -702,6 +736,7 @@ describe("TodoPanel", () => {
         ],
         toolExecutions: {},
         compaction: { active: false },
+        retry: { active: false, attempt: 0 },
         lastError: undefined,
       },
       hostUiRequests: [],

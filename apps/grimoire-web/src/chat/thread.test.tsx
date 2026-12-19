@@ -28,22 +28,33 @@ type Stage =
   | "done"
   | "recovering"
   | "recovered"
+  | "cancelled"
+  | "cancelled-empty"
+  | "cancelled-answer"
+  | "length"
+  | "previous-error"
   | "interrupted";
 
 function Fixture({ stage }: { stage: Stage }) {
   const message = useMemo(() => {
     const status =
-      stage === "done" || stage === "recovered"
-        ? ({ type: "complete", reason: "stop" } as const)
-        : stage === "error" || stage === "interrupted"
-          ? ({
-              type: "incomplete",
-              reason: "error",
-              error: "Request failed",
-            } as const)
-          : stage === "waiting"
-            ? ({ type: "requires-action", reason: "interrupt" } as const)
-            : ({ type: "running" } as const);
+      stage === "length"
+        ? ({ type: "incomplete", reason: "length" } as const)
+        : stage === "done" || stage === "recovered"
+          ? ({ type: "complete", reason: "stop" } as const)
+          : stage.startsWith("cancelled")
+            ? ({ type: "incomplete", reason: "cancelled" } as const)
+            : stage === "error" ||
+                stage === "interrupted" ||
+                stage === "previous-error"
+              ? ({
+                  type: "incomplete",
+                  reason: "error",
+                  error: "Request failed",
+                } as const)
+              : stage === "waiting"
+                ? ({ type: "requires-action", reason: "interrupt" } as const)
+                : ({ type: "running" } as const);
     return fromThreadMessageLike(
       {
         id: "run",
@@ -51,11 +62,11 @@ function Fixture({ stage }: { stage: Stage }) {
         createdAt: new Date(10_000),
         status,
         content:
-          stage === "empty" || stage === "error"
+          stage === "empty" || stage === "error" || stage === "cancelled-empty"
             ? []
             : stage === "reasoning"
               ? [{ type: "reasoning", text: "Private reasoning" }]
-              : stage === "answer"
+              : stage === "answer" || stage === "cancelled-answer"
                 ? [{ type: "text", text: "Answer" }]
                 : [
                     {
@@ -84,6 +95,7 @@ function Fixture({ stage }: { stage: Stage }) {
                         "done",
                         "recovering",
                         "recovered",
+                        "length",
                         "interrupted",
                       ].includes(stage)
                         ? { result: "Checks passed" }
@@ -94,7 +106,7 @@ function Fixture({ stage }: { stage: Stage }) {
                           }
                         : {}),
                     },
-                    ...(["done", "recovered"].includes(stage)
+                    ...(["done", "recovered", "length"].includes(stage)
                       ? [{ type: "text" as const, text: "Final summary" }]
                       : []),
                   ],
@@ -104,8 +116,18 @@ function Fixture({ stage }: { stage: Stage }) {
     );
   }, [stage]);
   const runtime = useExternalStoreRuntime({
-    messages: [message],
-    isRunning: true,
+    messages:
+      stage.startsWith("cancelled") || stage === "previous-error"
+        ? [
+            message,
+            fromThreadMessageLike(
+              { id: "next", role: "user", content: "Next question" },
+              "next",
+              { type: "complete", reason: "stop" },
+            ),
+          ]
+        : [message],
+    isRunning: stage !== "interrupted",
     onNew: async () => {},
   });
   return (
@@ -322,7 +344,7 @@ describe("activity disclosure lifecycle", () => {
     await toggle(calls[0]!, true);
     await toggle(calls[1]!, true);
     expect(calls[0]!.querySelector('[role="status"]')!.textContent).toContain(
-      "中断",
+      "失败",
     );
     expect(calls[1]!.querySelector('[role="status"]')!.textContent).toContain(
       "成功",
@@ -340,11 +362,64 @@ describe("activity disclosure lifecycle", () => {
     expect(group.querySelector('[data-state="success"]')).not.toBeNull();
   });
 
-  it("retains an interruption warning when the run has no final summary", async () => {
+  it("keeps cancelled tool history accessible without warning on a new question", async () => {
+    await render("cancelled");
+    const history =
+      container.querySelector<HTMLDetailsElement>(".tool-activity")!;
+    expect(history.open).toBe(false);
+    expect(history.querySelector("summary")!.textContent).not.toContain(
+      "未完成",
+    );
+    expect(history.querySelector("summary .lucide-triangle-alert")).toBeNull();
+    await toggle(history, true);
+    const batch = history.querySelector<HTMLDetailsElement>(".tool-batch")!;
+    expect(batch.querySelector("summary")!.textContent).toContain("已取消");
+    await toggle(batch, true);
+    expect(batch.querySelector('[data-state="cancelled"]')).not.toBeNull();
+    expect(batch.querySelector('[data-state="success"]')).not.toBeNull();
+  });
+
+  it("omits an empty cancelled turn but retains partial answers before the next question", async () => {
+    await render("cancelled-empty");
+    expect(container.querySelector('[data-message-id="run"]')).toBeNull();
+    expect(container.querySelector(".initial-reply-status")).not.toBeNull();
+    await render("cancelled-answer");
+    expect(container.textContent).toContain("Answer");
+    expect(container.querySelector(".stopped")).toBeNull();
+  });
+
+  it("keeps a transient request failure quiet while the task continues", async () => {
+    await render("error");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).not.toContain("Request failed");
+    await render("previous-error");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain("Request failed");
+  });
+
+  it("shows the request error once without a second activity warning", async () => {
     await render("interrupted");
-    const summary = container.querySelector(".tool-activity > summary")!;
-    expect(summary.querySelector(".lucide-triangle-alert")).not.toBeNull();
-    expect(summary.textContent).toContain("未完成");
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain(
+      "Request failed",
+    );
+    expect(
+      container.querySelector(".tool-activity > summary")!.textContent,
+    ).not.toContain("执行未完成");
+    expect(container.querySelectorAll(".lucide-triangle-alert")).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the partial answer and explains the length limit without an error", async () => {
+    await render("length");
+    expect(container.textContent).toContain("Final summary");
+    expect(
+      container.querySelector(".assistant-message")!.textContent,
+    ).toContain("输出长度上限");
+    expect(
+      container.querySelector('[role="alert"], .lucide-triangle-alert'),
+    ).toBeNull();
   });
 });
 
