@@ -52,7 +52,14 @@ function configure(settings: unknown) {
 }
 async function fixture(
   replies: (
-    "read" | "reset" | "fatal" | "done" | "large" | "missing" | "denied"
+    | "read"
+    | "reset"
+    | "fatal"
+    | "done"
+    | "measured"
+    | "large"
+    | "missing"
+    | "denied"
   )[],
 ) {
   await service.integrations.nativeSettings.reload();
@@ -102,6 +109,8 @@ async function fixture(
             partial: message,
           });
         } else message.content = [{ type: "text", text: "Finished." }];
+        if (reply === "measured")
+          message.usage.input = message.usage.totalTokens = 33000;
         if (reply === "large")
           message.usage = {
             ...message.usage,
@@ -227,6 +236,41 @@ it("preserves historical plan entries on reopening without reactivating them", a
   await host.sendMessage(id, { content: "A new request" });
   await settled(host, id, events);
   expect(calls).toHaveLength(1);
+});
+
+it("continues after a retry omission without compacting measured history", async () => {
+  const { host, id, session, events, calls } = await fixture([
+    "done",
+    "measured",
+  ]);
+  await host.sendMessage(id, { content: "Initialize session" });
+  await settled(host, id, events);
+  events.length = 0;
+  const manager = session.sessionManager;
+  const measured = assistantMessage(session.model);
+  measured.usage.input = measured.usage.totalTokens = 30000;
+  measured.content = [
+    { type: "thinking", thinking: "x".repeat(500000) },
+    { type: "text", text: "Earlier answer" },
+  ];
+  manager.appendMessage(measured);
+  const failure = assistantMessage(session.model);
+  failure.stopReason = "error";
+  failure.errorMessage = "Request timed out";
+  manager.appendContextEdit(manager.appendMessage(failure), null);
+  const aborted = assistantMessage(session.model);
+  aborted.stopReason = "aborted";
+  manager.appendMessage(aborted);
+  await host.sendMessage(id, { content: "Continue after timeout" });
+  const snapshot = await settled(host, id, events);
+  expect(events.some((event) => event.type === "compaction_start")).toBe(true);
+  expect(
+    manager.getBranch().some((entry: any) => entry.type === "compaction"),
+  ).toBe(false);
+  expect(calls).toHaveLength(2);
+  expect(snapshot.metadata.status).toBe("idle");
+  expect(snapshot.lastError).toBeUndefined();
+  expect(JSON.stringify(snapshot.messages)).toContain("Continue after timeout");
 });
 
 it("runs native threshold compaction without scheduling another task turn", async () => {
