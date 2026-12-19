@@ -105,6 +105,8 @@ async function start() {
     app.exit(0);
     return;
   }
+  const systemLanguage =
+    app.getPreferredSystemLanguages()[0] ?? app.getLocale();
   Menu.setApplicationMenu(
     process.platform === "win32"
       ? null
@@ -115,7 +117,7 @@ async function start() {
               { role: "about" },
               {
                 id: "check-for-updates",
-                label: app.getLocale().startsWith("zh")
+                label: systemLanguage.startsWith("zh")
                   ? "检查更新…"
                   : "Check for Updates…",
                 visible: process.platform === "darwin",
