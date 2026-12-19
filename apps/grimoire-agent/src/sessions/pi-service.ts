@@ -1,5 +1,6 @@
 import { SessionIntegrations } from "../integrations/session-integrations.js";
 import { observeExtensionNotifications } from "../integrations/extension-notifications.js";
+import { guardRetryCompaction } from "./retry-compaction.js";
 import { InputSources } from "./input-sources.js";
 import { GrimoireThreadSupervisor } from "./thread-supervisor.js";
 import {
@@ -524,6 +525,7 @@ export class PiService {
               },
               skillsOverride: (base) => this.skills.selectSkills(base),
               extensionFactories: [
+                guardRetryCompaction,
                 ...this.extensionFactories.map(
                   (factory) => (pi: ExtensionAPI) => factory(pi, isCurrent),
                 ),
