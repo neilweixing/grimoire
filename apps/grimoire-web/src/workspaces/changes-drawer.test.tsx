@@ -358,7 +358,10 @@ it("keeps address input intact on same-URL state updates and does not close draw
           />
           <BrowserDrawer
             open
-            tabs={[{ id: "main", kind: "browser" }]}
+            tabs={[
+              { id: "main", kind: "browser" },
+              { id: "second", kind: "browser" },
+            ]}
             activeTabId="main"
             onClose={onClose}
           />
@@ -370,6 +373,15 @@ it("keeps address input intact on same-URL state updates and does not close draw
       "input[aria-label='网页地址']",
     )!;
     expect(input.value).toBe("https://example.com");
+
+    const tabs = container.querySelectorAll('[role="tab"]');
+    const snapshot = await command({ action: "state" });
+    await act(async () =>
+      stateListener?.({ ...snapshot, agentTabId: "second" }),
+    );
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[0]!.hasAttribute("aria-description")).toBe(false);
+    expect(tabs[1]!.getAttribute("aria-description")).toContain("Agent");
 
     // User edits address bar
     await act(async () => {
@@ -397,6 +409,8 @@ it("keeps address input intact on same-URL state updates and does not close draw
       });
     });
     expect(input.value).toBe("https://typing.local");
+
+    expect(tabs[1]!.hasAttribute("aria-description")).toBe(false);
 
     // Opening Overview menu and pressing Escape must NOT close the drawer
     const overviewButton =

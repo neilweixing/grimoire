@@ -208,6 +208,20 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
 
     const activeTab = () => ensureTab(activeTabId);
 
+    let agentTabId;
+    let activityTimer;
+    const sendState = (tab) => {
+      if (
+        pages.active() === page &&
+        !window.isDestroyed() &&
+        !window.webContents.isDestroyed()
+      )
+        window.webContents.send("grimoire:browser-state", {
+          ...tab.state,
+          agentTabId,
+        });
+    };
+
     const publishTab = (tab) => {
       if (tab.view && !tab.view.webContents.isDestroyed()) {
         const contents = tab.view.webContents;
@@ -230,12 +244,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
           saveLayout(layout);
         } catch {}
       }
-      if (
-        pages.active() === page &&
-        !window.isDestroyed() &&
-        !window.webContents.isDestroyed()
-      )
-        window.webContents.send("grimoire:browser-state", tab.state);
+      sendState(tab);
       return tab.state;
     };
 
@@ -398,6 +407,10 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
 
     const closeTab = (id) => {
       const targetId = normalizeTabId(id) || activeTabId;
+      if (agentTabId === targetId) {
+        clearTimeout(activityTimer);
+        agentTabId = undefined;
+      }
       pendingUrls.delete(targetId);
       const tab = tabs.get(targetId);
       if (tab?.view) {
@@ -418,7 +431,7 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       return publishTab(activeTab());
     };
 
-    const publish = () => publishTab(activeTab());
+    const publish = () => ({ ...publishTab(activeTab()), agentTabId });
     const navigate = (value) => navigateTab(value, activeTabId);
     const clear = () => clearTab(activeTabId);
 
@@ -470,6 +483,9 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         return publishTab(tab);
       },
       show: () => {
+        clearTimeout(activityTimer);
+        agentTabId = DEFAULT_TAB_ID;
+        sendState(ensureTab(agentTabId));
         activeTabId = DEFAULT_TAB_ID;
         position();
         if (pages.active() === page)
@@ -507,7 +523,20 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         binding = context;
         automation.bind(context);
       },
-      execute: (request, signal) => automation.execute(request, signal),
+      async execute(request, signal) {
+        try {
+          return await automation.execute(request, signal);
+        } finally {
+          // Session requests run serially. Keep quick actions visible between calls.
+          if (agentTabId) {
+            clearTimeout(activityTimer);
+            activityTimer = setTimeout(() => {
+              agentTabId = undefined;
+              sendState(activeTab());
+            }, 800);
+          }
+        }
+      },
       get view() {
         return activeTab().view;
       },
@@ -529,6 +558,8 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         }
       },
       dispose() {
+        clearTimeout(activityTimer);
+        agentTabId = undefined;
         automation.bind({ workspace: "", threadId: null });
         detachSessionListeners(browserSession);
         diagnosticsByContentsId.clear();

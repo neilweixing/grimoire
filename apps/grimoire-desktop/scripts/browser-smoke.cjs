@@ -91,6 +91,16 @@ app
       controller.execute({ ...context, tool, args });
     await command({ action: "bind", context: a });
     await run(a, "browser_navigate", { url });
+    assert.equal((await command({ action: "state" })).agentTabId, "main");
+    assert.equal(
+      (await command({ action: "bind", context: b })).agentTabId,
+      undefined,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(
+      (await command({ action: "bind", context: a })).agentTabId,
+      undefined,
+    );
     await command({ action: "bind", context: b });
     await run(b, "browser_navigate", { url });
     const snapshot = await run(a, "browser_snapshot");

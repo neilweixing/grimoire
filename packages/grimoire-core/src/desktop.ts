@@ -48,6 +48,7 @@ export type BrowserLayout = {
 export type BrowserState = {
   layout?: BrowserLayout & { urls: Record<string, string> };
   tabId?: string;
+  agentTabId?: string;
   url: string;
   title: string;
   loading: boolean;
