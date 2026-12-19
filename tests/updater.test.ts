@@ -74,6 +74,32 @@ it("checks in the background without downloading or installing, and keeps the up
   expect(engine.quitAndInstall).not.toHaveBeenCalled();
   expect(engine.autoInstallOnAppQuit).toBe(false);
 });
+it("refreshes a pending offer on an explicit check without downloading", async () => {
+  const { controller, engine } = setup();
+  await controller.command({ action: "check" });
+  engine.checkForUpdates.mockImplementationOnce(async () => {
+    engine.emit("update-available", { version: "0.1.3" });
+  });
+  expect(await controller.command({ action: "check" })).toMatchObject({
+    phase: "available",
+    availableVersion: "0.1.3",
+  });
+  expect(engine.downloadUpdate).not.toHaveBeenCalled();
+});
+it("keeps a download in progress or ready when checked from the menu", async () => {
+  const { controller, engine, native } = setup("automatic", "darwin");
+  await controller.command({ action: "check" });
+  await controller.command({ action: "download" });
+  expect((await controller.command({ action: "check" })).phase).toBe(
+    "downloading",
+  );
+  native.emit("update-downloaded");
+  expect((await controller.command({ action: "check" })).phase).toBe(
+    "downloaded",
+  );
+  expect(engine.checkForUpdates).toHaveBeenCalledOnce();
+  expect(engine.quitAndInstall).not.toHaveBeenCalled();
+});
 it("downloads only after a click and keeps installation on quit enabled when the prompt is dismissed", async () => {
   const { controller, engine, beforeInstall } = setup();
   await controller.command({ action: "check" });

@@ -29,7 +29,7 @@ to the selected appearance; diagram source stays available for copying.
 
 ## Download
 
-Get the desktop app from [GitHub Releases](https://github.com/neilweixing/grimoire/releases).
+Get the desktop app from [GitHub Releases](https://github.com/neilweixing/grimoire/releases). On macOS, choose **Grimoire → Check for Updates…** to check manually. Select **Download update** to start downloading an available version.
 
 | Platform              | Installer  |
 | --------------------- | ---------- |

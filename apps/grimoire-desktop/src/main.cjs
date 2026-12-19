@@ -113,6 +113,21 @@ async function start() {
             label: "Grimoire",
             submenu: [
               { role: "about" },
+              {
+                id: "check-for-updates",
+                label: app.getLocale().startsWith("zh")
+                  ? "检查更新…"
+                  : "Check for Updates…",
+                visible: process.platform === "darwin",
+                enabled: false,
+                click: () => {
+                  if (!window || window.isDestroyed() || quitting) return;
+                  if (window.isMinimized()) window.restore();
+                  window.show();
+                  window.focus();
+                  window.webContents.send("grimoire:update-check");
+                },
+              },
               { type: "separator" },
               { role: "hide" },
               { role: "hideOthers" },
@@ -466,6 +481,9 @@ async function openWindow() {
     window = undefined;
   });
   await window.loadURL(url);
+  const checkUpdates =
+    Menu.getApplicationMenu()?.getMenuItemById("check-for-updates");
+  if (checkUpdates) checkUpdates.enabled = true;
   window.show();
 }
 
