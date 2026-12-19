@@ -28,6 +28,7 @@ import {
   Plus,
   RotateCw,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
@@ -214,6 +215,7 @@ export function BrowserDrawer({
   const isBrowserTab = activeTab.kind === "browser";
   const activeBrowserTabId = isBrowserTab ? activeTab.id : null;
 
+  const [agentTabId, setAgentTabId] = useState<string>();
   const [tabStates, setTabStates] = useState<Record<string, BrowserState>>(
     () => tabStatesRef?.current ?? {},
   );
@@ -346,7 +348,12 @@ export function BrowserDrawer({
       )
       .then((next) => {
         if (!active) return;
-        unsubscribe = bridge.onState(update);
+        setAgentTabId(next.agentTabId);
+        unsubscribe = bridge.onState((state) => {
+          if (!active) return;
+          setAgentTabId(state.agentTabId);
+          update(state);
+        });
         setBound(binding);
         const { layout, ...state } = next;
         if (layout && onRestoreLayout) {
@@ -611,6 +618,8 @@ export function BrowserDrawer({
         >
           {tabs.map((tab) => {
             const selected = tab.id === activeTab.id;
+            const agentActive =
+              ready && tab.kind === "browser" && tab.id === agentTabId;
             const tabBrowserState =
               tab.kind === "browser" ? (tabStates[tab.id] ?? empty) : undefined;
             const label =
@@ -626,8 +635,9 @@ export function BrowserDrawer({
                 role="tab"
                 tabIndex={selected ? 0 : -1}
                 aria-selected={selected}
-                title={label}
-                className={`browser-tab group/tab inline-flex items-center gap-[6px] min-w-0 max-w-[200px] shrink-0 h-[34px] pl-[10px] ${showClose ? "pr-[4px]" : "pr-[10px]"} rounded-[8px] text-[12px] leading-[18px] cursor-pointer select-none ${
+                title={agentActive ? `${label} · ${t("agentUsingTab")}` : label}
+                aria-description={agentActive ? t("agentUsingTab") : undefined}
+                className={`browser-tab ${agentActive ? "ring-1 ring-inset ring-accent" : ""} group/tab inline-flex items-center gap-[6px] min-w-0 max-w-[200px] shrink-0 h-[34px] pl-[10px] ${showClose ? "pr-[4px]" : "pr-[10px]"} rounded-[8px] text-[12px] leading-[18px] cursor-pointer select-none ${
                   selected
                     ? "bg-chat-selected text-ink font-medium"
                     : "bg-transparent text-text hover:bg-nav-hover hover:text-ink"
@@ -653,6 +663,11 @@ export function BrowserDrawer({
               >
                 {tab.kind === "changes" ? (
                   <GitCompareArrows size={14} className="shrink-0" />
+                ) : agentActive ? (
+                  <Sparkles
+                    size={14}
+                    className="shrink-0 text-accent motion-safe:animate-pulse"
+                  />
                 ) : (
                   <Globe size={14} className="shrink-0" />
                 )}
