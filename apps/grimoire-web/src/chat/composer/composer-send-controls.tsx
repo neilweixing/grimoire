@@ -1,12 +1,9 @@
-import { useRef, useState } from "react";
-import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
-import { ArrowUp, Square, SquarePen, LoaderCircle } from "lucide-react";
+import { ComposerPrimitive, useAuiState } from "@assistant-ui/react";
+import { ArrowUp, Square, SquarePen, LoaderCircle, X } from "lucide-react";
 import { useI18n } from "../../i18n/i18n";
-import {
-  attachmentReference,
-  splitAttachmentReferences,
-  type QueueInsertResult,
-} from "@grimoire/core";
+import { splitAttachmentReferences } from "@grimoire/core";
+import type { QueueActions, QueueControls } from "../use-queue-actions";
+import { textOf } from "../pi-client";
 import { isPiSteerQueueItemId } from "@assistant-ui/react-pi";
 
 export function ComposerSendControls({ disabled }: { disabled: boolean }) {
@@ -51,79 +48,24 @@ export function ComposerSendControls({ disabled }: { disabled: boolean }) {
 }
 
 export function ComposerQueue({
-  steering,
-  followUp,
-  takeBack,
-  insertNow,
+  actions,
+  controls,
   disabled = false,
 }: {
-  steering: readonly string[];
-  followUp: readonly string[];
-  takeBack: () => Promise<{ steering: string[]; followUp: string[] }>;
-  insertNow: () => Promise<QueueInsertResult>;
+  actions: QueueActions;
+  controls: QueueControls;
   disabled?: boolean;
 }) {
   const { t } = useI18n();
-  const aui = useAui();
-  const [pending, setPending] = useState<"edit" | "insert" | null>(null);
-  const busy = useRef(false);
-  const [error, setError] = useState<"edit" | "insert" | null>(null);
+  const { pending, notice, dismiss, run } = actions;
+  const { steering, followUp } = controls.queue;
+  const count = steering.length + followUp.length;
+  if (!count && !notice) return null;
   const preview = (text: string) => {
     const value = splitAttachmentReferences(text);
     return [value.text, ...value.files.map((file) => file.name)]
       .filter(Boolean)
       .join(" · ");
-  };
-  const count = steering.length + followUp.length;
-  if (!count && !error) return null;
-  const restore = async (cleared: {
-    steering: string[];
-    followUp: string[];
-  }) => {
-    const restored = splitAttachmentReferences(
-      [...cleared.steering, ...cleared.followUp].join("\n\n"),
-    );
-    const draft = aui.composer.getState().text;
-    if (restored.text) {
-      aui.composer.setText(
-        draft ? `${restored.text}\n\n${draft}` : restored.text,
-      );
-    }
-    for (const file of restored.files) {
-      if (
-        aui.composer.getState().attachments.some((item) => item.id === file.id)
-      )
-        continue;
-      await aui.composer.addAttachment({
-        id: file.id,
-        type: "document",
-        name: file.name,
-        contentType: file.contentType,
-        content: [{ type: "text", text: attachmentReference(file) }],
-      });
-    }
-    document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
-  };
-  const actOnQueue = async (action: "edit" | "insert") => {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(action);
-    setError(null);
-    try {
-      if (action === "edit") await restore(await takeBack());
-      else {
-        const result = await insertNow();
-        if (result.status === "failed") {
-          if (result.recovered) await restore(result.recovered);
-          setError("insert");
-        }
-      }
-    } catch {
-      setError(action);
-    } finally {
-      busy.current = false;
-      setPending(null);
-    }
   };
   return (
     <div
@@ -132,56 +74,60 @@ export function ComposerQueue({
       }
       aria-label={t("queuedMessages")}
     >
-      <div
-        className={
-          "composer-queue-heading flex items-center justify-between min-h-[28px] gap-[8px] text-[12px] leading-[18px] text-muted [&_>_span_>_span]:ml-[6px] [&_.icon-button]:w-[28px] [&_.icon-button]:h-[28px]"
-        }
-      >
-        <span>
-          {t("queuedMessages")} <span>{count}</span>
-        </span>
-        <div className="flex items-center gap-[2px]">
-          {followUp.length > 0 && (
-            <button
-              type="button"
-              className="icon-button inline-flex items-center justify-center shrink-0 w-[28px] h-[28px] rounded-[6px] bg-transparent text-muted hover:bg-accent-soft hover:text-text"
-              disabled={disabled || Boolean(pending)}
-              aria-label={t("insertQueuedMessages")}
-              title={t("insertQueuedMessagesHint")}
-              onClick={() => void actOnQueue("insert")}
-            >
-              {pending === "insert" ? (
-                <LoaderCircle size={14} className="animate-grimoire-spin" />
-              ) : (
-                <ArrowUp size={14} />
-              )}
-            </button>
-          )}
-          {count > 0 && (
-            <button
-              type="button"
-              className={
-                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-              }
-              disabled={Boolean(pending)}
-              aria-label={t(
-                count > 1 ? "editQueuedMessages" : "editQueuedMessage",
-              )}
-              title={t(count > 1 ? "editQueuedMessages" : "editQueuedMessage")}
-              onClick={() => void actOnQueue("edit")}
-            >
-              {pending === "edit" ? (
-                <LoaderCircle
-                  size={14}
-                  className={"spin animate-grimoire-spin"}
-                />
-              ) : (
-                <SquarePen size={14} />
-              )}
-            </button>
-          )}
+      {count > 0 && (
+        <div
+          className={
+            "composer-queue-heading flex items-center justify-between min-h-[28px] gap-[8px] text-[12px] leading-[18px] text-muted [&_>_span_>_span]:ml-[6px] [&_.icon-button]:w-[28px] [&_.icon-button]:h-[28px]"
+          }
+        >
+          <span>
+            {t("queuedMessages")} <span>{count}</span>
+          </span>
+          <div className="flex items-center gap-[2px]">
+            {followUp.length > 0 && (
+              <button
+                type="button"
+                className="icon-button inline-flex items-center justify-center shrink-0 w-[28px] h-[28px] rounded-[6px] bg-transparent text-muted hover:bg-accent-soft hover:text-text"
+                disabled={disabled || Boolean(pending)}
+                aria-label={t("insertQueuedMessages")}
+                title={t("insertQueuedMessagesHint")}
+                onClick={() => void run("insert", controls)}
+              >
+                {pending === "insert" ? (
+                  <LoaderCircle size={14} className="animate-grimoire-spin" />
+                ) : (
+                  <ArrowUp size={14} />
+                )}
+              </button>
+            )}
+            {count > 0 && (
+              <button
+                type="button"
+                className={
+                  "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
+                }
+                disabled={Boolean(pending)}
+                aria-label={t(
+                  count > 1 ? "editQueuedMessages" : "editQueuedMessage",
+                )}
+                title={t(
+                  count > 1 ? "editQueuedMessages" : "editQueuedMessage",
+                )}
+                onClick={() => void run("edit", controls)}
+              >
+                {pending === "edit" ? (
+                  <LoaderCircle
+                    size={14}
+                    className={"spin animate-grimoire-spin"}
+                  />
+                ) : (
+                  <SquarePen size={14} />
+                )}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <ul className="composer-queue-follow-up">
         <ComposerPrimitive.Queue>
           {({ queueItem }) => (
@@ -191,24 +137,29 @@ export function ComposerQueue({
                   {t("queuedSteering")}
                 </span>
               )}
-              <span>
-                {preview(
-                  queueItem.parts
-                    .filter((part) => part.type === "text")
-                    .map((part) => part.text)
-                    .join("\n"),
-                )}
-              </span>
+              <span>{preview(textOf(queueItem.parts))}</span>
             </li>
           )}
         </ComposerPrimitive.Queue>
       </ul>
-      {error && (
+      {notice && (
         <p
-          className={"error-text [color:var(--theme-danger,_#a05f45)]"}
-          role="alert"
+          className={
+            notice === "queueRecovered"
+              ? "flex items-center justify-between gap-2 text-muted"
+              : "error-text flex items-center justify-between gap-2 [color:var(--theme-danger,_#a05f45)]"
+          }
+          role={notice === "queueRecovered" ? "status" : "alert"}
         >
-          {t(error === "insert" ? "insertQueueFailed" : "editQueueFailed")}
+          {t(notice)}
+          <button
+            type="button"
+            className="icon-button inline-flex items-center justify-center shrink-0 w-[28px] h-[28px] rounded-[6px] hover:bg-accent-soft"
+            aria-label={t("close")}
+            onClick={dismiss}
+          >
+            <X size={14} />
+          </button>
         </p>
       )}
     </div>

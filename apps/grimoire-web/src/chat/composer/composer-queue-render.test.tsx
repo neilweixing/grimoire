@@ -45,10 +45,16 @@ function Fixture({
     <I18nProvider>
       <AssistantRuntimeProvider runtime={runtime}>
         <ComposerQueue
-          steering={steering}
-          followUp={followUp}
-          takeBack={async () => ({ steering: [], followUp: [] })}
-          insertNow={async () => ({ status: "empty" })}
+          controls={{
+            queue: { steering, followUp },
+            clearQueue: async () => ({ steering: [], followUp: [] }),
+            refresh: async () => {},
+          }}
+          actions={{
+            notice: undefined,
+            dismiss: () => {},
+            run: async () => {},
+          }}
         />
       </AssistantRuntimeProvider>
     </I18nProvider>

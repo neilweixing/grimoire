@@ -125,13 +125,13 @@ export function App() {
   };
   const workspace =
     workspaces.find((entry) => entry.id === selectedId) ?? workspaces[0];
-  const added = (entry: Workspace) => {
+  const added = (entry: Workspace, activate = true) => {
     setWorkspaces((previous) =>
       previous.some((workspace) => workspace.id === entry.id)
         ? previous
         : [...previous, entry],
     );
-    select(entry.id);
+    if (activate) select(entry.id);
   };
   const renamed = (entry: Workspace) =>
     setWorkspaces((previous) =>
@@ -225,11 +225,11 @@ function WorkspaceApp({
   setSidebarOpen,
   workspace,
   workspaces,
-  onSelect,
-  onAdded,
+  onSelect: handleSelect,
+  onAdded: handleAdded,
   target,
-  onOpenChat,
-  onNewChat,
+  onOpenChat: handleOpenChat,
+  onNewChat: handleNewChat,
   onRenamed,
   onDeleted,
   drawerSessions,
@@ -242,7 +242,7 @@ function WorkspaceApp({
   workspace: Workspace;
   workspaces: Workspace[];
   onSelect: (id: string) => void;
-  onAdded: (workspace: Workspace) => void;
+  onAdded: (workspace: Workspace, activate: boolean) => void;
   target?: { workspaceId: string; threadId?: string };
   onOpenChat: (workspaceId: string, threadId: string) => void;
   onNewChat: (workspaceId: string) => void;
@@ -259,6 +259,17 @@ function WorkspaceApp({
 }) {
   const { t } = useI18n();
   const chat = useGrimoireChat(workspace.id, workspace.path);
+  const onSelect = (id: string) => {
+    if (chat.canSelectWorkspace(id)) handleSelect(id);
+  };
+  const onNewChat = (id: string) => {
+    if (chat.canSelectWorkspace(id)) handleNewChat(id);
+  };
+  const onOpenChat = (id: string, threadId: string) => {
+    if (chat.canSelectWorkspace(id)) handleOpenChat(id, threadId);
+  };
+  const onAdded = (entry: Workspace) =>
+    handleAdded(entry, chat.canSelectWorkspace(entry.id));
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [recentCollapsed, toggleRecent] = useSectionCollapsed("recent");
   useEffect(() => {
@@ -668,6 +679,7 @@ function WorkspaceApp({
             <Plugins />
           ) : (
             <ChatThread
+              queueActions={chat.queueActions}
               isDemo={isDemo}
               settings={settings}
               onSelectModel={selectModel}

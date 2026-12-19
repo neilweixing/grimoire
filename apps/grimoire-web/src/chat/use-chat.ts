@@ -11,9 +11,7 @@ import {
   type PiClient,
 } from "@assistant-ui/react-pi";
 import {
-  attachmentReference,
   conversationsSchema,
-  splitAttachmentReferences,
   skillSelectionErrorSchema,
   SkillReferenceError,
 } from "@grimoire/core";
@@ -22,7 +20,11 @@ import { useI18n } from "../i18n/i18n";
 import { readStoredValue } from "../shared/storage";
 import type { AssistantRuntime } from "@assistant-ui/react";
 import { workspaceApi } from "../workspaces/api";
-import { localAttachmentAdapter } from "./composer/local-attachments";
+import {
+  localAttachmentAdapter,
+  restoreComposerDraft,
+} from "./composer/local-attachments";
+import { useQueueActions } from "./use-queue-actions";
 import { createGrimoirePiClient } from "./pi-client";
 
 export function useGrimoireChat(workspaceId: string, workspacePath: string) {
@@ -183,6 +185,8 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
       runtimeRef.current = null;
     };
   }, [runtime]);
+  const reportError = (error: unknown) =>
+    setError(error instanceof Error ? error.message : t("requestFailed"));
   useEffect(() => {
     const handled = new Set<(typeof rejectedInputs)[number]>();
     for (const rejected of rejectedInputs) {
@@ -205,29 +209,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
       }
       handled.add(rejected);
       const composer = runtime.threads.getById(localId).composer;
-      const restored = splitAttachmentReferences(rejected.content);
-      const draft = composer.getState().text;
-      if (restored.text)
-        composer.setText(
-          draft ? `${restored.text}\n\n${draft}` : restored.text,
-        );
-      for (const file of restored.files) {
-        if (composer.getState().attachments.some((item) => item.id === file.id))
-          continue;
-        void composer
-          .addAttachment({
-            id: file.id,
-            type: "document",
-            name: file.name,
-            contentType: file.contentType,
-            content: [{ type: "text", text: attachmentReference(file) }],
-          })
-          .catch((error) =>
-            setError(
-              error instanceof Error ? error.message : t("requestFailed"),
-            ),
-          );
-      }
+      void restoreComposerDraft(composer, rejected.content).catch(reportError);
     }
     if (handled.size)
       setRejectedInputs((previous) =>
@@ -235,23 +217,30 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
       );
   }, [rejectedInputs, runtime, list]);
   const report = (promise: Promise<unknown>) => {
-    void promise.catch((error) =>
-      setError(error instanceof Error ? error.message : t("requestFailed")),
-    );
+    void promise.catch(reportError);
   };
   useEffect(() => {
     if (list.loadError) setError(t("requestFailed"));
   }, [list.loadError]);
   const ensureThread = async () =>
     (await runtime.threads.mainItem.initialize()).remoteId;
+  const currentRemoteId =
+    list.threadItems[list.mainThreadId]?.remoteId ?? list.mainThreadId;
+  const { queueActions, canSelectWorkspace, switchBlocked } = useQueueActions(
+    workspaceId,
+    runtimeRef,
+    list.mainThreadId,
+    currentRemoteId,
+  );
   return {
     runtime,
     isRunning,
     client,
-    storageError,
+    canSelectWorkspace,
+    storageError: switchBlocked ? t("queueSwitchBlocked") : storageError,
     currentId: list.mainThreadId,
-    currentRemoteId:
-      list.threadItems[list.mainThreadId]?.remoteId ?? list.mainThreadId,
+    queueActions,
+    currentRemoteId,
     conversations: list.threadIds.map((id) => ({
       id,
       remoteId: list.threadItems[id]?.remoteId ?? id,
