@@ -18,8 +18,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  FileDiff,
-  FileText,
   GitCompareArrows,
   Globe,
   LoaderCircle,
@@ -32,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
-import * as Menu from "../shared/ui/menu";
+import { OverviewPanel } from "./overview-panel";
 import { normalizeBrowserUrl } from "./browser-url";
 
 export type WorkbenchTab =
@@ -64,6 +62,8 @@ export function BrowserTopbar({
   onToggleChanges,
   onOverviewOpen,
   workspaceName,
+  sessionId,
+  isRunning = false,
   title,
 }: {
   open: boolean;
@@ -72,10 +72,11 @@ export function BrowserTopbar({
   onToggleChanges?: () => void;
   onOverviewOpen?: () => void;
   workspaceName?: string;
+  sessionId?: string;
+  isRunning?: boolean;
   title?: string;
 }) {
   const { t } = useI18n();
-  const [overviewOpen, setOverviewOpen] = useState(false);
   return (
     <header
       className={
@@ -94,83 +95,14 @@ export function BrowserTopbar({
       </div>
       <div className="flex items-center gap-[6px] shrink-0 [-webkit-app-region:no-drag]">
         {onToggleChanges && (
-          <Menu.Root
-            modal={false}
-            open={overviewOpen}
-            onOpenChange={(next) => {
-              setOverviewOpen(next);
-              if (next) onOverviewOpen?.();
-            }}
-          >
-            <Menu.Trigger asChild>
-              <button
-                type="button"
-                className="icon-button inline-flex items-center justify-center shrink-0 w-[32px] h-[32px] rounded-[8px] bg-transparent text-text hover:bg-sidebar hover:text-ink data-[state=open]:bg-accent-soft data-[state=open]:text-accent overview-toggle"
-                aria-label={t("workspaceOverview")}
-                title={t("workspaceOverview")}
-              >
-                <FileText size={17} />
-              </button>
-            </Menu.Trigger>
-            <Menu.Content
-              side="bottom"
-              align="end"
-              sideOffset={6}
-              className="overview-menu w-[252px]"
-              aria-label={t("workspaceOverview")}
-            >
-              {workspaceName && (
-                <Menu.Label className="px-[10px] py-[6px]">
-                  <span
-                    className="block truncate text-[13px] leading-[20px] font-medium text-ink"
-                    title={workspaceName}
-                  >
-                    {workspaceName}
-                  </span>
-                </Menu.Label>
-              )}
-              <Menu.Label className="px-[10px] py-[6px] text-[12px] leading-[18px] font-medium text-muted">
-                {t("workspaceOverview")}
-              </Menu.Label>
-              <Menu.Item
-                className="overview-review-item gap-[8px]"
-                onSelect={() => onToggleChanges()}
-              >
-                <FileDiff size={16} className="text-muted" />
-                <span className="text-[13px] leading-[20px] text-ink">
-                  {t("changesReview")}
-                </span>
-                {changesSummary && changesSummary.files > 0 ? (
-                  <span className="ml-auto inline-flex items-center gap-[6px] font-mono text-[12px] leading-[18px]">
-                    {changesSummary.additions > 0 ||
-                    changesSummary.deletions > 0 ? (
-                      <>
-                        <span className="[color:var(--diff-added-text)]">
-                          +{changesSummary.additions}
-                        </span>
-                        <span className="[color:var(--diff-removed-text)]">
-                          −{changesSummary.deletions}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-muted">
-                        {changesSummary.files === 1
-                          ? t("changesSingleFile")
-                          : t("changesFileCount").replace(
-                              "{count}",
-                              String(changesSummary.files),
-                            )}
-                      </span>
-                    )}
-                  </span>
-                ) : (
-                  <span className="ml-auto text-[12px] leading-[18px] text-muted">
-                    {t("changesNone")}
-                  </span>
-                )}
-              </Menu.Item>
-            </Menu.Content>
-          </Menu.Root>
+          <OverviewPanel
+            key={sessionId}
+            workspaceName={workspaceName}
+            isRunning={isRunning}
+            changesSummary={changesSummary}
+            onOpen={onOverviewOpen}
+            onReview={onToggleChanges}
+          />
         )}
         {!open && (
           <button
@@ -291,7 +223,9 @@ export function BrowserDrawer({
           state.url &&
           !resizing &&
           box?.width &&
-          !document.querySelector("dialog[open]"),
+          !document.querySelector(
+            'dialog[open], .overview-menu[data-state="open"]',
+          ),
         ),
         ...(box
           ? {
@@ -438,7 +372,9 @@ export function BrowserDrawer({
         event.key === "Escape" &&
         !event.defaultPrevented &&
         !document.querySelector("dialog[open]") &&
-        !document.querySelector('[role="menu"][data-state="open"]')
+        !document.querySelector(
+          '[role="menu"][data-state="open"], [popover][data-state="open"]',
+        )
       )
         close.current();
     };
