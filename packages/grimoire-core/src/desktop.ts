@@ -83,6 +83,7 @@ export type DesktopBridge = {
   app?: {
     quit(): Promise<void>;
     clearCache?(): Promise<void>;
+    openWebUrl?(url: string): Promise<void>;
     openAuthUrl?(url: string): Promise<void>;
   };
   clipboard?: { writeText(text: string): Promise<void> };

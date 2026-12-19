@@ -3,7 +3,7 @@ function attachAppBridge(
   app,
   getWindow,
   getOrigin,
-  { clearCache, openAuthUrl } = {},
+  { clearCache, openExternal } = {},
 ) {
   function validate(event) {
     const window = getWindow();
@@ -29,8 +29,21 @@ function attachAppBridge(
       !["/oauth/authorize", "/codex/device"].includes(url.pathname)
     )
       throw new Error("Invalid login URL.");
-    if (!openAuthUrl) throw new Error("Browser opening is unavailable.");
-    await openAuthUrl(url.href);
+    if (!openExternal) throw new Error("Browser opening is unavailable.");
+    await openExternal(url.href);
+  });
+  ipcMain.handle("grimoire:open-web-url", async (event, value) => {
+    validate(event);
+    if (typeof value !== "string" || value.length > 16384)
+      throw new Error("Invalid web URL.");
+    const url = new URL(value);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      throw new Error("Invalid web URL.");
+    await openExternal(url.href);
   });
   ipcMain.handle("grimoire:app-clear-cache", async (event) => {
     validate(event);

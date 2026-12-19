@@ -679,6 +679,7 @@ function WorkspaceApp({
             <Plugins />
           ) : (
             <ChatThread
+              onOpenLink={drawer.addTab}
               queueActions={chat.queueActions}
               isDemo={isDemo}
               settings={settings}
