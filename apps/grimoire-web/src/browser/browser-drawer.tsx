@@ -637,7 +637,7 @@ export function BrowserDrawer({
                 aria-selected={selected}
                 title={agentActive ? `${label} · ${t("agentUsingTab")}` : label}
                 aria-description={agentActive ? t("agentUsingTab") : undefined}
-                className={`browser-tab ${agentActive ? "ring-1 ring-inset ring-accent" : ""} group/tab inline-flex items-center gap-[6px] min-w-0 max-w-[200px] shrink-0 h-[34px] pl-[10px] ${showClose ? "pr-[4px]" : "pr-[10px]"} rounded-[8px] text-[12px] leading-[18px] cursor-pointer select-none ${
+                className={`browser-tab ${agentActive ? "ring-1 ring-inset ring-accent" : ""} group/tab inline-flex items-center gap-[6px] min-w-[80px] max-w-max basis-[200px] h-[34px] pl-[10px] ${showClose ? "pr-[4px]" : "pr-[10px]"} rounded-[8px] text-[12px] leading-[18px] cursor-pointer select-none ${
                   selected
                     ? "bg-chat-selected text-ink font-medium"
                     : "bg-transparent text-text hover:bg-nav-hover hover:text-ink"
@@ -671,12 +671,14 @@ export function BrowserDrawer({
                 ) : (
                   <Globe size={14} className="shrink-0" />
                 )}
-                <span className="truncate">{label}</span>
-                {tab.kind === "changes" && changesCount > 0 && (
-                  <span className="shrink-0 font-mono text-[11px] leading-[16px] text-text">
-                    {changesCount > 99 ? "99+" : changesCount}
-                  </span>
-                )}
+                <span className="truncate">
+                  {label}
+                  {tab.kind === "changes" && changesCount > 0 && (
+                    <span className="ml-[6px] font-mono text-[11px] leading-[16px] text-text">
+                      {changesCount > 99 ? "99+" : changesCount}
+                    </span>
+                  )}
+                </span>
                 {showClose && (
                   <button
                     type="button"
