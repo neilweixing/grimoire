@@ -1,9 +1,11 @@
 import type {
+  AssistantRuntime,
   AttachmentAdapter,
   CompleteAttachment,
 } from "@assistant-ui/react";
 import {
   attachmentReference,
+  splitAttachmentReferences,
   localAttachmentSchema,
   MAX_ATTACHMENT_BYTES,
 } from "@grimoire/core";
@@ -61,4 +63,30 @@ export function localAttachmentAdapter(
       return complete;
     },
   };
+}
+
+export async function restoreComposerDraft(
+  composer: Pick<
+    AssistantRuntime["thread"]["composer"],
+    "getState" | "setText" | "addAttachment"
+  >,
+  content: string,
+) {
+  const { text, files } = splitAttachmentReferences(content);
+  const draft = composer.getState().text;
+  if (text) composer.setText(draft ? `${text}\n\n${draft}` : text);
+  await Promise.all(
+    files.map(async (file) => {
+      if (composer.getState().attachments.some((item) => item.id === file.id))
+        return;
+      await composer.addAttachment({
+        id: file.id,
+        type: "document",
+        name: file.name,
+        contentType: file.contentType,
+        content: [{ type: "text", text: attachmentReference(file) }],
+      });
+    }),
+  );
+  return Boolean(text || files.length);
 }

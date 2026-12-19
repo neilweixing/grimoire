@@ -1,4 +1,4 @@
-import { queueInsertResultSchema } from "@grimoire/core";
+import type { QueueActions } from "./use-queue-actions";
 import {
   createContext,
   useContext,
@@ -889,6 +889,7 @@ export function AssistantMessage() {
 }
 
 export function ChatThread({
+  queueActions,
   isDemo,
   settings,
   onSelectModel,
@@ -900,6 +901,7 @@ export function ChatThread({
   onSelectModel: (providerId: string, model: string) => Promise<void>;
   modelPending: boolean;
   ensureThread: () => Promise<string>;
+  queueActions: QueueActions;
 }) {
   const { t } = useI18n();
   const workspace = useWorkspace();
@@ -1052,19 +1054,10 @@ export function ChatThread({
               }}
             >
               <ComposerQueue
-                steering={extras.queue.steering}
-                followUp={extras.queue.followUp}
-                takeBack={extras.clearQueue}
+                key={extras.metadata.id}
+                actions={queueActions}
+                controls={extras}
                 disabled={sendDisabled}
-                insertNow={async () =>
-                  queueInsertResultSchema.parse(
-                    await workspaceApi(
-                      workspace.id,
-                      `/pi/threads/${extras.metadata.id}/queue/insert`,
-                      { method: "POST" },
-                    ),
-                  )
-                }
               />
               <ComposerFiles />
               <ComposerSkillInput

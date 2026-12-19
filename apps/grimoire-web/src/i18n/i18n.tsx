@@ -392,7 +392,12 @@ const en = {
   insertQueuedMessagesHint:
     "Interrupt the current model reply to process queued messages; running tools finish first",
   insertQueueFailed:
-    "Could not insert queued messages. Check the queue and composer before retrying.",
+    "Could not confirm delivery. Check the conversation and queue before retrying.",
+  queueSwitchBlocked:
+    "Please wait for the queue operation to finish before switching projects.",
+  queueRecovered: "Could not insert the message. It’s back in the composer.",
+  queueRecoveryFailed:
+    "Could not restore the full draft. Check the text and attachments.",
   insertMessageHint: "Apply after the current model turn and tool calls finish",
   queueMessage: "Queue message",
   queueMessageHint: "Send automatically after this run finishes",
@@ -900,7 +905,10 @@ const zh: Record<TranslationKey, string> = {
   insertQueuedMessages: "立即插入排队消息",
   insertQueuedMessagesHint:
     "停止当前模型回复并处理排队消息；正在执行的工具会先完成",
-  insertQueueFailed: "无法立即插入排队消息，请检查队列和输入框后重试。",
+  insertQueueFailed: "无法确认消息是否已发送，请先检查对话和队列。",
+  queueSwitchBlocked: "正在处理排队消息，请稍后再切换项目。",
+  queueRecovered: "消息未能立即插入，已恢复到输入框。",
+  queueRecoveryFailed: "草稿未能完整恢复，请检查输入框中的文字和附件。",
   insertMessageHint: "当前模型轮次及工具调用完成后处理",
   queueMessage: "排队发送",
   queueMessageHint: "本轮结束后自动发送",

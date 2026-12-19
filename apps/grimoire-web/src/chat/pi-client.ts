@@ -14,7 +14,7 @@ type SourcedUserMessage = PiUserMessage & {
   originalText?: string;
   expandedContent?: PiUserMessage["content"];
 };
-const textOf = (content: unknown): string =>
+export const textOf = (content: unknown): string =>
   typeof content === "string"
     ? content
     : Array.isArray(content)

@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import { attachmentReference, type LocalAttachment } from "@grimoire/core";
 import { I18nProvider } from "../i18n/i18n";
+import { ComposerQueue } from "./composer/composer-send-controls";
 import { useGrimoireChat } from "./use-chat";
 
 const task = "[$fixture](/missing/SKILL.md) Keep this task";
@@ -23,9 +24,18 @@ const asAttachment = (record: LocalAttachment) => ({
   content: [{ type: "text" as const, text: attachmentReference(record) }],
 });
 
-async function fixture(initial: "new" | "existing") {
+async function fixture(
+  initial: "new" | "existing",
+  queue?: Promise<{ steering: string[]; followUp: string[] }>,
+  status = "idle",
+  sendResponse?: Promise<void>,
+) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const metadata = { id: "remote", status: "idle", title: "Fixture" };
+  const metadata = {
+    id: "remote",
+    status,
+    title: "Fixture",
+  };
   const snapshot = { metadata, messages: [] };
   vi.stubGlobal("localStorage", {
     getItem: () => (initial === "new" ? null : "remote"),
@@ -49,7 +59,11 @@ async function fixture(initial: "new" | "existing") {
         }),
         { headers: { "Content-Type": "text/event-stream" } },
       );
+    if (url.endsWith("/queue/insert"))
+      return Response.json({ status: "failed", recovered: await queue });
     if (url.endsWith("/messages")) {
+      if (sendResponse) await sendResponse;
+      if (queue) return Response.json({});
       await rejection;
       return Response.json(
         { code: "skill_selection_changed", error: "Select it again" },
@@ -73,11 +87,22 @@ async function fixture(initial: "new" | "existing") {
     chat = useGrimoireChat("fixture", "/fixture");
     return (
       <AssistantRuntimeProvider runtime={chat.runtime}>
-        <div />
+        {queue && chat.currentRemoteId === "remote" && (
+          <ComposerQueue
+            key={chat.currentRemoteId}
+            actions={chat.queueActions}
+            controls={{
+              queue: { steering: [], followUp: ["Queued"] },
+              clearQueue: () => queue,
+              refresh: async () => {},
+            }}
+          />
+        )}
       </AssistantRuntimeProvider>
     );
   }
-  const root = createRoot(document.createElement("div"));
+  const container = document.createElement("div");
+  const root = createRoot(container);
   const flush = async (check: () => void) => {
     await vi.waitFor(async () => {
       await act(async () => {});
@@ -97,6 +122,7 @@ async function fixture(initial: "new" | "existing") {
     expect(chat.runtime.threads.getState().isLoading).toBe(false),
   );
   return {
+    container,
     chat: () => chat,
     fetch,
     flush,
@@ -234,6 +260,224 @@ it("does not restore a rejected send into the replacement composer after deletio
     await current.reject();
     expect(runtime.thread.composer.getState().text).toBe("Replacement draft");
     expect(runtime.thread.composer.getState().attachments).toHaveLength(0);
+  } finally {
+    await current.close();
+  }
+});
+
+it.each(["insert", "edit", "delete"])(
+  "keeps delayed queue recovery scoped to its owner (%s)",
+  async (action) => {
+    let release!: () => void;
+    const queue = new Promise<{ steering: string[]; followUp: string[] }>(
+      (resolve) => {
+        release = () =>
+          resolve({
+            steering: [],
+            followUp: ["Queued\n\n" + attachmentReference(file)],
+          });
+      },
+    );
+    const current = await fixture("existing", queue);
+    try {
+      const { runtime } = current.chat();
+      await current.flush(() =>
+        expect(current.container.querySelectorAll("button")).toHaveLength(2),
+      );
+      await act(async () => {
+        runtime.thread.composer.setText("New draft");
+        current.container
+          .querySelectorAll("button")
+          [action === "insert" ? 0 : 1]!.click();
+      });
+      await act(async () => {
+        if (action === "delete")
+          void runtime.threads.getItemById("remote").delete();
+        else void runtime.threads.switchToNewThread();
+      });
+      await current.flush(() =>
+        expect(current.container.querySelector(".composer-queue")).toBeNull(),
+      );
+      await act(async () => runtime.thread.composer.setText("Other draft"));
+      await act(async () => release());
+      expect(runtime.thread.composer.getState().text).toBe("Other draft");
+      expect(runtime.thread.composer.getState().attachments).toHaveLength(0);
+      if (action === "delete") {
+        expect(runtime.threads.getState().threadIds).not.toContain("remote");
+        return;
+      }
+      await act(async () => {
+        void runtime.threads.switchToThread("remote");
+      });
+      await current.flush(() =>
+        expect(current.chat().currentRemoteId).toBe("remote"),
+      );
+      const draft = runtime.thread.composer.getState();
+      expect(draft.text).toBe("Queued\n\nNew draft");
+      expect(draft.attachments.map((a) => a.id)).toEqual([file.id]);
+    } finally {
+      await current.close();
+    }
+  },
+);
+
+async function switchDuringInsert(content: string, status = "idle") {
+  let release!: () => void;
+  const current = await fixture(
+    "existing",
+    new Promise((resolve) => {
+      release = () => resolve({ steering: [], followUp: [content] });
+    }),
+    status,
+  );
+  const { runtime } = current.chat();
+  await current.flush(() =>
+    expect(current.container.querySelector("button")).not.toBeNull(),
+  );
+  await act(async () => current.container.querySelector("button")!.click());
+  await act(async () => {
+    void runtime.threads.switchToNewThread();
+  });
+  await current.flush(() =>
+    expect(current.container.querySelector(".composer-queue")).toBeNull(),
+  );
+  return { ...current, runtime, release };
+}
+
+it.each([
+  ["running", "Queued", "Queued\n\nKeep me"],
+  ["idle", "Other", "Queued\n\nKeep me"],
+])(
+  "restores the returned draft in the %s thread even after sending %s",
+  async (status, input, expected) => {
+    const current = await switchDuringInsert("Queued", status);
+    const { runtime } = current;
+    try {
+      await act(async () => {
+        void runtime.threads.switchToThread("remote");
+      });
+      await current.flush(() =>
+        expect(current.chat().currentRemoteId).toBe("remote"),
+      );
+      await act(async () => {
+        runtime.thread.composer.setText(input);
+        runtime.thread.composer.send({ steer: false });
+        runtime.thread.composer.setText("Keep me");
+      });
+      await current.flush(() => {
+        if (status === "running")
+          expect(runtime.thread.composer.getState().queue).toHaveLength(1);
+        else
+          expect(
+            runtime.thread.getState().messages.some((m) => m.role === "user"),
+          ).toBe(true);
+      });
+      await act(async () => current.release());
+      expect(runtime.thread.composer.getState().text).toBe(expected);
+    } finally {
+      await current.close();
+    }
+  },
+);
+
+it("reports failed attachment recovery while the original composer is unmounted", async () => {
+  const current = await switchDuringInsert(attachmentReference(file));
+  const { runtime } = current;
+  try {
+    const owner = runtime.threads.getById("remote");
+    vi.spyOn(owner.composer, "addAttachment").mockRejectedValueOnce(
+      new Error("Cannot recover file"),
+    );
+    vi.spyOn(runtime.threads, "getById").mockReturnValueOnce(owner);
+    await act(async () => current.release());
+    expect(current.container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => {
+      void runtime.threads.switchToThread("remote");
+    });
+    await current.flush(() =>
+      expect(current.container.querySelector('[role="alert"]')).not.toBeNull(),
+    );
+    expect(current.chat().queueActions.notice).toBe("queueRecoveryFailed");
+    expect(runtime.thread.composer.getState().attachments).toHaveLength(0);
+  } finally {
+    vi.restoreAllMocks();
+    await current.close();
+  }
+});
+
+it.each(["edit", "insert"])(
+  "protects the owning workspace during %s even after switching chats",
+  async (action) => {
+    let release!: () => void;
+    const current = await fixture(
+      "existing",
+      new Promise((resolve) => {
+        release = () => resolve({ steering: [], followUp: ["Queued"] });
+      }),
+    );
+    try {
+      const { runtime } = current.chat();
+      await act(async () =>
+        current.container
+          .querySelectorAll("button")
+          [action === "edit" ? 1 : 0]!.click(),
+      );
+      await act(async () => {
+        void runtime.threads.switchToNewThread();
+      });
+      await current.flush(() =>
+        expect(current.chat().currentRemoteId).not.toBe("remote"),
+      );
+      await act(async () => {
+        expect(current.chat().canSelectWorkspace("fixture")).toBe(true);
+        expect(current.chat().canSelectWorkspace("other")).toBe(false);
+      });
+      expect(current.chat().storageError).toBeTruthy();
+      await act(async () => release());
+      expect(runtime.threads.getById("remote").composer.getState().text).toBe(
+        "Queued",
+      );
+      expect(current.chat().storageError).toBeFalsy();
+      expect(current.chat().canSelectWorkspace("other")).toBe(true);
+    } finally {
+      await current.close();
+    }
+  },
+);
+
+it("restores a failed insert when the original queue POST completes during insertion", async () => {
+  let acknowledge!: () => void;
+  let recover!: () => void;
+  const current = await fixture(
+    "existing",
+    new Promise((resolve) => {
+      recover = () => resolve({ steering: [], followUp: ["Queued"] });
+    }),
+    "running",
+    new Promise<void>((resolve) => {
+      acknowledge = resolve;
+    }),
+  );
+  try {
+    const { runtime } = current.chat();
+    await act(async () => {
+      runtime.thread.composer.setText("Queued");
+      runtime.thread.composer.send({ steer: false });
+    });
+    await current.flush(() =>
+      expect(
+        current.fetch.mock.calls.some(([url]) =>
+          String(url).endsWith("/messages"),
+        ),
+      ).toBe(true),
+    );
+    await act(async () => current.container.querySelector("button")!.click());
+    await act(async () => acknowledge());
+    await act(async () => recover());
+    expect(runtime.thread.composer.getState().text).toBe("Queued");
+    expect(current.container.querySelector('[role="status"]')).not.toBeNull();
+    await act(async () => runtime.thread.composer.setText("Updated draft"));
+    expect(current.chat().queueActions.notice).toBeUndefined();
   } finally {
     await current.close();
   }
