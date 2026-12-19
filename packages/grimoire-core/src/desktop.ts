@@ -38,6 +38,7 @@ export type DesktopUpdateCommand = {
 };
 export type DesktopUpdateBridge = {
   command(command: DesktopUpdateCommand): Promise<DesktopUpdateState>;
+  onCheck(listener: () => void): () => void;
   onState(listener: (state: DesktopUpdateState) => void): () => void;
 };
 export type BrowserLayout = {

@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -34,7 +35,8 @@ export const useDesktopUpdates = () => useContext(Context);
 
 export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DesktopUpdateState | null>(null);
-  const [downloadedOpen, setDownloadedOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
   const announced = useRef<string | null>(null);
   const [commandError, setCommandError] = useState(false);
   useEffect(() => {
@@ -56,16 +58,15 @@ export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   useEffect(() => {
-    if (state?.phase !== "downloaded") {
-      setDownloadedOpen(false);
-      return;
-    }
-    if (announced.current !== state.availableVersion) {
+    if (
+      state?.phase === "downloaded" &&
+      announced.current !== state.availableVersion
+    ) {
       announced.current = state.availableVersion;
-      setDownloadedOpen(true);
+      setDialogOpen(true);
     }
   }, [state?.phase, state?.availableVersion]);
-  const command = async (request: DesktopUpdateCommand) => {
+  const command = useCallback(async (request: DesktopUpdateCommand) => {
     setCommandError(false);
     try {
       const next = await window.grimoireDesktop?.updates?.command(request);
@@ -75,48 +76,120 @@ export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
       setCommandError(true);
       return null;
     }
-  };
+  }, []);
+  const check = useCallback(async () => {
+    setDialogOpen(true);
+    setChecking(true);
+    await command({ action: "check" });
+    setChecking(false);
+  }, [command]);
+  useEffect(
+    () => window.grimoireDesktop?.updates?.onCheck(() => void check()),
+    [check],
+  );
   return (
     <Context.Provider
-      value={{ state, command, showDownloaded: () => setDownloadedOpen(true) }}
+      value={{ state, command, showDownloaded: () => setDialogOpen(true) }}
     >
       {children}
-      {downloadedOpen && state?.phase === "downloaded" && (
-        <DownloadedDialog
-          version={state.availableVersion || ""}
-          automatic={
-            state.capability === "automatic" ||
-            state.capability === "macos-local"
-          }
+      {dialogOpen && (
+        <UpdateDialog
+          state={state}
+          checking={checking}
           error={commandError}
-          onClose={() => setDownloadedOpen(false)}
-          onConfirm={() =>
-            void command({
-              action:
-                state.capability === "automatic" ||
-                state.capability === "macos-local"
-                  ? "quit"
-                  : "open-installer",
-            })
-          }
+          onClose={() => setDialogOpen(false)}
+          onAction={(action) => {
+            if (action === "check") void check();
+            else void command({ action });
+          }}
         />
       )}
     </Context.Provider>
   );
 }
 
-function DownloadedDialog({
-  version,
-  automatic,
+function updateDialogContent(
+  state: DesktopUpdateState | null,
+  phase: DesktopUpdateState["phase"] | undefined,
+  t: ReturnType<typeof useI18n>["t"],
+): {
+  title: string;
+  description: string;
+  icon: typeof Check;
+  action?: DesktopUpdateCommand["action"];
+  label?: string;
+} {
+  const description = state
+    ? t("currentVersion").replace("{version}", state.currentVersion)
+    : "";
+  const version = state?.availableVersion ?? "";
+  switch (phase) {
+    case "checking":
+      return { title: t("updateChecking"), description, icon: LoaderCircle };
+    case "up-to-date":
+      return { title: t("updateCurrent"), description, icon: Check };
+    case "available":
+      return {
+        title: t("updateVersionAvailable").replace("{version}", version),
+        description: state?.releaseNotes || description,
+        icon: Download,
+        action: "download",
+        label: t("downloadUpdate"),
+      };
+    case "downloading":
+      return {
+        title: t("updateDownloading").replace(
+          "{percent}",
+          String(Math.round(state?.percent ?? 0)),
+        ),
+        description,
+        icon: LoaderCircle,
+      };
+    case "downloaded": {
+      const automatic =
+        state?.capability === "automatic" ||
+        state?.capability === "macos-local";
+      return {
+        title: t("updateDownloadedTitle").replace("{version}", version),
+        description: t(
+          automatic ? "updateOnQuitMessage" : "updateManualMessage",
+        ),
+        icon: Check,
+        action: automatic ? "quit" : "open-installer",
+        label: t(automatic ? "restartAndUpdate" : "openUpdateInstaller"),
+      };
+    }
+    case "installing":
+      return { title: t("updateInstalling"), description, icon: LoaderCircle };
+    case "error":
+      return {
+        title: t("checkUpdates"),
+        description,
+        icon: ArrowUpCircle,
+        action: "check",
+        label: t("checkUpdates"),
+      };
+    default:
+      return {
+        title: t("checkUpdates"),
+        description: t("updatesDevelopment"),
+        icon: ArrowUpCircle,
+      };
+  }
+}
+
+function UpdateDialog({
+  state,
+  checking,
   error,
   onClose,
-  onConfirm,
+  onAction,
 }: {
-  version: string;
-  automatic: boolean;
+  state: DesktopUpdateState | null;
+  checking: boolean;
   error: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onAction: (action: DesktopUpdateCommand["action"]) => void;
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
@@ -124,12 +197,27 @@ function DownloadedDialog({
   useEffect(() => {
     ref.current?.showModal();
     cancelRef.current?.focus();
+    const dialog = ref.current;
+    return () => dialog?.close();
   }, []);
+  const phase = checking
+    ? "checking"
+    : error && state?.phase !== "downloaded"
+      ? "error"
+      : state?.phase;
+  const {
+    title,
+    description,
+    icon: Icon,
+    action,
+    label,
+  } = updateDialogContent(state, phase, t);
+  const failed = error || phase === "error";
   return (
     <dialog
       ref={ref}
       className={
-        "project-dialog [&_.folder-path-control_input]:flex-1 [&_.folder-path-control_input]:min-w-0 [&_.folder-path-control_input]:mt-0 w-[520px] max-w-[calc(100vw_-_32px)] max-h-[85dvh] pt-0 pr-0 pb-0 pl-0 overflow-y-auto [border:1px_solid_var(--border)] rounded-[18px] bg-surface text-ink [box-shadow:0_24px_80px_var(--theme-shadow,_#40383025)] [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)] [&_header]:flex [&_header]:items-center [&_header]:justify-between [&_h2]:mt-[20px] [&_h2]:mr-0 [&_h2]:mb-[8px] [&_h2]:ml-0 [&_h2]:text-ink [&_h2]:text-[22px] [&_h2]:[font-weight:550] [&_label]:block [&_label]:mt-[18px] [&_label]:text-[12px] [&_label]:text-ink [&_input]:block [&_input]:w-full [&_input]:mt-[9px] [&_input]:pt-[11px] [&_input]:pr-[12px] [&_input]:pb-[11px] [&_input]:pl-[12px] [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[8px] [&_input]:bg-canvas [&_input]:text-ink [&_input]:text-[12px] [&_.field-hint]:mt-[9px] [&_.field-hint]:mr-0 [&_.field-hint]:mb-[22px] [&_.field-hint]:ml-0 [&_footer]:flex [&_footer]:justify-end [&_footer]:gap-[9px] [&_footer]:[border-top:1px_solid_var(--border)] [&_footer]:pt-[19px] update-dialog"
+        "project-dialog [&_.folder-path-control_input]:flex-1 [&_.folder-path-control_input]:min-w-0 [&_.folder-path-control_input]:mt-0 w-[520px] max-w-[calc(100vw_-_32px)] max-h-[85dvh] pt-0 pr-0 pb-0 pl-0 overflow-y-auto [border:1px_solid_var(--border)] rounded-2xl bg-surface text-ink [box-shadow:0_24px_80px_var(--theme-shadow,_#40383025)] [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)] [&_header]:flex [&_header]:items-center [&_header]:justify-between [&_h2]:mt-[20px] [&_h2]:mr-0 [&_h2]:mb-[8px] [&_h2]:ml-0 [&_h2]:text-ink [&_h2]:text-[20px] [&_h2]:leading-7 [&_h2]:font-semibold [&_h2]:[overflow-wrap:anywhere] [&_label]:block [&_label]:mt-[18px] [&_label]:text-[12px] [&_label]:text-ink [&_input]:block [&_input]:w-full [&_input]:mt-[9px] [&_input]:pt-[11px] [&_input]:pr-[12px] [&_input]:pb-[11px] [&_input]:pl-[12px] [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[8px] [&_input]:bg-canvas [&_input]:text-ink [&_input]:text-[12px] [&_.field-hint]:mt-[9px] [&_.field-hint]:mr-0 [&_.field-hint]:mb-[22px] [&_.field-hint]:ml-0 [&_footer]:flex [&_footer]:justify-end [&_footer]:gap-[9px] [&_footer]:[border-top:1px_solid_var(--border)] [&_footer]:pt-[19px] update-dialog"
       }
       aria-labelledby="update-dialog-title"
       onCancel={onClose}
@@ -137,18 +225,19 @@ function DownloadedDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div
-        className={
-          "project-dialog-content pt-[26px] pr-[26px] pb-[26px] pl-[26px]"
-        }
-      >
+      <div className={"project-dialog-content p-6"}>
         <header>
           <span
             className={
               "update-dialog-icon inline-flex pt-[10px] pr-[10px] pb-[10px] pl-[10px] bg-accent-soft text-accent rounded-[12px]"
             }
           >
-            <Check size={23} />
+            <Icon
+              size={23}
+              className={
+                Icon === LoaderCircle ? "animate-grimoire-spin" : undefined
+              }
+            />
           </span>
           <button
             type="button"
@@ -161,24 +250,28 @@ function DownloadedDialog({
             <X size={18} />
           </button>
         </header>
-        <h2 id="update-dialog-title">
-          {t("updateDownloadedTitle").replace("{version}", version)}
+        <h2 id="update-dialog-title" aria-live="polite">
+          {title}
         </h2>
         <p
           className={
-            "confirm-description text-[13px] text-text leading-[1.9] mt-[10px] mr-0 mb-[25px] ml-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
+            "confirm-description max-h-[40dvh] overflow-y-auto text-[13px] text-text leading-[1.9] mt-[10px] mr-0 mb-[25px] ml-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
           }
         >
-          {t(automatic ? "updateOnQuitMessage" : "updateManualMessage")}
+          {description}
         </p>
-        {error && (
+        {failed && (
           <p
             className={
               "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
             }
             role="alert"
           >
-            {t("updateFailed")}
+            {t(
+              state?.error === "not-published"
+                ? "updateNotPublished"
+                : "updateFailed",
+            )}
           </p>
         )}
         <footer>
@@ -191,17 +284,23 @@ function DownloadedDialog({
             autoFocus
             onClick={onClose}
           >
-            {t("updateLater")}
+            {t(
+              phase === "downloaded" || phase === "available"
+                ? "updateLater"
+                : "close",
+            )}
           </button>
-          <button
-            type="button"
-            className={
-              "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] pt-[10px] pr-[14px] pb-[10px] pl-[14px] text-[11px] rounded-[6px]"
-            }
-            onClick={onConfirm}
-          >
-            {t(automatic ? "restartAndUpdate" : "openUpdateInstaller")}
-          </button>
+          {action && (
+            <button
+              type="button"
+              className={
+                "primary-button flex items-center justify-center gap-[7px] bg-accent [color:var(--theme-on-accent,_#fffaf5)] py-2 px-4 text-[12px] leading-5 rounded-lg"
+              }
+              onClick={() => onAction(action)}
+            >
+              {label}
+            </button>
+          )}
         </footer>
       </div>
     </dialog>

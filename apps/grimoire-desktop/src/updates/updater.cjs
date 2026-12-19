@@ -177,10 +177,10 @@ function createDesktopUpdater({
         });
     });
 
-  async function check() {
+  async function check({ manual = false } = {}) {
     if (capability === "development" || capability === "unsupported")
       return snapshot();
-    if (state.availableVersion) return snapshot();
+    if (!manual && state.availableVersion) return snapshot();
     if (["downloading", "downloaded", "installing"].includes(state.phase))
       return snapshot();
     if (checkPromise) {
@@ -231,7 +231,7 @@ function createDesktopUpdater({
       case "state":
         return snapshot();
       case "check":
-        return check();
+        return check({ manual: true });
       case "download":
         return download();
       case "quit":

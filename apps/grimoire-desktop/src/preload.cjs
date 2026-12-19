@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld("grimoireDesktop", {
     writeText: (text) => ipcRenderer.invoke("grimoire:clipboard-write", text),
   },
   updates: {
+    onCheck: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on("grimoire:update-check", handler);
+      return () => ipcRenderer.removeListener("grimoire:update-check", handler);
+    },
     command: (command) =>
       ipcRenderer.invoke("grimoire:update-command", command),
     onState: (listener) => {
