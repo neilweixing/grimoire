@@ -45,6 +45,7 @@ import {
 } from "./workspaces/workspace";
 import { workspaceApi } from "./workspaces/api";
 import { connectCatalogStream } from "./workspaces/catalog-events";
+import { CatalogStore } from "./workspaces/catalog-store";
 import { visibleChatTitle } from "./workspaces/chat-title";
 import { type Workspace, type WorkspaceChat } from "./workspaces/types";
 
@@ -280,58 +281,35 @@ function WorkspaceApp({
       else chat.createChat();
     }
   }, [target, workspace.id]);
-  const [catalog, setCatalog] = useState<WorkspaceChat[]>([]);
+  const [catalogStore] = useState(() => new CatalogStore());
   const [catalogError, setCatalogError] = useState(false);
+  const [, setCatalogRevision] = useState(0);
+  useEffect(
+    () => catalogStore.view().subscribe(() => setCatalogRevision((v) => v + 1)),
+    [catalogStore],
+  );
   useEffect(() => {
     const stream = connectCatalogStream({
       onState: (state) => {
         setCatalogError(false);
-        setCatalog(
-          state.threads.map((thread) => ({
-            id: thread.id,
-            title: thread.title || "",
-            createdAt: thread.createdAt,
-            running: thread.status === "running",
-            workspaceId: thread.workspaceId,
-          })),
-        );
+        catalogStore.setState(state);
       },
       onError: setCatalogError,
     });
     return () => stream.close();
-  }, []);
+  }, [catalogStore]);
   useEffect(() => {
     if (!chat.currentRemoteId) return;
-    setCatalog((previous) => {
-      const index = previous.findIndex(
-        (entry) =>
-          entry.workspaceId === workspace.id &&
-          entry.id === chat.currentRemoteId,
-      );
-      if (index === -1) {
-        if (!chat.isRunning) return previous;
-        return [
-          ...previous,
-          {
-            id: chat.currentRemoteId,
-            title: "",
-            workspaceId: workspace.id,
-            running: true,
-          },
-        ];
-      }
-      if (previous[index]!.running === chat.isRunning) return previous;
-      const next = [...previous];
-      next[index] = { ...next[index]!, running: chat.isRunning };
-      return next;
-    });
-  }, [workspace.id, chat.currentRemoteId, chat.isRunning]);
+    catalogStore.setLocalRunning(
+      workspace.id,
+      chat.currentRemoteId,
+      chat.isRunning,
+    );
+  }, [catalogStore, workspace.id, chat.currentRemoteId, chat.isRunning]);
   const rawChats: WorkspaceChat[] = [
-    ...catalog.filter(
-      (conversation) =>
-        conversation.workspaceId !== workspace.id &&
-        workspaces.some((entry) => entry.id === conversation.workspaceId),
-    ),
+    ...workspaces
+      .filter((entry) => entry.id !== workspace.id)
+      .flatMap((entry) => catalogStore.view().getThreads(entry.id)),
     ...chat.conversations.map((conversation) => ({
       id: conversation.remoteId,
       title: conversation.title,
@@ -339,17 +317,10 @@ function WorkspaceApp({
       running:
         conversation.remoteId === chat.currentRemoteId
           ? chat.isRunning
-          : catalog.find(
-              (entry) =>
-                entry.workspaceId === workspace.id &&
-                entry.id === conversation.remoteId,
-            )?.running,
+          : catalogStore.view().getRunning(workspace.id, conversation.remoteId),
       createdAt:
-        catalog.find(
-          (entry) =>
-            entry.workspaceId === workspace.id &&
-            entry.id === conversation.remoteId,
-        )?.createdAt ?? conversation.createdAt,
+        catalogStore.view().getCreatedAt(workspace.id, conversation.remoteId) ??
+        conversation.createdAt,
     })),
   ];
   const activeChatKey = chat.currentRemoteId
@@ -362,11 +333,10 @@ function WorkspaceApp({
       )?.title,
     ) ||
     visibleChatTitle(
-      catalog.find(
-        (entry) =>
-          entry.workspaceId === workspace.id &&
-          entry.id === chat.currentRemoteId,
-      )?.title,
+      catalogStore
+        .view()
+        .getThreads(workspace.id)
+        .find((entry) => entry.id === chat.currentRemoteId)?.title,
     );
   const completionSignature = JSON.stringify([
     activeChatKey,
@@ -725,13 +695,7 @@ function WorkspaceApp({
                 { method: "DELETE" },
               );
             }
-            setCatalog((previous) =>
-              previous.filter(
-                (entry) =>
-                  entry.workspaceId !== target.workspaceId ||
-                  entry.id !== target.id,
-              ),
-            );
+            catalogStore.removeThread(target.workspaceId, target.id);
             onForgetChat(target.workspaceId, target.id);
             try {
               const key = `grimoire.pi.activeThread.${target.workspaceId}`;

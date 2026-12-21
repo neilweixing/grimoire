@@ -3,10 +3,7 @@ import { observeExtensionNotifications } from "../integrations/extension-notific
 import { guardRetryCompaction } from "./retry-compaction.js";
 import { InputSources } from "./input-sources.js";
 import { GrimoireThreadSupervisor } from "./thread-supervisor.js";
-import {
-  SessionMetadataStore,
-  type SessionTitleState,
-} from "./metadata-store.js";
+import { SessionMetadataStore } from "./metadata-store.js";
 import { createHostedTools } from "../execution/hosted-tools.js";
 import type { BrowserDataContext } from "@grimoire/core";
 import { selectProviderModel } from "../providers/provider-catalog.js";
@@ -17,7 +14,6 @@ import {
   DefaultResourceLoader,
   ModelRuntime,
   SettingsManager,
-  SessionManager,
   createMcpExtension,
   createCodemodeExtension,
   createToolSearchExtension,
@@ -40,12 +36,7 @@ import type {
 } from "@grimoire/core";
 import { SettingsStore } from "../providers/settings.js";
 import { loadSystemPrompt } from "../prompts/index.js";
-import {
-  modelContextWindow,
-  modelThinkingLevels,
-  providerRuntime,
-  toPiMessages,
-} from "../providers/agent.js";
+import { modelContextWindow, modelThinkingLevels } from "../providers/agent.js";
 import { createDemoStream, demoModel } from "../demo/demo.js";
 import {
   AuditLog,
@@ -58,11 +49,6 @@ import {
 } from "../execution/sandbox.js";
 import type { BrowserBridge } from "../browser/browser-tools.js";
 import { RunMetricsCollector } from "./metrics.js";
-import {
-  generateQueryTitle,
-  provisionalTitle,
-  isProvisionalTitle,
-} from "./titles.js";
 import { SkillCatalog } from "../integrations/skill-catalog.js";
 import { IntegrationStore } from "../integrations/integrations.js";
 import { AttachmentStore } from "../attachments/attachments.js";
@@ -72,6 +58,9 @@ import {
   readGlobalAgentsFile,
   resolveGlobalAgentsFile,
 } from "../integrations/global-agents.js";
+import { syncProviderRuntime } from "./provider-runtime-sync.js";
+import { importConversationSession } from "./conversation-importer.js";
+import { TitleCoordinator } from "./title-coordinator.js";
 
 export type PiServiceOptions = {
   dataDir?: string;
@@ -113,13 +102,6 @@ const skillSignature = (skills: readonly Skill[]) =>
       ]),
   );
 
-const MAX_TITLE_ATTEMPTS = 2;
-const TITLE_RETRY_DELAY_MS = 60_000;
-const canAttemptTitle = (state: SessionTitleState) =>
-  state.attempts < MAX_TITLE_ATTEMPTS &&
-  (state.attemptedAt === undefined ||
-    Date.now() - state.attemptedAt >= TITLE_RETRY_DELAY_MS);
-
 export class PiService {
   readonly extensionFactories: ((
     pi: ExtensionAPI,
@@ -142,15 +124,13 @@ export class PiService {
   private initialized?: Promise<GrimoireThreadSupervisor>;
   private supervisorInstance?: GrimoireThreadSupervisor;
   private readonly locales = new Map<string, "en" | "zh">();
-  /** First user text captured at input time so title generation never polls. */
-  private readonly firstQueries = new Map<string, string>();
+
   private readonly catalogs = new Map<string, Set<string>>();
   private readonly collectors = new Map<string, RunMetricsCollector>();
   private readonly metadata: SessionMetadataStore;
   private readonly todoStore = new TodoStore();
   private readonly imports = new Map<string, Promise<string>>();
-  private readonly titleTasks = new Map<string, Promise<string>>();
-  private readonly titleWrites = new Map<string, Promise<unknown>>();
+  private titleCoordinator?: TitleCoordinator;
   private modelRuntime?: ModelRuntime;
   private authRuntime?: ModelRuntime;
   private closed = false;
@@ -171,6 +151,22 @@ export class PiService {
     );
     mkdirSync(this.agentDir, { recursive: true, mode: 0o700 });
     this.metadata = new SessionMetadataStore(this.dataDir);
+    this.titleCoordinator = new TitleCoordinator({
+      metadata: this.metadata,
+      providerFor: (providerId, model) => this.providerFor(providerId, model),
+      renameThread: async (id, title) => {
+        const supervisor = await this.supervisor();
+        await supervisor.renameThread(id, title);
+      },
+      getThread: async (id) => {
+        const supervisor = await this.supervisor();
+        return supervisor.getThread(id);
+      },
+      authRuntime: () => this.authRuntime,
+      signal: this.titleAbort.signal,
+      isClosed: () => this.closed,
+      onTitleChanged: () => this.options.onCatalogChanged?.(),
+    });
     this.executor =
       options.executor ??
       new NativeSandboxExecutor(
@@ -633,49 +629,14 @@ export class PiService {
       : undefined;
   }
   syncProviders() {
-    if (!this.modelRuntime) return;
-    const providers = this.settings.publicSettings().providers;
-    for (const id of this.catalogs.keys())
-      if (!providers.some((provider) => provider.id === id)) {
-        this.modelRuntime.unregisterProvider(id);
-        this.catalogs.delete(id);
-      }
-    for (const entry of providers) {
-      const provider = this.settings.get(entry.id)!;
-      const ids = new Set(configuredModelIds(provider));
-      this.catalogs.set(entry.id, ids);
-      const models = [...ids].map((id) => {
-        const selected = selectProviderModel(provider, id);
-        const { model } = providerRuntime(
-          selected,
-          "zh",
-          "off",
-          undefined,
-          this.authRuntime,
-        );
-        return {
-          ...model,
-          reasoning: modelThinkingLevels(selected).some(
-            (level) => level !== "off",
-          ),
-          contextWindow: modelContextWindow(selected) ?? model.contextWindow,
-        };
-      });
-      const { model, streamFn } = providerRuntime(
-        provider,
-        "zh",
-        "off",
-        undefined,
-        this.authRuntime,
-      );
-      this.modelRuntime.registerProvider(provider.id, {
-        api: model.api,
-        baseUrl: model.baseUrl,
-        apiKey: provider.apiKey || "local",
-        models,
-        streamSimple: streamFn,
-      });
-    }
+    syncProviderRuntime(
+      {
+        modelRuntime: this.modelRuntime,
+        authRuntime: this.authRuntime,
+        catalogs: this.catalogs,
+      },
+      this.settings,
+    );
   }
   async setModel(threadId: string, providerId: string, modelId: string) {
     if (providerId !== "demo" && !this.settings.has(providerId))
@@ -719,12 +680,10 @@ export class PiService {
   }
   /** Remember the first user input text for title generation without polling. */
   rememberFirstInput(threadId: string, content: string) {
-    const text = content.trim();
-    if (!text || this.firstQueries.has(threadId)) return;
-    this.firstQueries.set(threadId, content);
+    this.titleCoordinator?.rememberFirstInput(threadId, content);
   }
   firstInput(threadId: string) {
-    return this.firstQueries.get(threadId);
+    return this.titleCoordinator?.firstInput(threadId);
   }
   locale(threadId: string, locale: string | undefined) {
     this.locales.set(threadId, locale?.startsWith("en") ? "en" : "zh");
@@ -753,31 +712,16 @@ export class PiService {
   async importConversation(conversation: Conversation): Promise<string> {
     const existing = this.imports.get(conversation.id);
     if (existing) return existing;
-    const task = (async () => {
-      const imported = this.metadata.importedId(conversation.id);
-      if (imported !== undefined) return imported;
-      const manager = SessionManager.create(
-        this.workspace,
-        join(
-          this.agentDir,
-          "sessions",
-          `--${this.workspace.replace(/^\//, "").replace(/[\\/:]/g, "-")}--`,
-        ),
-      );
-      for (const message of toPiMessages(conversation.messages, demoModel)) {
-        if (
-          message.role === "user" ||
-          message.role === "assistant" ||
-          message.role === "toolResult"
-        )
-          manager.appendMessage(message);
-      }
-      manager.appendSessionInfo(conversation.title || "Imported chat");
-      const id = manager.getSessionId();
-      this.metadata.recordImport(conversation.id, id);
+    const task = Promise.resolve().then(() => {
+      const id = importConversationSession({
+        conversation,
+        workspace: this.workspace,
+        agentDir: this.agentDir,
+        metadata: this.metadata,
+      });
       this.options.onCatalogChanged?.();
       return id;
-    })();
+    });
     this.imports.set(conversation.id, task);
     try {
       return await task;
@@ -786,180 +730,14 @@ export class PiService {
       throw error;
     }
   }
-  private async writeTitle<T>(
-    id: string,
-    action: () => Promise<T>,
-  ): Promise<T> {
-    const previous = this.titleWrites.get(id) ?? Promise.resolve();
-    const task = previous.catch(() => {}).then(action);
-    this.titleWrites.set(id, task);
-    try {
-      return await task;
-    } finally {
-      if (this.titleWrites.get(id) === task) this.titleWrites.delete(id);
-    }
-  }
-  private titleState(
-    id: string,
-    title: string,
-    query: string,
-  ): SessionTitleState {
-    const saved = this.metadata.titleState(id);
-    if (saved?.title === title) return saved;
-    // Infer ownership only for legacy sessions or changes outside the title API.
-    return {
-      ...saved,
-      title,
-      source: saved || !isProvisionalTitle(title, query) ? "custom" : "default",
-      revision: (saved?.revision ?? -1) + 1,
-      attempts: saved?.attempts ?? 0,
-    };
+  private writeTitle<T>(id: string, action: () => Promise<T>): Promise<T> {
+    return this.titleCoordinator!.write(id, action);
   }
   async renameThread(id: string, title: string) {
-    return this.writeTitle(id, async () => {
-      const supervisor = await this.supervisor();
-      await supervisor.getThread(id);
-      const previous = this.metadata.titleState(id);
-      this.metadata.recordTitle(id, {
-        ...previous,
-        title,
-        source: "custom",
-        revision: (previous?.revision ?? 0) + 1,
-        attempts: previous?.attempts ?? 0,
-      });
-      await supervisor.renameThread(id, title);
-      this.options.onCatalogChanged?.();
-    });
+    return this.titleCoordinator!.rename(id, title);
   }
   async generateTitle(id: string): Promise<string | null> {
-    const supervisor = await this.supervisor();
-    const snapshot = await supervisor.getThread(id);
-    const first = snapshot.messages.find((message) => message.role === "user");
-    const content = first && "content" in first ? first.content : undefined;
-    const fromMessages =
-      typeof content === "string"
-        ? content
-        : Array.isArray(content)
-          ? content
-              .filter((part) => part.type === "text")
-              .map((part) => part.text)
-              .join(" ")
-          : "";
-    const query = fromMessages || this.firstQueries.get(id) || "";
-    if (!query) {
-      // No input has been captured yet (for example a title request racing a
-      // brand-new send). Wait briefly for the captured input rather than
-      // re-reading the transcript in a fixed poll loop.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      const retry = await supervisor.getThread(id);
-      const retryFirst = retry.messages.find(
-        (message) => message.role === "user",
-      );
-      const retryContent =
-        retryFirst && "content" in retryFirst ? retryFirst.content : undefined;
-      const retryText =
-        typeof retryContent === "string"
-          ? retryContent
-          : Array.isArray(retryContent)
-            ? retryContent
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join(" ")
-            : "";
-      if (!retryText) return null;
-      return this.generateTitleFromQuery(id, retry, retryText);
-    }
-    return this.generateTitleFromQuery(id, snapshot, query);
-  }
-  private async generateTitleFromQuery(
-    id: string,
-    snapshot: Awaited<ReturnType<GrimoireThreadSupervisor["getThread"]>>,
-    query: string,
-  ): Promise<string | null> {
-    const supervisor = await this.supervisor();
-    const fallback = provisionalTitle(query);
-    const pending = this.titleTasks.get(id);
-    if (pending) return pending;
-    const state = this.titleState(
-      id,
-      snapshot.metadata.title || fallback,
-      query,
-    );
-    if (state.source !== "default" || !canAttemptTitle(state))
-      return state.title;
-    const task = (async () => {
-      const attempt = await this.writeTitle(id, async () => {
-        const current = await supervisor.getThread(id);
-        const state = this.titleState(
-          id,
-          current.metadata.title || fallback,
-          query,
-        );
-        this.metadata.recordTitle(id, state);
-        if (
-          this.closed ||
-          state.source !== "default" ||
-          !canAttemptTitle(state)
-        )
-          return { state, start: false };
-        const next = {
-          ...state,
-          attempts: state.attempts + 1,
-          attemptedAt: Date.now(),
-        };
-        this.metadata.recordTitle(id, next);
-        return { state: next, start: true };
-      });
-      if (!attempt.start) return attempt.state.title;
-      const result = await generateQueryTitle(
-        this.providerFor(
-          snapshot.metadata.config?.provider,
-          snapshot.metadata.config?.modelId,
-        ),
-        query,
-        this.titleAbort.signal,
-        this.authRuntime,
-      );
-      if (this.closed) return fallback;
-      try {
-        return await this.writeTitle(id, async () => {
-          const current = await supervisor.getThread(id);
-          const state = this.titleState(
-            id,
-            current.metadata.title || fallback,
-            query,
-          );
-          const { title, ...lastAttempt } = result;
-          if (
-            state.source !== "default" ||
-            state.revision !== attempt.state.revision ||
-            state.title !== attempt.state.title ||
-            result.outcome !== "generated"
-          ) {
-            this.metadata.recordTitle(id, { ...state, lastAttempt });
-            return state.title;
-          }
-          await supervisor.renameThread(id, title);
-          this.metadata.recordTitle(id, {
-            ...state,
-            title,
-            source: "generated",
-            revision: state.revision + 1,
-            lastAttempt,
-          });
-          return title;
-        });
-      } catch {
-        // A deleted chat must not be recreated by a late title response.
-        return fallback;
-      }
-    })();
-    this.titleTasks.set(id, task);
-    try {
-      return await task;
-    } finally {
-      this.titleTasks.delete(id);
-    }
+    return this.titleCoordinator!.generate(id);
   }
   async deleteThread(id: string) {
     const client = await this.supervisor();
@@ -977,7 +755,7 @@ export class PiService {
   forgetThread(id: string) {
     this.policy.forget(id);
     this.locales.delete(id);
-    this.firstQueries.delete(id);
+    this.titleCoordinator?.forget(id);
     this.metadata.forget(id);
     this.todoStore.delete(id);
   }

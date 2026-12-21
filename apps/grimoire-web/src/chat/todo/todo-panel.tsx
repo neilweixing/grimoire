@@ -34,6 +34,9 @@ function formatProgressText(
     .replace("{total}", String(counts.total));
 }
 
+// Interpolation stays in the shared t(key, params) helper; this shim keeps
+// the existing progress text caller signature unchanged.
+
 export function TodoPanel({
   threadKey,
   tasks,

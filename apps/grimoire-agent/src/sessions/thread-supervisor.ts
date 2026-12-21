@@ -9,6 +9,10 @@ import type { QueueInsertResult, ThinkingLevel } from "@grimoire/core";
 import type { InputSources } from "./input-sources.js";
 import { scopeModelRuntime } from "./scoped-model-runtime.js";
 import { existsSync } from "node:fs";
+import {
+  assistantTerminalError,
+  projectSnapshot,
+} from "./snapshot-projector.js";
 
 type NativeOptions = NonNullable<
   ConstructorParameters<typeof PiThreadSupervisor>[0]
@@ -205,16 +209,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         host.idleSince = Date.now();
         return false;
       }
-      const lastAssistant = [...snapshot.messages]
-        .reverse()
-        .find((message) => message.role === "assistant");
-      const assistantError =
-        lastAssistant &&
-        "stopReason" in lastAssistant &&
-        lastAssistant.stopReason === "error" &&
-        "errorMessage" in lastAssistant
-          ? String(lastAssistant.errorMessage)
-          : undefined;
+      const assistantError = assistantTerminalError(snapshot);
       this.checkpointAndDetach(threadId, true);
       host.stopObserving?.();
       host.stopObserving = undefined;
@@ -377,71 +372,23 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     host: ThreadHost,
     snapshot: PiThreadSnapshot,
   ): PiThreadSnapshot {
-    const lastAssistant = [...snapshot.messages]
-      .reverse()
-      .find((message) => message.role === "assistant");
-    const assistantError =
-      lastAssistant &&
-      "stopReason" in lastAssistant &&
-      lastAssistant.stopReason === "error" &&
-      "errorMessage" in lastAssistant
-        ? String(lastAssistant.errorMessage)
-        : undefined;
-    // The transport may retain a failed attempt after Pi has recovered it.
-    const recoveredError =
-      snapshot.lastError &&
-      snapshot.lastError === host.retryError &&
-      !assistantError;
-    const terminalError =
-      !host.cancelled &&
-      !host.retryPending &&
-      !host.settling &&
-      snapshot.metadata.status !== "running"
-        ? (assistantError ?? host.retainedError)
-        : undefined;
+    const { snapshot: projected, terminalError } = projectSnapshot(
+      {
+        archived: this.archivedThreads.has(threadId),
+        cancelled: host.cancelled,
+        retryPending: host.retryPending,
+        retryError: host.retryError,
+        retainedError: host.retainedError,
+        settling: host.settling,
+        offset: host.offset,
+        sequence: host.sequence,
+      },
+      snapshot,
+    );
+    host.sequence = Math.max(host.sequence, projected.seq ?? host.sequence);
     if (terminalError) host.retainedError = terminalError;
     this.trackSnapshot(host, snapshot);
-    const cancelledRetry =
-      host.cancelled &&
-      snapshot.lastError &&
-      snapshot.lastError === host.retryError;
-    const cancelledError =
-      cancelledRetry ||
-      (host.cancelled &&
-        lastAssistant &&
-        "stopReason" in lastAssistant &&
-        lastAssistant.stopReason === "aborted" &&
-        (snapshot.lastError === "Request aborted" ||
-          ("errorMessage" in lastAssistant &&
-            snapshot.lastError === lastAssistant.errorMessage)));
-    const seq =
-      snapshot.seq === undefined ? undefined : host.offset + snapshot.seq;
-    if (seq !== undefined) host.sequence = Math.max(host.sequence, seq);
-    return {
-      ...snapshot,
-      ...(cancelledError || recoveredError || host.retryPending
-        ? { lastError: undefined }
-        : terminalError
-          ? { lastError: terminalError }
-          : {}),
-      ...(seq === undefined ? {} : { seq }),
-      metadata: {
-        ...snapshot.metadata,
-        ...(host.retryPending
-          ? { status: "running" as const }
-          : cancelledError || recoveredError
-            ? {
-                status:
-                  snapshot.metadata.status === "running"
-                    ? ("running" as const)
-                    : ("idle" as const),
-              }
-            : terminalError
-              ? { status: "failed" as const }
-              : {}),
-        archived: this.archivedThreads.has(threadId),
-      },
-    };
+    return projected;
   }
   private attach(
     threadId: string,

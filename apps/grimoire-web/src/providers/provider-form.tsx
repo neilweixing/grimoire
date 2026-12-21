@@ -29,6 +29,11 @@ import { Select } from "../shared/ui/select";
 import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
 import { levelLabels } from "./model-picker";
+import {
+  formGridClassName,
+  formHeadingClassName,
+  panelClassName,
+} from "../shared/ui/form-primitives";
 
 export function formatLatency(milliseconds: number) {
   return milliseconds < 1000
@@ -389,17 +394,8 @@ export function ProviderForm({
       ? `${t("automatic")} · ${value.toLocaleString()}`
       : t("capabilityUnknown");
   return (
-    <form
-      className={
-        "provider-form text-[12px] leading-[20px] [border:1px_solid_var(--theme-border,_#eae0d7)] rounded-[9px] pt-[19px] pr-[19px] pb-[19px] pl-[19px] mt-[20px] [background:var(--theme-panel,_#fffcf7)]"
-      }
-      onSubmit={submit}
-    >
-      <div
-        className={
-          "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-semibold [&_h4]:text-[16px] [&_h4]:leading-[24px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
-        }
-      >
+    <form className={`provider-form ${panelClassName}`} onSubmit={submit}>
+      <div className={formHeadingClassName}>
         <h4>{provider ? t("editProvider") : t("addProvider")}</h4>
         <button
           type="button"
@@ -456,11 +452,7 @@ export function ProviderForm({
             {t("customProvider")}
           </button>
         </div>
-        <div
-          className={
-            "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:text-ink [&_input]:text-[12px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[12px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
-          }
-        >
+        <div className={formGridClassName}>
           {native ? (
             <label
               className={
@@ -756,11 +748,7 @@ export function ProviderForm({
             }
             aria-label={`${t("modelCapabilities")}: ${editingModel}`}
           >
-            <div
-              className={
-                "form-heading flex items-center justify-between mb-[18px] [&_h4]:font-semibold [&_h4]:text-[16px] [&_h4]:leading-[24px] [&_h4]:mt-0 [&_h4]:mr-0 [&_h4]:mb-0 [&_h4]:ml-0 [&_h4]:text-ink"
-              }
-            >
+            <div className={formHeadingClassName}>
               <h4>{t("modelCapabilities")}</h4>
               <div
                 className={
@@ -786,11 +774,7 @@ export function ProviderForm({
                 </button>
               </div>
             </div>
-            <div
-              className={
-                "form-grid grid [grid-template-columns:1fr_1fr] gap-[18px_15px] [&_label]:flex [&_label]:flex-col [&_label]:gap-[8px] [&_label]:text-[13px] [&_label]:leading-[20px] [&_label]:text-ink [&_input]:text-[12px] [&_input]:pt-[10px] [&_input]:pr-[10px] [&_input]:pb-[10px] [&_input]:pl-[10px] [&_input]:bg-surface [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[5px] [&_input]:min-w-0 [&_input]:w-full [&_input]:text-ink [&_select]:text-[12px] [&_select]:pt-[10px] [&_select]:pr-[10px] [&_select]:pb-[10px] [&_select]:pl-[10px] [&_select]:bg-surface [&_select]:[border:1px_solid_var(--border)] [&_select]:rounded-[5px] [&_select]:min-w-0 [&_select]:w-full [&_select]:text-ink [&_input::placeholder]:[color:var(--theme-muted,_#bcb0a4)] [@media_(max-width:_759px)]:[grid-template-columns:1fr]"
-              }
-            >
+            <div className={formGridClassName}>
               <label>
                 {t("modelDisplayName")}
                 <input
@@ -982,7 +966,7 @@ export function ProviderForm({
       <ConfirmDialog
         open={probeConfirm}
         title={t("probeCapabilities")}
-        description={t("modelProbeConfirm").replace("{model}", editingModel)}
+        description={t("modelProbeConfirm", { model: editingModel })}
         confirmLabel={t("startModelProbe")}
         pending={false}
         icon={FlaskConical}
