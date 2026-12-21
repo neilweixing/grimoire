@@ -72,6 +72,16 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   ) {
     super(hostOptions);
   }
+  /** Read-only counters used by diagnostics and lifecycle baseline checks. */
+  hostMetrics() {
+    return {
+      liveHosts: this.hosts.size,
+      archivedHosts: this.archivedThreads.size,
+      subscribedHosts: [...this.hosts.values()].filter(
+        (host) => host.subscriptions.size > 0,
+      ).length,
+    };
+  }
   private createNative() {
     let current = true;
     const modelRuntime = scopeModelRuntime(this.hostOptions.modelRuntime);

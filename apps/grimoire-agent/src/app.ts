@@ -595,6 +595,16 @@ export function createApp(
     });
   });
   return Object.assign(app, {
+    metrics: async () =>
+      registry
+        ? await registry.metrics()
+        : {
+            registeredWorkspaces: 0,
+            initializedServices: 0,
+            openWorkspaces: 0,
+            totalLiveThreadHosts: 0,
+            totalSubscribedHosts: 0,
+          },
     dispose: async () => {
       await registry?.dispose();
       await settings.auth.dispose();

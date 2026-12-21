@@ -97,6 +97,27 @@ export class WorkspaceRegistry {
   list() {
     return this.entries.map((entry) => ({ ...entry }));
   }
+  /** Read-only runtime counters for diagnostics and performance baselines. */
+  async metrics() {
+    let totalLiveThreadHosts = 0;
+    let totalSubscribedHosts = 0;
+    let openWorkspaces = 0;
+    for (const service of this.services.values()) {
+      const supervisor = await service.supervisorIfInitialized?.();
+      if (!supervisor) continue;
+      openWorkspaces++;
+      const metrics = supervisor.hostMetrics();
+      totalLiveThreadHosts += metrics.liveHosts;
+      totalSubscribedHosts += metrics.subscribedHosts;
+    }
+    return {
+      registeredWorkspaces: this.entries.length,
+      initializedServices: this.services.size,
+      openWorkspaces,
+      totalLiveThreadHosts,
+      totalSubscribedHosts,
+    };
+  }
   private workspaceEntry(id: string): Workspace {
     const entry = this.entries.find((entry) => entry.id === id);
     if (!entry || this.removing.has(id))
