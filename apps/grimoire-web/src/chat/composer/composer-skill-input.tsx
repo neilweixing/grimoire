@@ -203,13 +203,19 @@ export function ComposerSkillInput({
     return () => observer.disconnect();
   }, [prefix]);
   const sync = () => {
-    if (input.current && skillLabel.current)
-      skillLabel.current.style.transform = `translateY(-${input.current.scrollTop}px)`;
-    if (!input.current || !highlight.current) return;
-    highlight.current.style.width = `${input.current.clientWidth}px`;
-    highlight.current.style.height = `${input.current.clientHeight}px`;
-    highlight.current.scrollTop = input.current.scrollTop;
-    highlight.current.scrollLeft = input.current.scrollLeft;
+    const element = input.current;
+    if (!element) return;
+    // Textarea autosize pins the height to a fixed row cap, so compare actual
+    // content overflow instead of the capped height to toggle the scrollbar.
+    element.style.overflowY =
+      element.scrollHeight > element.clientHeight + 1 ? "auto" : "hidden";
+    if (skillLabel.current)
+      skillLabel.current.style.transform = `translateY(-${element.scrollTop}px)`;
+    if (!highlight.current) return;
+    highlight.current.style.width = `${element.clientWidth}px`;
+    highlight.current.style.height = `${element.clientHeight}px`;
+    highlight.current.scrollTop = element.scrollTop;
+    highlight.current.scrollLeft = element.scrollLeft;
   };
   useLayoutEffect(sync, [text, highlighted]);
   useEffect(() => {
@@ -303,11 +309,7 @@ export function ComposerSkillInput({
         minRows={1}
         maxRows={7}
         onScroll={sync}
-        onHeightChange={(height) => {
-          if (input.current)
-            input.current.style.overflowY = height >= 168 ? "auto" : "hidden";
-          sync();
-        }}
+        onHeightChange={sync}
       />
       <ComposerPrimitive.TriggerPopover
         char={SKILL_TRIGGER}
