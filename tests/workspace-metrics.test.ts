@@ -33,9 +33,11 @@ it("reports registered workspaces without initializing any Pi service", async ()
   expect(await registry.metrics()).toEqual({
     registeredWorkspaces: 5,
     initializedServices: 0,
+    loadedWorkspacesCount: 0,
     openWorkspaces: 0,
     totalLiveThreadHosts: 0,
     totalSubscribedHosts: 0,
+    evictedHostsTotal: 0,
   });
   const [first] = registry.list();
   const service = registry.service(first!.id);
@@ -43,8 +45,10 @@ it("reports registered workspaces without initializing any Pi service", async ()
   expect(await registry.metrics()).toEqual({
     registeredWorkspaces: 5,
     initializedServices: 1,
+    loadedWorkspacesCount: 1,
     openWorkspaces: 1,
     totalLiveThreadHosts: 0,
     totalSubscribedHosts: 0,
+    evictedHostsTotal: 0,
   });
 });
