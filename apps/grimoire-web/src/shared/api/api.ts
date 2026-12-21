@@ -29,7 +29,9 @@ async function readResponseBody(response: Response): Promise<unknown> {
   const contentType = response.headers.get("content-type") || "";
   const text = await response.text();
   if (!text) return undefined;
-  if (contentType.includes("json")) {
+  const normalizedType = contentType.toLowerCase();
+  const expectsJson = normalizedType.includes("json") || normalizedType === "";
+  if (expectsJson) {
     try {
       return JSON.parse(text);
     } catch {
@@ -40,8 +42,14 @@ async function readResponseBody(response: Response): Promise<unknown> {
   }
   // Non-JSON bodies (HTML error pages, plain text) must not raise a bare
   // SyntaxError from response.json(); callers rely on an actionable message.
-  if (response.ok) return undefined;
   const trimmed = text.trim();
+  if (response.ok) {
+    throw new Error(
+      trimmed && trimmed.length <= 200
+        ? trimmed
+        : `Unexpected non-JSON response from the Agent (${response.status}).`,
+    );
+  }
   throw new Error(
     trimmed && trimmed.length <= 200
       ? trimmed

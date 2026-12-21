@@ -105,7 +105,7 @@ export class TitleCoordinator {
       // the input path one turn instead of re-reading the transcript in a loop.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       const retry = await this.deps.getThread(id);
-      const retryText = firstUserText(retry);
+      const retryText = firstUserText(retry) || this.firstQueries.get(id) || "";
       if (!retryText) return null;
       return this.generateFromQuery(id, retry, retryText);
     }

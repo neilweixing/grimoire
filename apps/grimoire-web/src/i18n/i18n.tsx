@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { createContext, useContext } from "react";
 import { useUserPreferences } from "../settings/preferences";
 import { en, zh, type TranslationKey } from "./domains";
@@ -36,19 +36,17 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
   }, [locale]);
-  const setLocale = (next: Locale) => {
-    void update({ language: next });
-  };
-  return (
-    <I18nContext.Provider
-      value={{
-        locale,
-        setLocale,
-        t: (key, params) => interpolate(dictionaries[locale][key], params),
-      }}
-    >
-      {children}
-    </I18nContext.Provider>
-  );
+  const value = useMemo(() => {
+    const dictionary = dictionaries[locale];
+    return {
+      locale,
+      setLocale: (next: Locale) => {
+        void update({ language: next });
+      },
+      t: (key: TranslationKey, params?: TranslationParams) =>
+        interpolate(dictionary[key], params),
+    };
+  }, [locale, update]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 export const useI18n = () => useContext(I18nContext);

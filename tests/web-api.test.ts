@@ -91,4 +91,31 @@ describe("web API response handling", () => {
     );
     await expect(api("/providers")).resolves.toBeUndefined();
   });
+
+  it("rejects a non-JSON successful body instead of returning undefined", async () => {
+    vi.stubGlobal("document", { documentElement: { lang: "en" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("<html>proxy page</html>", {
+          status: 200,
+          headers: { "Content-Type": "Text/HTML" },
+        }),
+      ),
+    );
+    await expect(api("/providers")).rejects.toThrow("proxy page");
+  });
+  it("parses case-insensitive JSON content types", async () => {
+    vi.stubGlobal("document", { documentElement: { lang: "en" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "Application/JSON; charset=utf-8" },
+        }),
+      ),
+    );
+    await expect(api("/providers")).resolves.toEqual({ ok: true });
+  });
 });
