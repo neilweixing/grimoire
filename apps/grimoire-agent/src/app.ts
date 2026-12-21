@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { UserPreferencesStore } from "./preferences/user-preferences.js";
 import { bodyLimit } from "hono/body-limit";
@@ -43,14 +44,33 @@ import {
   workspaceGitDiffScopeSchema,
 } from "@grimoire/core";
 
+const tokenMatches = (expected: string, received: string | undefined) => {
+  if (!received) return false;
+  const expectedBytes = Buffer.from(expected);
+  const receivedBytes = Buffer.from(received);
+  return (
+    expectedBytes.length === receivedBytes.length &&
+    timingSafeEqual(expectedBytes, receivedBytes)
+  );
+};
+
 export function createApp(
   settings = new SettingsStore(),
   options: PiServiceOptions & {
     selectFolder?: typeof nativeFolderPicker.select;
     preferences?: UserPreferencesStore;
     onPreferencesChange?: (preferences: UserPreferences) => Promise<void>;
+    authToken?: string;
+    allowedOrigins?: string[];
   } = {},
 ) {
+  const authToken = options.authToken || undefined;
+  const configuredOrigins = (
+    options.allowedOrigins ??
+    process.env.GRIMOIRE_ALLOWED_ORIGINS?.split(",").map((value) =>
+      value.trim(),
+    )
+  )?.filter(Boolean);
   const app = new Hono();
   const preferences =
     options.preferences ??
@@ -118,6 +138,7 @@ export function createApp(
       "http://localhost:5173",
       "http://127.0.0.1:5173",
       new URL(c.req.url).origin,
+      ...(configuredOrigins ?? []),
     ]);
     if (origin && !allowed.has(origin))
       return c.json(
@@ -126,6 +147,15 @@ export function createApp(
         },
         403,
       );
+    await next();
+  });
+  app.use("/api/*", async (c, next) => {
+    if (!authToken || c.req.path === "/api/health") {
+      await next();
+      return;
+    }
+    if (!tokenMatches(authToken, c.req.header("x-grimoire-token")))
+      return c.json({ error: "Unauthorized." }, 401);
     await next();
   });
   app.onError((error, c) => {

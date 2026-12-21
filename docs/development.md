@@ -440,8 +440,11 @@ Copy `.env.example` to `.env` if needed. Scripts load it from the repository roo
 | `GRIMOIRE_SETTINGS_FILE`     | `.data/providers.json`  | Provider configuration; accepts an absolute override |
 | `GRIMOIRE_WORKSPACE`         | Unset                   | Optional initial folder when no registry exists      |
 | `GRIMOIRE_ALLOW_FULL_ACCESS` | `false`                 | Allow explicitly acknowledged host execution         |
+| `GRIMOIRE_ALLOWED_ORIGINS`   | Unset                   | Comma-separated extra origins allowed by the API     |
 
 When changing `PORT`, set `GRIMOIRE_AGENT_URL` to the matching loopback API URL for Vite (for example, `http://127.0.0.1:3002`). The development proxy preserves the browser Host header so origin validation also works with custom web ports. `DATAPI_SETTINGS_FILE` remains a legacy fallback.
+
+The desktop host generates a random per-launch Agent token and passes it only to the Agent utility process through `GRIMOIRE_AGENT_TOKEN`. The Agent removes that variable from its environment before any child process starts. Electron's main process injects the `X-Grimoire-Token` header on the main window's same-origin `/api/*` requests; renderers, cookies, preload scripts, and embedded browser views never receive the token. All `/api/*` routes except `GET /api/health` return `401` without it. Web development mode leaves the API unauthenticated and keeps the existing loopback origin checks.
 
 In source web development, all workspaces, including an explicitly configured default project, keep their state under `.data/pi/workspaces/<id>`. Folder registration is stored in `.data/pi/workspaces.json`. On desktop, the corresponding locations are `~/.grimoire/workspaces/<id>/` and `~/.grimoire/workspaces.json`. A shared global instructions file lives beside them at `.data/pi/AGENTS.md` or `~/.grimoire/AGENTS.md`. These files are ignored by Git. Provider files have owner-only permissions and contain plaintext keys. Chat text and code may be sent to the selected provider.
 
