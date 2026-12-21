@@ -64,6 +64,16 @@ const secretCipher = {
     ),
 };
 const settings = new SettingsStore(join(configDir, "providers.json"));
+await settings
+  .initializeSecrets(secretCipher, { timeoutMs: 15_000 })
+  .catch((error) => {
+    // Encryption is best-effort: a locked or unavailable keychain must never
+    // block startup or overwrite credential files.
+    console.warn(
+      "Credential encryption is unavailable; keeping plaintext until the keychain can be opened:",
+      String(error),
+    );
+  });
 const app = createApp(settings, {
   authToken,
   dataDir,
@@ -107,14 +117,6 @@ const app = createApp(settings, {
       },
       { timeoutMs: 0, signal },
     ),
-});
-await settings.initializeSecrets(secretCipher).catch((error) => {
-  // Encryption is best-effort: a locked or unavailable keychain must never
-  // block startup or overwrite credential files.
-  console.warn(
-    "Credential encryption is unavailable; keeping plaintext until the keychain can be opened:",
-    String(error),
-  );
 });
 if (!development) {
   const indexTemplate = readFileSync(join(webDir, "index.html"), "utf8");

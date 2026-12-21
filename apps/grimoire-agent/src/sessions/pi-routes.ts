@@ -14,6 +14,8 @@ import type { PiHostUiResponse } from "@assistant-ui/react-pi";
 import { chatHistory } from "./chat-history.js";
 import { PiService } from "./pi-service.js";
 import { PolicyError, SkillSelectionError } from "../execution/policy-error.js";
+import { CredentialsLockedError } from "../providers/secret-store.js";
+import { errorMessage } from "../shared/errors.js";
 import type { CatalogThread } from "../workspaces/catalog-reader.js";
 
 const identifier = z.string().uuid();
@@ -42,6 +44,16 @@ export function piRoutes(
   const service = (c: Context) => resolveService(workspaceId(c));
   const app = new Hono();
   app.onError((error, c) => {
+    if (error instanceof CredentialsLockedError)
+      return c.json(
+        {
+          error: errorMessage(
+            c.req.header("accept-language"),
+            "credentialsLocked",
+          ),
+        },
+        423,
+      );
     if (error instanceof z.ZodError || error instanceof SyntaxError)
       return c.json({ error: "Invalid Pi request." }, 400);
     if (error instanceof SkillSelectionError)
@@ -101,7 +113,8 @@ export function piRoutes(
     },
   );
   app.get("/execution", (c) => c.json(service(c).execution()));
-  app.get("/thinking-levels", (c) => {
+  app.get("/thinking-levels", async (c) => {
+    await service(c).refreshCredentials();
     const { provider, modelId } = z
       .object({
         provider: z.string().min(1).max(200),
@@ -152,6 +165,7 @@ export function piRoutes(
         snapshot.metadata.id,
         body.initialMessage.content,
       );
+      await service(c).refreshCredentials();
       await (
         await service(c).supervisor()
       ).sendMessage(snapshot.metadata.id, body.initialMessage);
@@ -192,6 +206,7 @@ export function piRoutes(
       .parse(await c.req.json());
     const id = c.req.param("id");
     const current = service(c);
+    await current.refreshCredentials();
     await (
       await current.supervisor()
     ).sendMessage(id, input, async (valid) => {
@@ -216,6 +231,7 @@ export function piRoutes(
     ),
   );
   app.post("/threads/:id/model", async (c) => {
+    await service(c).refreshCredentials();
     const { provider, modelId } = z
       .object({
         provider: z.string().min(1).max(200),
@@ -227,6 +243,7 @@ export function piRoutes(
     return c.body(null, 204);
   });
   app.post("/threads/:id/thinking", async (c) => {
+    await service(c).refreshCredentials();
     const { level } = z
       .object({ level: thinkingLevelSchema })
       .strict()
@@ -258,6 +275,7 @@ export function piRoutes(
     return c.json(service(c).execution(c.req.param("id")));
   });
   app.get("/threads/:id/metrics", async (c) => {
+    await service(c).refreshCredentials();
     const current = service(c);
     const id = c.req.param("id");
     const snapshot = await (await current.supervisor()).getThread(id);
@@ -272,9 +290,10 @@ export function piRoutes(
   app.get("/threads/:id/todos", async (c) =>
     c.json(await service(c).getTodos(c.req.param("id"))),
   );
-  app.post("/threads/:id/title", async (c) =>
-    c.json({ title: await service(c).generateTitle(c.req.param("id")) }),
-  );
+  app.post("/threads/:id/title", async (c) => {
+    await service(c).refreshCredentials();
+    return c.json({ title: await service(c).generateTitle(c.req.param("id")) });
+  });
   app.get("/models", async (c) =>
     c.json(await (await service(c).supervisor()).getAvailableModels()),
   );

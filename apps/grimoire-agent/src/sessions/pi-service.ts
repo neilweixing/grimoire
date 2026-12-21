@@ -43,6 +43,7 @@ import {
   PermissionPolicy,
   PolicyError,
 } from "../execution/permissions.js";
+import { CredentialsLockedError } from "../providers/secret-store.js";
 import {
   NativeSandboxExecutor,
   type SandboxExecutor,
@@ -623,10 +624,15 @@ export class PiService {
     return supervisor;
   }
   private providerFor(providerId?: string, model?: string) {
+    if (providerId && this.settings.credentialsLocked(providerId))
+      throw new CredentialsLockedError();
     const provider = providerId ? this.settings.get(providerId) : undefined;
     return provider
       ? selectProviderModel(provider, model ?? provider.model)
       : undefined;
+  }
+  async refreshCredentials() {
+    await this.settings.refreshCredentials().catch(() => false);
   }
   syncProviders() {
     syncProviderRuntime(
@@ -641,6 +647,8 @@ export class PiService {
   async setModel(threadId: string, providerId: string, modelId: string) {
     if (providerId !== "demo" && !this.settings.has(providerId))
       throw new PolicyError("Provider not found.");
+    if (providerId !== "demo" && this.settings.credentialsLocked(providerId))
+      throw new CredentialsLockedError();
     const provider = this.settings.get(providerId);
     if (provider && !configuredModelIds(provider).includes(modelId))
       throw new PolicyError("Model is not configured for this provider.");

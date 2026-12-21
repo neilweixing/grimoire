@@ -27,6 +27,13 @@ export function syncProviderRuntime(
       state.catalogs.delete(id);
     }
   for (const entry of providers) {
+    if (settings.credentialsLocked(entry.id)) {
+      if (state.catalogs.has(entry.id)) {
+        state.modelRuntime.unregisterProvider(entry.id);
+        state.catalogs.delete(entry.id);
+      }
+      continue;
+    }
     const provider = settings.get(entry.id)!;
     const ids = new Set(configuredModelIds(provider));
     state.catalogs.set(entry.id, ids);
