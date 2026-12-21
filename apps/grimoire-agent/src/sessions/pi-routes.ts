@@ -147,10 +147,15 @@ export function piRoutes(
           : "新聊天"),
     });
     service(c).locale(snapshot.metadata.id, c.req.header("accept-language"));
-    if (body.initialMessage)
+    if (body.initialMessage) {
+      service(c).rememberFirstInput(
+        snapshot.metadata.id,
+        body.initialMessage.content,
+      );
       await (
         await service(c).supervisor()
       ).sendMessage(snapshot.metadata.id, body.initialMessage);
+    }
     return c.json(snapshot, 201);
   });
   app.post("/import", async (c) => {
@@ -191,7 +196,10 @@ export function piRoutes(
       await current.supervisor()
     ).sendMessage(id, input, async (valid) => {
       await current.prepareIntegrations(id, valid);
-      if (valid()) current.locale(id, c.req.header("accept-language"));
+      if (valid()) {
+        current.locale(id, c.req.header("accept-language"));
+        current.rememberFirstInput(id, input.content);
+      }
     });
     return c.body(null, 204);
   });

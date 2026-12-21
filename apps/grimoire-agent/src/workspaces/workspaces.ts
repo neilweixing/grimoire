@@ -16,7 +16,6 @@ import {
   mkdirSync,
   readFileSync,
   writeFileSync,
-  renameSync,
   realpathSync,
   statSync,
   rmSync,
@@ -33,6 +32,7 @@ import { SettingsStore } from "../providers/settings.js";
 import { IntegrationStore } from "../integrations/integrations.js";
 import { WorkspaceCatalogReader } from "./catalog-reader.js";
 import { CatalogHub } from "./catalog-hub.js";
+import { JsonFileStore } from "../shared/json-file-store.js";
 
 /** Each service rescans the shared skill roots itself and all services share one plugin store, so identical issues would otherwise repeat per opened workspace. */
 function dedupeIssues(issues: IntegrationSnapshot["diagnostics"]) {
@@ -58,6 +58,7 @@ export class WorkspaceRegistry {
   private readonly removing = new Set<string>();
   private readonly dataDir: string;
   private readonly path: string;
+  private readonly store: JsonFileStore<Workspace[]>;
   private readonly globalHostLimit: number;
   constructor(
     private readonly settings: SettingsStore,
@@ -76,6 +77,7 @@ export class WorkspaceRegistry {
       options.systemSkillRoot,
     );
     this.path = join(this.dataDir, "workspaces.json");
+    this.store = new JsonFileStore<Workspace[]>(this.path);
     this.catalog = new WorkspaceCatalogReader((id) => {
       const entry = this.workspaceEntry(id);
       return {
@@ -162,9 +164,7 @@ export class WorkspaceRegistry {
     return readWorkspaceGitDiff(this.workspaceEntry(id).path, path, scope);
   }
   private persist(entries: Workspace[]) {
-    const temp = `${this.path}.tmp`;
-    writeFileSync(temp, JSON.stringify(entries, null, 2), { mode: 0o600 });
-    renameSync(temp, this.path);
+    this.store.write(entries);
     this.entries = entries;
   }
   add(path: string, name?: string): Workspace {

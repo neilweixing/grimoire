@@ -16,7 +16,6 @@ const {
   injectAgentAuthHeader,
 } = require("./profile/agent-auth.cjs");
 const {
-  appendFileSync,
   readFileSync,
   mkdirSync,
   writeFileSync,
@@ -40,6 +39,7 @@ const {
   createDesktopUpdater,
   attachUpdateBridge,
 } = require("./updates/updater.cjs");
+const { createRotatingLog } = require("./profile/rotating-log.cjs");
 
 const { createCacheCleanup } = require("./browser/cache-cleanup.cjs");
 const { waitForLocalUpdate } = require("./updates/macos-update.cjs");
@@ -58,12 +58,10 @@ const layout = desktopLayout(dataDir);
 mkdirSync(layout.logs, { recursive: true, mode: 0o700 });
 // Keep the original lock location so older installed versions cannot run during migration.
 app.setPath("userData", dataDir);
+const desktopLog = createRotatingLog(join(layout.logs, "desktop.log"));
 const log = (message) => {
-  appendFileSync(
-    join(layout.logs, "desktop.log"),
-    `${new Date().toISOString()} ${message}\n`,
-    { mode: 0o600 },
-  );
+  const line = `${new Date().toISOString()} ${message}\n`;
+  desktopLog.write(line.endsWith("\n") ? line : `${line}\n`);
   if (development) process.stdout.write(`[agent] ${message}\n`);
 };
 let service;
@@ -735,6 +733,7 @@ app.on("before-quit", (event) => {
       agentWatcher?.close();
       clearTimeout(agentReloadTimer);
       await stopAgent(service);
+      desktopLog.close();
       quitPending = false;
       app.quit();
     } catch (error) {

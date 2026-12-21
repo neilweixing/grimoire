@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import {
+  chmodSync,
   mkdtempSync,
   mkdirSync,
   writeFileSync,
@@ -9,7 +10,7 @@ import {
   symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
@@ -325,7 +326,6 @@ it("keeps the old MCP approval on a failed permission save and cancels it after 
   const request = pending.hostUiRequests![0]!;
   const path = join(directory, "pi", "permissions.json");
   const before = readFileSync(path, "utf8");
-  mkdirSync(`${path}.tmp`);
   const routes = piRoutes(() => service);
   const change = () =>
     routes.request(`/threads/${metadata.id}/execution`, {
@@ -333,16 +333,20 @@ it("keeps the old MCP approval on a failed permission save and cancels it after 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "read-only" }),
     });
-  expect((await change()).status).toBe(500);
-  expect(service.execution(metadata.id).mode).toBe("workspace");
-  expect(readFileSync(path, "utf8")).toBe(before);
-  expect(
-    (await host.getThread(metadata.id)).hostUiRequests?.map(
-      (value) => value.id,
-    ),
-  ).toContain(request.id);
-  expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
-  rmSync(`${path}.tmp`, { recursive: true });
+  chmodSync(dirname(path), 0o500);
+  try {
+    expect((await change()).status).toBe(500);
+    expect(service.execution(metadata.id).mode).toBe("workspace");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(
+      (await host.getThread(metadata.id)).hostUiRequests?.map(
+        (value) => value.id,
+      ),
+    ).toContain(request.id);
+    expect(existsSync(join(directory, "calls.jsonl"))).toBe(false);
+  } finally {
+    chmodSync(dirname(path), 0o700);
+  }
   expect((await change()).status).toBe(200);
   const done = await until(
     () => host.getThread(metadata.id),

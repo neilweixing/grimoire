@@ -1,12 +1,6 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { JsonFileStore } from "../shared/json-file-store.js";
 import type { RunMetrics } from "@grimoire/core";
 import type { TitleDiagnostics } from "./titles.js";
 
@@ -31,52 +25,39 @@ export class SessionMetadataStore {
   runs(id: string): RunMetrics[] {
     let saved = this.metrics.get(id);
     if (!saved) {
-      try {
-        saved = JSON.parse(
-          readFileSync(join(this.dataDir, "metrics", `${id}.json`), "utf8"),
-        );
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        saved = [];
-      }
-      this.metrics.set(id, saved!);
+      saved =
+        new JsonFileStore<RunMetrics[]>(
+          join(this.dataDir, "metrics", `${id}.json`),
+        ).read() ?? [];
+      this.metrics.set(id, saved);
     }
-    return saved!;
+    return saved;
   }
 
   appendRun(id: string, run: RunMetrics) {
     const metrics = [...this.runs(id), run];
     this.metrics.set(id, metrics);
-    writeFileSync(
+    new JsonFileStore<RunMetrics[]>(
       join(this.dataDir, "metrics", `${id}.json`),
-      JSON.stringify(metrics),
-      { mode: 0o600 },
-    );
+    ).write(metrics);
   }
 
   importedId(id: string): string | undefined {
-    try {
-      return JSON.parse(
-        readFileSync(join(this.dataDir, "imports", `${id}.json`), "utf8"),
-      ).id;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      return undefined;
-    }
+    return new JsonFileStore<{ id: string }>(
+      join(this.dataDir, "imports", `${id}.json`),
+    ).read()?.id;
   }
 
   recordImport(originalId: string, id: string) {
-    writeFileSync(
+    new JsonFileStore<{ id: string }>(
       join(this.dataDir, "imports", `${originalId}.json`),
-      JSON.stringify({ id }),
-      { mode: 0o600 },
-    );
+    ).write({ id });
   }
 
   titleState(id: string): SessionTitleState | undefined {
     const path = join(this.dataDir, "titles", `${id}.json`);
     if (!existsSync(path)) return undefined;
-    const saved = JSON.parse(readFileSync(path, "utf8"));
+    const saved = new JsonFileStore<Record<string, any>>(path).read()!;
     // Earlier versions stored only a title and a generated flag.
     return {
       title: saved.title,
@@ -92,8 +73,7 @@ export class SessionMetadataStore {
 
   recordTitle(id: string, state: SessionTitleState) {
     const path = join(this.dataDir, "titles", `${id}.json`);
-    writeFileSync(`${path}.tmp`, JSON.stringify(state), { mode: 0o600 });
-    renameSync(`${path}.tmp`, path);
+    new JsonFileStore<SessionTitleState>(path).write(state);
   }
 
   forget(id: string) {

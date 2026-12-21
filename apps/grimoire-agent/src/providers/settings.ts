@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { JsonFileStore } from "../shared/json-file-store.js";
 import { ProviderAuthService } from "./provider-auth.js";
 import { defaultSettingsPath } from "../runtime-paths.js";
 import {
@@ -37,6 +37,7 @@ function normalizedProviderInput(input: ProviderInput): ProviderInput {
 export class SettingsStore {
   private state: StoredSettings;
   readonly auth: ProviderAuthService;
+  private readonly store: JsonFileStore<StoredSettings>;
   constructor(
     private readonly filePath = process.env.GRIMOIRE_SETTINGS_FILE ||
       process.env.DATAPI_SETTINGS_FILE ||
@@ -45,42 +46,40 @@ export class SettingsStore {
     this.auth = new ProviderAuthService(
       join(dirname(filePath), "provider-auth.json"),
     );
-    try {
-      const parsed = JSON.parse(
-        readFileSync(filePath, "utf8"),
-      ) as StoredSettings;
-      if (
-        !Array.isArray(parsed.providers) ||
-        typeof parsed.activeProviderId !== "string"
-      ) {
-        throw new Error("供应商配置格式不正确");
-      }
-      this.state = {
-        providers: parsed.providers.map((p) => {
-          const parsedProvider = providerInputSchema.parse(p);
-          return {
-            ...normalizedProviderInput({
-              ...parsedProvider,
-              models: p.models ?? [
-                ...new Set([
-                  p.model,
-                  ...Object.keys(p.modelOverrides ?? {}),
-                  ...(parsed.activeProviderId === p.id && parsed.activeModel
-                    ? [parsed.activeModel]
-                    : []),
-                ]),
-              ],
-            }),
-            id: p.id,
-          };
-        }),
-        activeProviderId: parsed.activeProviderId,
-        activeModel: parsed.activeModel,
-      };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    this.store = new JsonFileStore<StoredSettings>(filePath);
+    const parsed = this.store.read();
+    if (!parsed) {
       this.state = { providers: [], activeProviderId: DEMO_PROVIDER_ID };
+      return;
     }
+    if (
+      !Array.isArray(parsed.providers) ||
+      typeof parsed.activeProviderId !== "string"
+    ) {
+      throw new Error("Provider configuration is malformed.");
+    }
+    this.state = {
+      providers: parsed.providers.map((p) => {
+        const parsedProvider = providerInputSchema.parse(p);
+        return {
+          ...normalizedProviderInput({
+            ...parsedProvider,
+            models: p.models ?? [
+              ...new Set([
+                p.model,
+                ...Object.keys(p.modelOverrides ?? {}),
+                ...(parsed.activeProviderId === p.id && parsed.activeModel
+                  ? [parsed.activeModel]
+                  : []),
+              ]),
+            ],
+          }),
+          id: p.id,
+        };
+      }),
+      activeProviderId: parsed.activeProviderId,
+      activeModel: parsed.activeModel,
+    };
   }
 
   publicSettings(): ProviderSettings {
@@ -200,10 +199,7 @@ export class SettingsStore {
   }
 
   private persist(next: StoredSettings): void {
-    mkdirSync(dirname(this.filePath), { recursive: true, mode: 0o700 });
-    const temp = join(dirname(this.filePath), `.providers-${randomUUID()}.tmp`);
-    writeFileSync(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
-    renameSync(temp, this.filePath);
+    this.store.write(next);
     this.state = next;
   }
 }

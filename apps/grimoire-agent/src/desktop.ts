@@ -144,9 +144,10 @@ const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
   },
 });
 if (!development) {
+  const indexTemplate = readFileSync(join(webDir, "index.html"), "utf8");
   const renderIndex = () => {
     const value = preferences.get();
-    return readFileSync(join(webDir, "index.html"), "utf8")
+    return indexTemplate
       .replace(
         '<html lang="zh-CN">',
         `<html lang="${value.language === "zh" ? "zh-CN" : "en"}" data-theme="${value.appearance}">`,
