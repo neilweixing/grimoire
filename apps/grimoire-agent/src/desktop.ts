@@ -1,4 +1,5 @@
 import "./plugin-environment.js";
+import { takeAgentToken } from "./auth-token.js";
 import { browserDataContextSchema } from "@grimoire/core";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -20,6 +21,9 @@ const parent = (process as NodeJS.Process & { parentPort?: ParentPort })
   .parentPort;
 if (!parent)
   throw new Error("The desktop Agent requires an Electron utility process.");
+// Read the per-launch credential once and remove it before any child process
+// (plugin installers, sandboxed shells, MCP servers) can inherit the environment.
+const authToken = takeAgentToken();
 const dataDir = process.env.GRIMOIRE_DESKTOP_DATA!;
 const webDir = process.env.GRIMOIRE_DESKTOP_WEB!;
 const development = process.env.GRIMOIRE_DESKTOP_DEV === "1";
@@ -42,6 +46,7 @@ const preferencePending = new Map<
   { resolve(): void; reject(error: Error): void }
 >();
 const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
+  authToken,
   dataDir,
   integrationDir: getAgentDir(),
   systemSkillRoot: join(dataDir, "skills", ".system"),

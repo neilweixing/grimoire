@@ -12,6 +12,10 @@ const {
 } = require("electron");
 const { join, isAbsolute, dirname, basename, resolve } = require("node:path");
 const {
+  createAgentToken,
+  injectAgentAuthHeader,
+} = require("./profile/agent-auth.cjs");
+const {
   appendFileSync,
   readFileSync,
   mkdirSync,
@@ -63,6 +67,7 @@ const log = (message) => {
   if (development) process.stdout.write(`[agent] ${message}\n`);
 };
 let service;
+let agentAuthToken;
 let browserAutomation;
 let cacheCleanup;
 let window;
@@ -287,11 +292,13 @@ async function startAgent() {
   const entry = development
     ? process.env.GRIMOIRE_DESKTOP_AGENT_ENTRY
     : join(resources, "agent/dist/desktop.js");
+  agentAuthToken = createAgentToken();
   const child = utilityProcess.fork(entry, [], {
     cwd: dataDir,
     env: {
       ...process.env,
       GRIMOIRE_DESKTOP_DEV: development ? "1" : "0",
+      GRIMOIRE_AGENT_TOKEN: agentAuthToken,
       GRIMOIRE_DESKTOP_DATA: dataDir,
       GRIMOIRE_DESKTOP_CONFIG: layout.config,
       GRIMOIRE_DESKTOP_WEB: join(resources, "web"),
@@ -462,12 +469,27 @@ async function openWindow() {
     },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const appOrigin = new URL(url).origin;
+  window.webContents.session.webRequest.onBeforeSendHeaders(
+    (details, callback) => {
+      callback(
+        injectAgentAuthHeader(details, {
+          token: agentAuthToken,
+          windowWebContentsId: window?.webContents.id,
+          appOrigin,
+        }),
+      );
+    },
+  );
   browserAutomation = attachEmbeddedBrowser(window, new URL(url).origin, {
     preferencesPath: join(layout.config, "preferences.json"),
     updatePreferences: async (patch) => {
       const response = await fetch(`${url}/api/preferences`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(agentAuthToken ? { "X-Grimoire-Token": agentAuthToken } : {}),
+        },
         body: JSON.stringify(patch),
       });
       if (!response.ok) throw new Error("Could not save browser preferences.");
@@ -522,14 +544,20 @@ async function selectFolder({ id, initialPath, locale }) {
 }
 
 async function smokeTest() {
-  const health = await fetch(`${url}/api/health`).then((r) => r.json());
-  let workspaces = await fetch(`${url}/api/pi/workspaces`).then((r) =>
-    r.json(),
-  );
+  const agentFetch = (path, init = {}) =>
+    fetch(`${url}${path}`, {
+      ...init,
+      headers: {
+        ...(agentAuthToken ? { "X-Grimoire-Token": agentAuthToken } : {}),
+        ...init.headers,
+      },
+    });
+  const health = await agentFetch("/api/health").then((r) => r.json());
+  let workspaces = await agentFetch("/api/pi/workspaces").then((r) => r.json());
   if (workspaces.length === 0) {
     const path = join(dataDir, "workspace");
     mkdirSync(path, { recursive: true });
-    const response = await fetch(`${url}/api/pi/workspaces`, {
+    const response = await agentFetch("/api/pi/workspaces", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path, name: "Smoke project" }),
@@ -542,11 +570,11 @@ async function smokeTest() {
     "Content-Type": "application/json",
     "X-Grimoire-Workspace": workspaces[0].id,
   };
-  const providers = await fetch(`${url}/api/providers`).then((r) => r.json());
-  const previousChats = await fetch(`${url}/api/pi/threads`, {
+  const providers = await agentFetch("/api/providers").then((r) => r.json());
+  const previousChats = await agentFetch("/api/pi/threads", {
     headers: smokeHeaders,
   }).then((r) => r.json());
-  const created = await fetch(`${url}/api/pi/threads`, {
+  const created = await agentFetch("/api/pi/threads", {
     method: "POST",
     headers: smokeHeaders,
     body: JSON.stringify({
@@ -559,7 +587,7 @@ async function smokeTest() {
   const thread = await created.json();
   let completed;
   for (let attempt = 0; attempt < 100; attempt++) {
-    completed = await fetch(`${url}/api/pi/threads/${thread.metadata.id}`, {
+    completed = await agentFetch(`/api/pi/threads/${thread.metadata.id}`, {
       headers: smokeHeaders,
     }).then((r) => r.json());
     if (
