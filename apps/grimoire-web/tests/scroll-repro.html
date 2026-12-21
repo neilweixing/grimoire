@@ -1,0 +1,202 @@
+<!doctype html>
+<!-- Open /tests/scroll-repro.html on Vite. happy-dom cannot reproduce browser scroll clamping. -->
+<meta charset="utf-8" />
+<title>Session scroll regression</title>
+<div id="root"></div>
+<script type="module">
+  import { createElement as h, useState } from "react";
+  import { createRoot } from "react-dom/client";
+  import { AssistantRuntimeProvider } from "@assistant-ui/react";
+  import { usePiRuntime } from "@assistant-ui/react-pi";
+  import { ChatThread } from "../src/chat/thread.tsx";
+  import "../src/tailwind.css";
+
+  // Keep the fixture completely isolated from real sessions and configuration.
+  window.fetch = async (url) => {
+    if (String(url).includes("/skills")) return Response.json([]);
+    if (String(url).includes("/thinking-levels"))
+      return Response.json({ levels: [] });
+    return Response.json({});
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const ids = ["short", "long", "twelve", "delayed"];
+  const usage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  const snapshots = Object.fromEntries(
+    ids.map((id) => [
+      id,
+      {
+        metadata: { id, status: "idle", title: id },
+        messages: Array.from(
+          { length: (id === "twelve" ? 12 : 5) * 2 },
+          (_, i) => ({
+            role: i % 2 ? "assistant" : "user",
+            timestamp: 100000 + i,
+            content: [
+              {
+                type: "text",
+                text:
+                  i % 2
+                    ? Array.from(
+                        { length: id === "short" ? 1 : 8 },
+                        (_, j) =>
+                          `Answer ${id} ${i} paragraph ${j}. ` +
+                          "A sufficiently long reply to test scrolling. ".repeat(
+                            5,
+                          ),
+                      ).join("\n\n")
+                    : `Question ${id} turn ${i / 2 + 1}`,
+              },
+            ],
+            ...(i % 2
+              ? {
+                  provider: "demo",
+                  model: "demo",
+                  api: "demo",
+                  usage,
+                  stopReason: "stop",
+                }
+              : {}),
+          }),
+        ),
+      },
+    ]),
+  );
+  const client = {
+    listThreads: async () => Object.values(snapshots).map((s) => s.metadata),
+    getThread: async (id) => {
+      if (id === "delayed") await wait(120);
+      return snapshots[id];
+    },
+    subscribe: () => () => {},
+    getAvailableModels: async () => [],
+  };
+  const queueActions = { dismiss() {}, async run() {} };
+  const settings = {
+    providers: [],
+    activeProviderId: "demo",
+    activeModel: "demo",
+    thinkingLevels: [],
+  };
+  const viewport = () => document.querySelector(".thread-viewport");
+  const gap = () =>
+    viewport().scrollHeight - viewport().clientHeight - viewport().scrollTop;
+  const assert = (condition, message) => {
+    if (!condition) throw new Error(message);
+  };
+
+  function App() {
+    const runtime = usePiRuntime({
+      client,
+      initialThreadId: "short",
+      onError: console.error,
+    });
+    const [result, setResult] = useState("Ready");
+    async function exercise() {
+      setResult("Running");
+      try {
+        const composer = document.querySelector("textarea");
+        runtime.thread.composer.setText("Keep this draft");
+        // Cold and cached switches, equal turn counts, different content heights,
+        // more than one history page, and asynchronous initial history loading.
+        for (let i = 0; i < 20; i++) {
+          const id = ids[i % ids.length];
+          await runtime.threads.switchToThread(id);
+          await wait(300);
+          assert(
+            gap() <= 4,
+            `${id}: top=${viewport().scrollTop}, gap=${gap()}`,
+          );
+          const marks = [
+            ...document.querySelectorAll(".conversation-navigation button"),
+          ];
+          assert(
+            marks.at(-1)?.hasAttribute("aria-current"),
+            `${id}: stale navigation`,
+          );
+          assert(
+            document.querySelector("textarea") === composer,
+            "Composer was remounted",
+          );
+        }
+        await runtime.threads.switchToThread("short");
+        await wait(300);
+        assert(
+          runtime.thread.composer.getState().text === "Keep this draft",
+          "Draft was lost",
+        );
+
+        await runtime.threads.switchToThread("long");
+        await wait(300);
+        viewport().dispatchEvent(new WheelEvent("wheel", { deltaY: -200 }));
+        viewport().scrollTo({ top: 200, behavior: "instant" });
+        await wait(100);
+        const before = viewport().scrollTop;
+        const extra = document.createElement("div");
+        extra.style.height = "300px";
+        viewport().querySelector(".messages").append(extra);
+        await wait(150);
+        assert(
+          Math.abs(viewport().scrollTop - before) <= 1,
+          "Reading position was hijacked",
+        );
+        extra.remove();
+
+        await runtime.threads.switchToThread("twelve");
+        await wait(300);
+        assert(
+          viewport().querySelectorAll("[data-turn-id]").length === 5,
+          "Initial history page changed",
+        );
+        setResult(
+          "PASS: 20 switches, navigation highlight, draft, and reading position",
+        );
+      } catch (error) {
+        setResult(`FAIL: ${error.message}`);
+        throw error;
+      }
+    }
+    return h(
+      AssistantRuntimeProvider,
+      { runtime },
+      h(
+        "div",
+        {
+          style: { height: "100vh", display: "flex", flexDirection: "column" },
+        },
+        h(
+          "header",
+          { style: { display: "flex", gap: 16 } },
+          ...ids.map((id) =>
+            h(
+              "button",
+              { key: id, onClick: () => runtime.threads.switchToThread(id) },
+              id,
+            ),
+          ),
+          h(
+            "button",
+            { disabled: result === "Running", onClick: exercise },
+            "Run regression",
+          ),
+          h("output", null, result),
+        ),
+        h(ChatThread, {
+          settings,
+          queueActions,
+          modelPending: false,
+          onSelectModel: async () => {},
+          ensureThread: async () => "",
+          onOpenLink() {},
+        }),
+      ),
+    );
+  }
+  createRoot(document.getElementById("root")).render(h(App));
+</script>
