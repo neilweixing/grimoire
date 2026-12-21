@@ -60,8 +60,9 @@ export class UtilityRpcClient {
     return new Promise<T>((resolve, reject) => {
       const requests = this.pending.get(kind) ?? new Map();
       this.pending.set(kind, requests);
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       const settle = (callback: () => void) => {
-        clearTimeout(timeout);
+        if (timeout !== undefined) clearTimeout(timeout);
         options.signal?.removeEventListener("abort", cancel);
         requests.delete(id);
         if (!requests.size) this.pending.delete(kind);
@@ -76,13 +77,15 @@ export class UtilityRpcClient {
           this.parent.postMessage({ type: "browser-cancel", id });
         entry.reject(new Error("Request cancelled."));
       };
-      const timeout = setTimeout(() => {
-        if (kind === "browser-request")
-          this.parent.postMessage({ type: "browser-cancel", id });
-        entry.reject(
-          new Error(`${kind} timed out after ${options.timeoutMs}ms.`),
-        );
-      }, options.timeoutMs);
+      // timeoutMs <= 0 means wait indefinitely (for example the native folder picker).
+      if (options.timeoutMs > 0)
+        timeout = setTimeout(() => {
+          if (kind === "browser-request")
+            this.parent.postMessage({ type: "browser-cancel", id });
+          entry.reject(
+            new Error(`${kind} timed out after ${options.timeoutMs}ms.`),
+          );
+        }, options.timeoutMs);
       options.signal?.addEventListener("abort", cancel, { once: true });
       if (options.signal?.aborted) {
         cancel();
@@ -96,10 +99,7 @@ export class UtilityRpcClient {
   private receive(message: MainToUtilityMessage | UtilityToMainMessage) {
     if (message.type === "shutdown") {
       this.rejectAll("The desktop Agent is shutting down.");
-      this.onMessage?.(message);
-      return;
-    }
-    if (message.type === "preferences-result")
+    } else if (message.type === "preferences-result")
       this.settle("preferences-change", message.id, message.error, undefined);
     else if (message.type === "browser-result") {
       // browser-data-clear and browser-request share the browser-result reply
@@ -109,16 +109,8 @@ export class UtilityRpcClient {
     } else if (message.type === "folder-result")
       this.settle("select-folder", message.id, undefined, message.path);
     else if (message.type === "secrets-result")
-      this.settle(
-        message.id === undefined ? "secrets" : "secrets",
-        message.id,
-        message.error,
-        message.value,
-      );
-    else if (message.type === "smoke-sandbox") {
-      for (const subscriber of [...this.subscribers]) void subscriber(message);
-      return;
-    }
+      this.settle("secrets", message.id, message.error, message.value);
+    this.onMessage?.(message as MainToUtilityMessage);
     for (const subscriber of [...this.subscribers]) void subscriber(message);
   }
 
