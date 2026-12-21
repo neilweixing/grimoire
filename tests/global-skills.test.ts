@@ -192,6 +192,67 @@ it("lists only user-wide Skills in settings while retaining session Skills", asy
   }
 });
 
+it("reports only canonical global Skill errors in settings before and after opening projects", async () => {
+  const project = join(directory, "project");
+  const other = join(directory, "other");
+  const globalRoot = join(directory, "home", ".agents");
+  const invalidSkill = (root: string, name: string) => {
+    const path = skill(root, name);
+    writeFileSync(path, `---\nname: ${name}\n---\nMissing description`);
+    return path;
+  };
+  const globalError = invalidSkill(join(globalRoot, "skills"), "broken-global");
+  const projectError = invalidSkill(
+    join(project, ".agents", "skills"),
+    "broken-project",
+  );
+  invalidSkill(join(other, ".pi", "skills"), "broken-other");
+  const customError = invalidSkill(join(directory, "custom"), "broken-custom");
+  invalidSkill(join(globalRoot, "legacy"), "broken-legacy");
+  invalidSkill(join(globalRoot, "skills-other"), "broken-sibling");
+  const registry = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      dataDir: join(directory, "data"),
+      workspace: project,
+      globalSkillRoot: globalRoot,
+      systemSkillRoot: join(directory, "system-skills"),
+    },
+  );
+  const expected = [
+    { path: globalError, message: "description is required", source: "skills" },
+  ];
+  try {
+    registry.integrations.save({
+      ...registry.integrations.config(),
+      skillPaths: [customError],
+    });
+    expect((await registry.integrationSnapshot()).diagnostics).toEqual(
+      expected,
+    );
+    const first = registry.service("default");
+    registry.service(registry.add(other).id);
+    // Session diagnostics retain the project error for their owning runtime.
+    expect((await first.integrationSnapshot()).diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: realpathSync(projectError),
+          source: "skills",
+        }),
+      ]),
+    );
+    expect((await registry.integrationSnapshot()).diagnostics).toEqual(
+      expected,
+    );
+    skill(join(globalRoot, "skills"), "broken-global");
+    expect((await registry.changeIntegrations(() => {})).diagnostics).toEqual(
+      [],
+    );
+  } finally {
+    await registry.dispose();
+  }
+});
+
 it("uses flat global Markdown Skills in settings, the picker, and native commands", async () => {
   const globalRoot = join(directory, "home", ".agents");
   const skillDir = join(globalRoot, "skills");

@@ -73,16 +73,24 @@ export class SkillCatalog {
     };
   }
   globalSkillSnapshot() {
-    const { skills } = loadSkills({
+    return this.globalSettingsSnapshot().skills;
+  }
+  globalSettingsSnapshot() {
+    const root = join(this.integrations.globalSkillRoot, "skills");
+    const { skills, diagnostics } = loadSkills({
       cwd: this.workspace,
       agentDir: this.integrations.agentDir,
-      skillPaths: this.globalSkillPaths,
+      skillPaths: existsSync(root) ? [root] : [],
       includeDefaults: false,
     });
-    const root = join(this.integrations.globalSkillRoot, "skills");
-    return this.skillSnapshot(
-      skills.filter((skill) => within(root, skill.filePath)),
-    );
+    return {
+      skills: this.skillSnapshot(
+        skills.filter((skill) => within(root, skill.filePath)),
+      ),
+      diagnostics: diagnostics
+        .filter((issue) => !issue.path || within(root, issue.path))
+        .map(({ path, message }) => ({ path, message })),
+    };
   }
   skillSnapshot(skills = this.skills) {
     return skills.map((s) => ({

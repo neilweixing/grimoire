@@ -379,24 +379,29 @@ export class WorkspaceRegistry {
     for (const service of this.services.values()) service.syncProviders();
   }
   async integrationSnapshot() {
-    await this.integrations.skills.scan();
+    const globalSkills = this.integrations.skills.globalSettingsSnapshot();
     const snapshots = await Promise.all(
       [...this.services.values()].map((service) =>
         service.integrationSnapshot(),
       ),
     );
-    const skills = this.integrations.skills.globalSkillSnapshot();
     const tools = new Map(
       snapshots.flatMap((s) => s.tools).map((tool) => [tool.name, tool]),
     );
     return {
       config: this.integrations.config(),
-      skills,
+      skills: globalSkills.skills,
       diagnostics: dedupeIssues([
-        ...this.integrations.skills
-          .issues()
-          .map((issue) => ({ ...issue, source: "skills" as const })),
-        ...snapshots.flatMap((s) => s.diagnostics),
+        ...globalSkills.diagnostics.map((issue) => ({
+          ...issue,
+          source: "skills" as const,
+        })),
+        // Session catalogs include project Skills; settings own only global Skills.
+        ...snapshots.flatMap((s) =>
+          s.diagnostics.filter(
+            (issue) => !("source" in issue) || issue.source !== "skills",
+          ),
+        ),
       ]),
       plugins: this.integrations.plugins.snapshot(),
       tools: [...tools.values()],
