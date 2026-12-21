@@ -1,14 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
-import { createRequire } from "node:module";
-import type { PiClient } from "@assistant-ui/react-pi";
 import { registerSessionResourceCleanup } from "../apps/grimoire-agent/node_modules/@earendil-works/pi-ai/dist/session-resources.js";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -16,13 +8,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PiService } from "../apps/grimoire-agent/src/sessions/pi-service";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { piRoutes } from "../apps/grimoire-agent/src/sessions/pi-routes";
-
-const require = createRequire(
-  new URL("../apps/grimoire-web/package.json", import.meta.url),
-);
-const { PiThreadController } = await import(
-  require.resolve("@assistant-ui/react-pi")
-);
 
 let root: string;
 let service: PiService;

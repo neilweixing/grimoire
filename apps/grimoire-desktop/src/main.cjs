@@ -439,7 +439,9 @@ async function openWindow() {
         .appearance === "dark"
         ? "dark"
         : "light";
-  } catch {}
+  } catch {
+    // Preferences may not exist yet; fall back to the default appearance.
+  }
   nativeTheme.themeSource = appearance;
   window = new BrowserWindow({
     width: 1320,

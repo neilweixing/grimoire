@@ -35,7 +35,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
         tooLarge: t("attachmentTooLarge"),
         uploadFailed: t("attachmentUploadFailed"),
       }),
-    [workspaceId, locale],
+    [workspaceId, locale, t],
   );
   const activeKey = `grimoire.pi.activeThread.${workspaceId}`;
   const [storageError, setError] = useState("");

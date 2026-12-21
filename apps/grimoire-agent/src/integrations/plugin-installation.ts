@@ -86,9 +86,8 @@ export async function installPluginPackages(
       });
       child.once("close", (code) => {
         clearTimeout(timeout);
-        code === 0
-          ? resolve()
-          : reject(new Error("Plugin installation failed"));
+        if (code === 0) resolve();
+        else reject(new Error("Plugin installation failed"));
       });
       child.stdin.on("error", () => {});
       child.stdin.end(

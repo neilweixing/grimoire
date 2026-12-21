@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import React, { act, useMemo } from "react";
+import { act, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import {

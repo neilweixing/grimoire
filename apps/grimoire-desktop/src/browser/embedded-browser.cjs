@@ -103,7 +103,9 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         if (!host.isDestroyed()) {
           try {
             host.contentView.removeChildView(view);
-          } catch {}
+          } catch {
+            // Ignore cleanup failures for a view that is already gone.
+          }
         }
         capturingViews.delete(view);
         if (!window.isDestroyed() && !view.webContents.isDestroyed()) {
@@ -242,7 +244,9 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
       ) {
         try {
           saveLayout(layout);
-        } catch {}
+        } catch {
+          // Ignore cleanup failures for a view that is already gone.
+        }
       }
       sendState(tab);
       return tab.state;
@@ -378,7 +382,9 @@ function attachEmbeddedBrowser(window, origin, options = {}) {
         contents.setWindowOpenHandler(({ url: target }) => {
           try {
             navigateTab(target, tab.id);
-          } catch {}
+          } catch {
+            // Ignore cleanup failures for a view that is already gone.
+          }
           return { action: "deny" };
         });
       }

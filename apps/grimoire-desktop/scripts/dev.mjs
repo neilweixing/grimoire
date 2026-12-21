@@ -1,10 +1,17 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, readdirSync, watch } from "node:fs";
+import {
+  cpSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  watch,
+} from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
@@ -70,7 +77,9 @@ async function stopElectron() {
     const timeout = setTimeout(() => {
       try {
         process.kill(-child.pid, "SIGKILL");
-      } catch {}
+      } catch {
+        // Expected while the Electron window is still starting.
+      }
     }, 8000);
     child.once("exit", () => {
       clearTimeout(timeout);
@@ -121,7 +130,9 @@ async function startElectron(apiPort, webUrl) {
     try {
       const state = JSON.parse(await readFile(statePath, "utf8"));
       if (state.pid === child.pid) return;
-    } catch {}
+    } catch {
+      // The dev state file appears only after Electron finishes starting.
+    }
     if (child.exitCode !== null || child.signalCode !== null)
       throw new Error("Electron stopped before it became ready.");
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -132,13 +143,45 @@ async function startElectron(apiPort, webUrl) {
     );
 }
 
+function collectCjsFiles(directory) {
+  const files = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const target = join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...collectCjsFiles(target));
+    else if (entry.isFile() && entry.name.endsWith(".cjs")) files.push(target);
+  }
+  return files;
+}
+
 function checkDesktopSyntax() {
-  for (const file of readdirSync(join(desktop, "src")).filter((name) =>
-    name.endsWith(".cjs"),
-  ))
-    execFileSync(process.execPath, ["--check", join(desktop, "src", file)], {
+  for (const file of collectCjsFiles(join(desktop, "src"))) {
+    const source = readFileSync(file, "utf8");
+    execFileSync(process.execPath, ["--check", file], {
+      input: source,
       stdio: ["ignore", "ignore", "pipe"],
     });
+  }
+}
+
+function pruneDevBuildDirectories() {
+  const parent = join(agent, ".desktop-dev");
+  const entries = readdirSync(parent, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => {
+      const path = join(parent, entry.name);
+      let modified;
+      try {
+        modified = statSync(path).mtimeMs;
+      } catch {
+        modified = 0;
+      }
+      return { path, modified };
+    })
+    .sort((a, b) => b.modified - a.modified);
+  for (const entry of entries.slice(3)) {
+    if (entry.path === output) continue;
+    rmSync(entry.path, { recursive: true, force: true });
+  }
 }
 
 async function shutdown(code = 0) {
@@ -175,6 +218,7 @@ try {
   for (const value of Object.values(inspectorPorts)) await reservePort(value);
   const apiPort = await reservePort();
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  pruneDevBuildDirectories();
   const { build } = await import(requireAgent.resolve("tsup"));
   const buildAgent = () =>
     build({

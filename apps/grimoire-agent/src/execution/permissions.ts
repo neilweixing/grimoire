@@ -167,7 +167,7 @@ export function protectTool<T extends HostedTool>(
   policy: PermissionPolicy,
   executorFor: (mode: PermissionMode) => SandboxExecutor,
   audit: AuditLog,
-  checkReadPath?: (path: string) => Promise<string | undefined>,
+  _checkReadPath?: (path: string) => Promise<string | undefined>,
 ): T {
   return {
     ...tool,

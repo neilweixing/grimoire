@@ -265,7 +265,9 @@ function createDrawerStore(root) {
           !url.password
         )
           urls[id] = url.href;
-      } catch {}
+      } catch {
+        // Missing or unreadable index files are treated as empty.
+      }
     }
     return { open, tabs, activeTabId, urls };
   };
