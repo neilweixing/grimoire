@@ -567,7 +567,9 @@ export function ChatThread({
         "thread [container-name:chat-pane] [container-type:inline-size] min-w-0 flex flex-1 min-h-0 flex-col relative"
       }
     >
+      {/* Keep scroll intent and navigation observers local to each session. */}
       <div
+        key={extras.state.threadId}
         className={
           "thread-body flex flex-1 min-h-0 min-w-0 relative [&:has(.conversation-navigation)_.thread-viewport]:pl-[52px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pl-[44px]"
         }
