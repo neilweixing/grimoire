@@ -88,6 +88,8 @@ export type PiServiceOptions = {
   clearBrowserData?: (context: BrowserDataContext) => Promise<void>;
   integrations?: IntegrationStore;
   integrationsUpdating?: () => boolean;
+  /** Called after a session file or catalog-visible metadata changes. */
+  onCatalogChanged?: () => void;
 };
 
 const skillSignature = (skills: readonly Skill[]) =>
@@ -130,6 +132,7 @@ export class PiService {
   private readonly sessionIntegrations: SessionIntegrations;
   private updatingIntegrations = false;
   private initialized?: Promise<GrimoireThreadSupervisor>;
+  private supervisorInstance?: GrimoireThreadSupervisor;
   private readonly locales = new Map<string, "en" | "zh">();
   private readonly catalogs = new Map<string, Set<string>>();
   private readonly collectors = new Map<string, RunMetricsCollector>();
@@ -229,17 +232,22 @@ export class PiService {
     });
   }
   /** Expose an already-built supervisor without triggering initialization. */
-  async supervisorIfInitialized(): Promise<
-    GrimoireThreadSupervisor | undefined
-  > {
-    return this.initialized ? await this.initialized : undefined;
+  /** Synchronous handle for merging live state into catalog reads. */
+  initializedSupervisor() {
+    return this.supervisorInstance;
   }
   async supervisor(): Promise<GrimoireThreadSupervisor> {
     if (this.closed) throw new PolicyError("The project has been closed.");
-    this.initialized ??= this.initialize().catch((error) => {
-      this.initialized = undefined;
-      throw error;
-    });
+    this.initialized ??= this.initialize().then(
+      (supervisor) => {
+        this.supervisorInstance = supervisor;
+        return supervisor;
+      },
+      (error) => {
+        this.initialized = undefined;
+        throw error;
+      },
+    );
     return this.initialized;
   }
   async availableSkills() {
@@ -595,6 +603,7 @@ export class PiService {
         // The saved default authorizes new chats without another confirmation.
         this.policy.setMode(id, mode, mode === "full");
       },
+      () => this.options.onCatalogChanged?.(),
     );
     return supervisor;
   }
@@ -738,6 +747,7 @@ export class PiService {
       manager.appendSessionInfo(conversation.title || "Imported chat");
       const id = manager.getSessionId();
       this.metadata.recordImport(conversation.id, id);
+      this.options.onCatalogChanged?.();
       return id;
     })();
     this.imports.set(conversation.id, task);
@@ -790,6 +800,7 @@ export class PiService {
         attempts: previous?.attempts ?? 0,
       });
       await supervisor.renameThread(id, title);
+      this.options.onCatalogChanged?.();
     });
   }
   async generateTitle(id: string): Promise<string | null> {

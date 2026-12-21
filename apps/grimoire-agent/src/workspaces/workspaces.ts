@@ -31,6 +31,7 @@ import { PiService, type PiServiceOptions } from "../sessions/pi-service.js";
 import { PolicyError } from "../execution/policy-error.js";
 import { SettingsStore } from "../providers/settings.js";
 import { IntegrationStore } from "../integrations/integrations.js";
+import { WorkspaceCatalogReader } from "./catalog-reader.js";
 
 /** Each service rescans the shared skill roots itself and all services share one plugin store, so identical issues would otherwise repeat per opened workspace. */
 function dedupeIssues(issues: IntegrationSnapshot["diagnostics"]) {
@@ -46,6 +47,7 @@ function dedupeIssues(issues: IntegrationSnapshot["diagnostics"]) {
 /** Each registered folder owns its session store, policy state, and executor. */
 export class WorkspaceRegistry {
   readonly integrations: IntegrationStore;
+  readonly catalog: WorkspaceCatalogReader;
   private updatingIntegrations = false;
   private entries: Workspace[];
   private readonly services = new Map<string, PiService>();
@@ -68,6 +70,14 @@ export class WorkspaceRegistry {
       options.systemSkillRoot,
     );
     this.path = join(this.dataDir, "workspaces.json");
+    this.catalog = new WorkspaceCatalogReader((id) => {
+      const entry = this.workspaceEntry(id);
+      return {
+        id: entry.id,
+        path: entry.path,
+        workspaceDataDir: join(this.dataDir, "workspaces", id),
+      };
+    });
     try {
       this.entries = z
         .array(workspaceSchema)
@@ -103,7 +113,7 @@ export class WorkspaceRegistry {
     let totalSubscribedHosts = 0;
     let openWorkspaces = 0;
     for (const service of this.services.values()) {
-      const supervisor = await service.supervisorIfInitialized?.();
+      const supervisor = service.initializedSupervisor();
       if (!supervisor) continue;
       openWorkspaces++;
       const metrics = supervisor.hostMetrics();
@@ -117,6 +127,9 @@ export class WorkspaceRegistry {
       totalLiveThreadHosts,
       totalSubscribedHosts,
     };
+  }
+  workspacePath(id: string) {
+    return this.workspaceEntry(id).path;
   }
   private workspaceEntry(id: string): Workspace {
     const entry = this.entries.find((entry) => entry.id === id);
@@ -197,6 +210,7 @@ export class WorkspaceRegistry {
     });
     const next = [...this.entries, entry];
     this.persist(next);
+    this.catalog.invalidate(entry.id);
     return entry;
   }
   rename(id: string, name: string) {
@@ -207,6 +221,7 @@ export class WorkspaceRegistry {
     this.persist(
       this.entries.map((entry) => (entry.id === id ? updated : entry)),
     );
+    this.catalog.invalidate(id);
     return updated;
   }
   async remove(id: string) {
@@ -251,6 +266,7 @@ export class WorkspaceRegistry {
         force: true,
       });
       this.persist(this.entries.filter((entry) => entry.id !== id));
+      this.catalog.invalidate(id);
     } finally {
       this.removing.delete(id);
     }
@@ -281,10 +297,28 @@ export class WorkspaceRegistry {
         globalAgentsFile:
           this.options.globalAgentsFile ?? join(this.dataDir, "AGENTS.md"),
         dataDir: join(this.dataDir, "workspaces", id),
+        onCatalogChanged: () => this.catalog.invalidate(id),
       });
       this.services.set(id, service);
     }
     return service;
+  }
+  private overlayFor(id: string) {
+    const service = this.services.get(id);
+    if (!service) return undefined;
+    const supervisor = service.initializedSupervisor();
+    if (!supervisor) return undefined;
+    return <T extends { id: string; status: any; archived?: boolean }>(
+      threads: T[],
+    ) => supervisor.overlayCatalog(threads);
+  }
+  async catalogSnapshot() {
+    const ids = this.entries.map((entry) => entry.id);
+    return this.catalog.snapshot(ids, (id) => this.overlayFor(id));
+  }
+  async listThreads(id: string, input: { includeArchived?: boolean } = {}) {
+    this.workspaceEntry(id);
+    return this.catalog.listThreads(id, input, this.overlayFor(id));
   }
   syncProviders() {
     for (const service of this.services.values()) service.syncProviders();
