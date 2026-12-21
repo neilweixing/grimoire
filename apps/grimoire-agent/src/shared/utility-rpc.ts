@@ -108,6 +108,13 @@ export class UtilityRpcClient {
       this.settle("browser-request", message.id, message.error, message.result);
     } else if (message.type === "folder-result")
       this.settle("select-folder", message.id, undefined, message.path);
+    else if (message.type === "secrets-result")
+      this.settle(
+        message.id === undefined ? "secrets" : "secrets",
+        message.id,
+        message.error,
+        message.value,
+      );
     else if (message.type === "smoke-sandbox") {
       for (const subscriber of [...this.subscribers]) void subscriber(message);
       return;
@@ -121,7 +128,17 @@ export class UtilityRpcClient {
     error: string | undefined,
     result: unknown,
   ): boolean {
-    const request = this.pending.get(kind)?.get(id);
+    let request = this.pending.get(kind)?.get(id);
+    if (!request && kind === "secrets") {
+      // Secrets replies are correlated by id only; locate the owning request.
+      for (const requests of this.pending.values()) {
+        const match = requests.get(id);
+        if (match) {
+          request = match;
+          break;
+        }
+      }
+    }
     if (!request) return false;
     if (error) request.reject(new Error(error));
     else request.resolve(result);

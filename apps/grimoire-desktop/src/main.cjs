@@ -9,6 +9,7 @@ const {
   utilityProcess,
   clipboard,
   nativeTheme,
+  safeStorage,
 } = require("electron");
 const { join, isAbsolute, dirname, basename, resolve } = require("node:path");
 const {
@@ -169,6 +170,25 @@ async function start() {
       app.relaunch();
       app.exit(1);
     },
+  });
+  ipcMain.handle("grimoire:secrets-available", async () => {
+    try {
+      return await safeStorage.isAsyncEncryptionAvailable();
+    } catch {
+      return false;
+    }
+  });
+  ipcMain.handle("grimoire:secrets-encrypt", async (_event, plain) => {
+    if (typeof plain !== "string") throw new Error("Invalid secret.");
+    const encrypted = await safeStorage.encryptStringAsync(plain);
+    return Buffer.from(encrypted).toString("base64");
+  });
+  ipcMain.handle("grimoire:secrets-decrypt", async (_event, ciphertext) => {
+    if (typeof ciphertext !== "string") throw new Error("Invalid secret.");
+    const decrypted = await safeStorage.decryptStringAsync(
+      Buffer.from(ciphertext, "base64"),
+    );
+    return decrypted.result;
   });
   attachUpdateBridge(
     ipcMain,
@@ -366,6 +386,83 @@ async function startAgent() {
               id: message.id,
               error: error.message,
             }),
+        );
+      return;
+    }
+    if (message.type === "secrets-available") {
+      Promise.resolve()
+        .then(() => safeStorage.isAsyncEncryptionAvailable())
+        .then(
+          (value) => {
+            if (child.pid)
+              child.postMessage({
+                type: "secrets-result",
+                id: message.id,
+                value: Boolean(value),
+              });
+          },
+          () => {
+            if (child.pid)
+              child.postMessage({
+                type: "secrets-result",
+                id: message.id,
+                value: false,
+              });
+          },
+        );
+      return;
+    }
+    if (message.type === "secrets-encrypt") {
+      Promise.resolve()
+        .then(async () =>
+          Buffer.from(
+            await safeStorage.encryptStringAsync(message.plain),
+          ).toString("base64"),
+        )
+        .then(
+          (value) => {
+            if (child.pid)
+              child.postMessage({
+                type: "secrets-result",
+                id: message.id,
+                value,
+              });
+          },
+          (error) => {
+            if (child.pid)
+              child.postMessage({
+                type: "secrets-result",
+                id: message.id,
+                error: error.message,
+              });
+          },
+        );
+      return;
+    }
+    if (message.type === "secrets-decrypt") {
+      Promise.resolve()
+        .then(async () =>
+          safeStorage.decryptStringAsync(
+            Buffer.from(message.ciphertext, "base64"),
+          ),
+        )
+        .then(
+          (value) => {
+            if (child.pid)
+              child.postMessage({
+                type: "secrets-result",
+                id: message.id,
+                value: value.result,
+              });
+          },
+          (error) => {
+            if (child.pid)
+              child.postMessage({
+                type: "secrets-result",
+                id: message.id,
+                error: error.message,
+              });
+          },
         );
       return;
     }

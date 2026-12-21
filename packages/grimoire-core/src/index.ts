@@ -12,3 +12,4 @@ export * from "./skill-commands.js";
 export * from "./queue.js";
 export * from "./todo.js";
 export * from "./user-questions.js";
+export * from "./errors.js";

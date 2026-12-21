@@ -17,14 +17,15 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm versions:check",
     "desktop:build": "pnpm --filter grimoire-desktop run stage",
     "desktop:start": "pnpm --filter grimoire-desktop start",
     "desktop:dmg": "pnpm --filter grimoire-desktop dist",
     "desktop:dev": "pnpm --filter grimoire-desktop run dev:desktop",
     "desktop:msi": "pnpm --filter grimoire-desktop run dist:msi",
     "desktop:smoke": "pnpm --filter grimoire-desktop run smoke",
-    "desktop:win": "pnpm --filter grimoire-desktop run dist:win"
+    "desktop:win": "pnpm --filter grimoire-desktop run dist:win",
+    "versions:check": "node scripts/check-versions.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
