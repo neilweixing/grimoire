@@ -9,7 +9,7 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import { I18nProvider } from "../i18n/i18n";
-import { AssistantMessage } from "./thread";
+import { AssistantMessage, RunContinuationContext } from "./thread";
 import { ActivityTimingProvider } from "./activity-timing";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -514,4 +514,490 @@ describe("historical tool records", () => {
       expect(container.textContent).toContain("Final answer");
     },
   );
+});
+
+type TurnSnapshot = {
+  id: string;
+  toolCallId: string;
+  path: string;
+  answer?: string;
+  status:
+    | { type: "running" }
+    | { type: "complete"; reason: "stop" }
+    | { type: "incomplete"; reason: "cancelled" };
+  toolDone?: boolean;
+};
+
+function MultiTurnFixture({
+  turns,
+  isRunning,
+  inserting = false,
+}: {
+  turns: readonly TurnSnapshot[];
+  isRunning: boolean;
+  inserting?: boolean;
+}) {
+  const messages = useMemo(
+    () =>
+      turns.flatMap((turn, index) => [
+        fromThreadMessageLike(
+          {
+            id: `user-${turn.id}`,
+            role: "user",
+            createdAt: new Date(index * 10_000 + 1000),
+            content: [{ type: "text", text: `Question ${turn.id}` }],
+          },
+          `user-${turn.id}`,
+          { type: "complete", reason: "stop" },
+        ),
+        fromThreadMessageLike(
+          {
+            id: `assistant-${turn.id}`,
+            role: "assistant",
+            createdAt: new Date(index * 10_000 + 5000),
+            status: turn.status,
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: turn.toolCallId,
+                toolName: "read",
+                args: { path: turn.path },
+                ...(turn.toolDone ? { result: "ok" } : {}),
+              },
+              ...(turn.answer
+                ? [{ type: "text" as const, text: turn.answer }]
+                : []),
+            ],
+          },
+          `assistant-${turn.id}`,
+          turn.status,
+        ),
+      ]),
+    [turns],
+  );
+  const timing = useMemo(
+    () =>
+      turns.flatMap((_, index) => [
+        { role: "user", timestamp: index * 10_000 + 1000 },
+        {
+          role: "assistant",
+          timestamp: index * 10_000 + 5000,
+          durationMs: 4000,
+        },
+      ]),
+    [turns],
+  );
+  const runtime = useExternalStoreRuntime({
+    messages,
+    isRunning,
+    onNew: async () => {},
+  });
+  return (
+    <I18nProvider>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <ThreadPrimitive.Root>
+          <RunContinuationContext.Provider value={inserting}>
+            <ActivityTimingProvider messages={timing}>
+              <ThreadPrimitive.Messages
+                components={{ AssistantMessage, UserMessage: () => null }}
+              />
+            </ActivityTimingProvider>
+          </RunContinuationContext.Provider>
+        </ThreadPrimitive.Root>
+      </AssistantRuntimeProvider>
+    </I18nProvider>
+  );
+}
+
+describe("appended turn activity collapse", () => {
+  async function renderTurns(
+    turns: readonly TurnSnapshot[],
+    isRunning: boolean,
+    inserting = false,
+  ) {
+    if (!root) {
+      container = document.createElement("div");
+      document.body.append(container);
+      root = createRoot(container);
+    }
+    await act(async () =>
+      root!.render(
+        <MultiTurnFixture
+          turns={turns}
+          isRunning={isRunning}
+          inserting={inserting}
+        />,
+      ),
+    );
+  }
+
+  const activities = () => [
+    ...container.querySelectorAll<HTMLDetailsElement>(".tool-activity"),
+  ];
+
+  it("keeps earlier turns from the same active run open while appended turns run, then collapses them together", async () => {
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          status: { type: "running" },
+        },
+      ],
+      true,
+    );
+    expect(activities()).toHaveLength(1);
+    expect(activities()[0]!.open).toBe(true);
+    expect(activities()[0]!.dataset.active).toBe("true");
+    expect(activities()[0]!.querySelector("summary")!.hidden).toBe(true);
+
+    // First appended turn starts: Turn 1 settles as a message, but the run is still active.
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          answer: "First answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "2",
+          toolCallId: "call-2",
+          path: "second.ts",
+          status: { type: "running" },
+        },
+      ],
+      true,
+    );
+    expect(activities()).toHaveLength(2);
+    expect(activities()[0]!.open).toBe(true);
+    expect(activities()[0]!.dataset.active).toBe("true");
+    expect(activities()[0]!.querySelector("summary")!.hidden).toBe(true);
+    expect(activities()[0]!.querySelector(".animate-tool-flow")).toBeNull();
+    expect(activities()[1]!.open).toBe(true);
+    expect(activities()[1]!.dataset.active).toBe("true");
+    expect(activities()[1]!.querySelector(".animate-tool-flow")).not.toBeNull();
+
+    // A second appended turn starts in the same run: Turns 1 and 2 stay open.
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          answer: "First answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "2",
+          toolCallId: "call-2",
+          path: "second.ts",
+          answer: "Second answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "3",
+          toolCallId: "call-3",
+          path: "third.ts",
+          status: { type: "running" },
+        },
+      ],
+      true,
+    );
+    expect(activities()).toHaveLength(3);
+    expect(activities().every((details) => details.open)).toBe(true);
+    expect(
+      activities().every((details) => details.dataset.active === "true"),
+    ).toBe(true);
+
+    // Once all appended turns finish, every turn from the run collapses together.
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          answer: "First answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "2",
+          toolCallId: "call-2",
+          path: "second.ts",
+          answer: "Second answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "3",
+          toolCallId: "call-3",
+          path: "third.ts",
+          answer: "Third answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+      ],
+      false,
+    );
+    expect(activities().every((details) => !details.open)).toBe(true);
+    expect(
+      activities().every((details) => details.dataset.active === undefined),
+    ).toBe(true);
+    expect(
+      activities().every(
+        (details) => !details.querySelector("summary")!.hidden,
+      ),
+    ).toBe(true);
+
+    // Individual disclosures remain manually expandable afterward.
+    await toggle(activities()[0]!, true);
+    expect(activities()[0]!.open).toBe(true);
+    expect(activities()[1]!.open).toBe(false);
+  });
+
+  it("leaves previously settled turns untouched when a later run starts and finishes", async () => {
+    await renderTurns(
+      [
+        {
+          id: "old-closed",
+          toolCallId: "call-old-1",
+          path: "closed.ts",
+          answer: "Closed answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "old-opened",
+          toolCallId: "call-old-2",
+          path: "opened.ts",
+          answer: "Opened answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+      ],
+      false,
+    );
+    await toggle(activities()[1]!, true);
+    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[1]!.open).toBe(true);
+
+    // Start a brand-new run after the earlier turns had already settled.
+    await renderTurns(
+      [
+        {
+          id: "old-closed",
+          toolCallId: "call-old-1",
+          path: "closed.ts",
+          answer: "Closed answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "old-opened",
+          toolCallId: "call-old-2",
+          path: "opened.ts",
+          answer: "Opened answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "new",
+          toolCallId: "call-new",
+          path: "new.ts",
+          status: { type: "running" },
+        },
+      ],
+      true,
+    );
+    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[1]!.open).toBe(true);
+    expect(activities()[1]!.dataset.active).toBeUndefined();
+    expect(activities()[2]!.open).toBe(true);
+    expect(activities()[2]!.dataset.active).toBe("true");
+
+    await renderTurns(
+      [
+        {
+          id: "old-closed",
+          toolCallId: "call-old-1",
+          path: "closed.ts",
+          answer: "Closed answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "old-opened",
+          toolCallId: "call-old-2",
+          path: "opened.ts",
+          answer: "Opened answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+        {
+          id: "new",
+          toolCallId: "call-new",
+          path: "new.ts",
+          answer: "New answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+      ],
+      false,
+    );
+    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[1]!.open).toBe(true);
+    expect(activities()[2]!.open).toBe(false);
+  });
+
+  it("keeps the interrupted turn open across insert-now handoff and collapses them together after completion", async () => {
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "running" },
+        },
+      ],
+      true,
+      false,
+    );
+    expect(activities()[0]!.open).toBe(true);
+
+    // Insert-now cancels the model reply before starting the queued message.
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+      ],
+      false,
+      true,
+    );
+    expect(activities()[0]!.open).toBe(true);
+    expect(activities()[0]!.dataset.active).toBe("true");
+
+    // Replacement run begins (agent_start arrives before user message).
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+      ],
+      true,
+      false,
+    );
+    expect(activities()[0]!.open).toBe(true);
+
+    // Appended turn executes, then settles.
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+        {
+          id: "2",
+          toolCallId: "call-2",
+          path: "second.ts",
+          status: { type: "running" },
+        },
+      ],
+      true,
+      false,
+    );
+    expect(activities()[0]!.open).toBe(true);
+    expect(activities()[1]!.open).toBe(true);
+
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+        {
+          id: "2",
+          toolCallId: "call-2",
+          path: "second.ts",
+          answer: "Inserted answer",
+          toolDone: true,
+          status: { type: "complete", reason: "stop" },
+        },
+      ],
+      false,
+      false,
+    );
+    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[1]!.open).toBe(false);
+  });
+
+  it("collapses an interrupted turn cleanly if insert-now fails without starting a new run", async () => {
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "running" },
+        },
+      ],
+      true,
+      false,
+    );
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+      ],
+      false,
+      true,
+    );
+    expect(activities()[0]!.open).toBe(true);
+
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+      ],
+      false,
+      false,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[0]!.dataset.active).toBeUndefined();
+  });
 });

@@ -39,20 +39,22 @@ import {
 
 export function ToolActivity({
   phase,
+  keepOpen = false,
   durationMs,
   children,
 }: PropsWithChildren<{
   phase: ActivityPhase;
+  keepOpen?: boolean;
   durationMs?: number;
 }>) {
   const { t, locale } = useI18n();
-  const active = phase !== "settled";
+  const active = phase !== "settled" || keepOpen;
   const [open, setOpen] = useState(false);
-  const previousPhase = useRef(phase);
+  const wasActive = useRef(active);
   useEffect(() => {
-    if (previousPhase.current !== phase && phase === "settled") setOpen(false);
-    previousPhase.current = phase;
-  }, [phase]);
+    if (wasActive.current && !active) setOpen(false);
+    wasActive.current = active;
+  }, [active]);
   const label =
     durationMs !== undefined
       ? t("activityElapsed").replace(
@@ -63,7 +65,7 @@ export function ToolActivity({
   return (
     <details
       className={`tool-activity mt-0 mr-0 mb-[16px] ml-0 text-text text-[12px] leading-[20px] [&_>_summary]:flex [&_>_summary]:list-none [&_>_summary]:items-center [&_>_summary]:gap-[8px] [&_>_summary]:cursor-pointer [&_>_summary]:rounded-[7px] [&_>_summary]:min-h-[32px] [&_>_summary]:pt-[5px] [&_>_summary]:pr-[8px] [&_>_summary]:pb-[5px] [&_>_summary]:pl-[8px] [&_>_summary]:w-fit [&_>_summary]:max-w-full [&_>_summary]:ml-[-8px] [&_>_summary:hover]:bg-accent-soft [&_>_summary:focus-visible]:[outline:2px_solid_var(--accent)] [&_>_summary:focus-visible]:[outline-offset:2px] [&_>_summary::-webkit-details-marker]:hidden [&_>_summary_>_svg]:shrink-0 [&[data-active]_>_summary]:hidden [&[data-active]_.tool-activity-content]:mt-0 [&[data-active]_.tool-activity-content]:max-h-none [&[data-active]_.tool-activity-content]:overflow-visible [&[data-active]_.tool-activity-content]:pt-0 [&[data-active]_.tool-activity-content]:pr-0 [&[data-active]_.tool-activity-content]:pb-0 [&[data-active]_.tool-activity-content]:pl-0 `}
-      data-active={phase !== "settled" ? "true" : undefined}
+      data-active={active ? "true" : undefined}
       open={active || open}
       onToggle={(event) => {
         if (!active) setOpen(event.currentTarget.open);

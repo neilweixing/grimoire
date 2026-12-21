@@ -39,6 +39,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   );
   const activeKey = `grimoire.pi.activeThread.${workspaceId}`;
   const [storageError, setError] = useState("");
+  const [activityRevision, setActivityRevision] = useState(0);
   const [initialThreadId] = useState(() => {
     try {
       return (
@@ -137,6 +138,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
             ]);
           throw error;
         }
+        setActivityRevision((revision) => revision + 1);
         // Title generation is metadata work and must not delay the agent response.
         // The catalog SSE stream publishes the new title, so no full reload is needed.
         void workspaceApi<{ title: string | null }>(
@@ -233,6 +235,7 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   );
   return {
     runtime,
+    activityRevision,
     isRunning,
     client,
     canSelectWorkspace,
