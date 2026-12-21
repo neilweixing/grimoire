@@ -12,15 +12,20 @@ import { NativeSandboxExecutor } from "./execution/sandbox.js";
 import { createShellEnvironment } from "./execution/shell-environment.js";
 import type { BrowserRequest } from "@grimoire/core";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+  UtilityRpcClient,
+  type UtilityParentPort,
+} from "./shared/utility-rpc.js";
 
 type ParentPort = {
   postMessage(message: unknown): void;
   on(event: "message", listener: (event: { data: any }) => void): void;
 };
-const parent = (process as NodeJS.Process & { parentPort?: ParentPort })
+const rawParent = (process as NodeJS.Process & { parentPort?: ParentPort })
   .parentPort;
-if (!parent)
+if (!rawParent)
   throw new Error("The desktop Agent requires an Electron utility process.");
+const parent = rawParent as unknown as UtilityParentPort;
 // Read the per-launch credential once and remove it before any child process
 // (plugin installers, sandboxed shells, MCP servers) can inherit the environment.
 const authToken = takeAgentToken();
@@ -29,54 +34,25 @@ const webDir = process.env.GRIMOIRE_DESKTOP_WEB!;
 const development = process.env.GRIMOIRE_DESKTOP_DEV === "1";
 if (!dataDir || (!development && !webDir))
   throw new Error("Desktop resource paths are missing.");
-let nextRequest = 0;
-const pending = new Map<number, (path: string | null) => void>();
-const browserPending = new Map<
-  number,
-  { resolve(value: unknown): void; reject(error: Error): void }
->();
 const configDir =
   process.env.GRIMOIRE_DESKTOP_CONFIG || join(dataDir, "config");
 const preferences = new UserPreferencesStore(
   join(configDir, "preferences.json"),
 );
 preferences.get();
-const preferencePending = new Map<
-  number,
-  { resolve(): void; reject(error: Error): void }
->();
+const rpc = new UtilityRpcClient(parent);
 const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
   authToken,
   dataDir,
   integrationDir: getAgentDir(),
   systemSkillRoot: join(dataDir, "skills", ".system"),
   preferences,
-  onPreferencesChange: (value) => {
-    const id = ++nextRequest;
-    return new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        preferencePending.delete(id);
-        reject(new Error("Applying desktop preferences timed out."));
-      }, 15_000);
-      preferencePending.set(id, {
-        resolve: () => {
-          clearTimeout(timeout);
-          preferencePending.delete(id);
-          resolve();
-        },
-        reject: (error) => {
-          clearTimeout(timeout);
-          preferencePending.delete(id);
-          reject(error);
-        },
-      });
-      parent.postMessage({
-        type: "preferences-change",
-        id,
-        preferences: value,
-      });
-    });
-  },
+  onPreferencesChange: (value) =>
+    rpc.request<void>(
+      "preferences-change",
+      { type: "preferences-change", preferences: value },
+      { timeoutMs: 15_000 },
+    ),
   allowFullAccess: true,
   fullAccessEnvironment: createShellEnvironment({
     onFailure: () =>
@@ -85,63 +61,29 @@ const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
       ),
   }),
   clearBrowserData: async (context) => {
-    const id = ++nextRequest;
     const input = browserDataContextSchema.parse(context);
-    return new Promise<void>((resolve, reject) => {
-      const finish = (error?: Error) => {
-        clearTimeout(timeout);
-        browserPending.delete(id);
-        if (error) reject(error);
-        else resolve();
-      };
-      const timeout = setTimeout(
-        () => finish(new Error("Browser data cleanup timed out.")),
-        60000,
-      );
-      browserPending.set(id, { resolve: () => finish(), reject: finish });
-      parent.postMessage({ type: "browser-data-clear", id, context: input });
-    });
+    await rpc.request<void>(
+      "browser-data-clear",
+      { type: "browser-data-clear", context: input },
+      { timeoutMs: 60_000 },
+    );
   },
-  browser: async (request: BrowserRequest, signal) => {
-    signal?.throwIfAborted();
-    const id = ++nextRequest;
-    return new Promise((resolve, reject) => {
-      const finish = (error?: Error, value?: unknown) => {
-        clearTimeout(timeout);
-        signal?.removeEventListener("abort", cancel);
-        browserPending.delete(id);
-        if (error) reject(error);
-        else resolve(value);
-      };
-      const cancel = () => {
-        parent.postMessage({ type: "browser-cancel", id });
-        finish(new Error("Browser action cancelled."));
-      };
-      const timeout = setTimeout(cancel, 30_000);
-      browserPending.set(id, {
-        resolve: (value) => finish(undefined, value),
-        reject: (error) => finish(error),
-      });
-      signal?.addEventListener("abort", cancel, { once: true });
-      if (signal?.aborted) return cancel();
-      parent.postMessage({ type: "browser-request", id, request });
-    });
-  },
-  selectFolder: async (initialPath, locale, signal) => {
-    const id = ++nextRequest;
-    return new Promise<string | null>((resolve) => {
-      const finish = (path: string | null) => {
-        pending.delete(id);
-        signal?.removeEventListener("abort", cancel);
-        resolve(path);
-      };
-      const cancel = () => finish(null);
-      pending.set(id, finish);
-      signal?.addEventListener("abort", cancel, { once: true });
-      if (signal?.aborted) return cancel();
-      parent.postMessage({ type: "select-folder", id, initialPath, locale });
-    });
-  },
+  browser: async (request: BrowserRequest, signal) =>
+    rpc.request<unknown>(
+      "browser-request",
+      { type: "browser-request", request },
+      { timeoutMs: 30_000, signal },
+    ),
+  selectFolder: async (initialPath, locale, signal) =>
+    rpc.request<string | null>(
+      "select-folder",
+      {
+        type: "select-folder",
+        ...(initialPath !== undefined ? { initialPath } : {}),
+        ...(locale !== undefined ? { locale } : {}),
+      },
+      { timeoutMs: 0, signal },
+    ),
 });
 if (!development) {
   const indexTemplate = readFileSync(join(webDir, "index.html"), "utf8");
@@ -179,32 +121,24 @@ const server = serve(
     parent.postMessage({ type: "ready", url: `http://127.0.0.1:${info.port}` });
   },
 );
-parent.on("message", async ({ data }) => {
-  if (data.type === "preferences-result") {
-    const pending = preferencePending.get(data.id);
-    if (data.error) pending?.reject(new Error(data.error));
-    else pending?.resolve();
-  }
-  if (data.type === "browser-result") {
-    const pending = browserPending.get(data.id);
-    if (data.error) pending?.reject(new Error(data.error));
-    else pending?.resolve(data.result);
-  }
-  if (data.type === "folder-result") pending.get(data.id)?.(data.path);
+rpc.subscribe(async (data) => {
   if (data.type === "shutdown") {
-    for (const pending of preferencePending.values())
-      pending.reject(new Error("The desktop Agent is shutting down."));
-    for (const pending of browserPending.values())
-      pending.reject(new Error("The desktop Agent is shutting down."));
-    for (const finish of pending.values()) finish(null);
     await app.dispose();
     if ("closeAllConnections" in server) server.closeAllConnections();
     server.close(() => process.exit(0));
+    return;
   }
+  if (
+    data.type === "preferences-result" ||
+    data.type === "browser-result" ||
+    data.type === "folder-result"
+  )
+    return;
   if (data.type === "smoke-sandbox") {
+    const message = data;
     try {
       const executor = new NativeSandboxExecutor(
-        data.path,
+        message.path,
         process.platform === "win32",
       );
       let output = "";
@@ -212,7 +146,7 @@ parent.on("message", async ({ data }) => {
         process.platform === "win32"
           ? 'Write-Output "grimoire-sandbox-ok"'
           : "printf grimoire-sandbox-ok",
-        data.path,
+        message.path,
         {
           onData: (chunk) => {
             output += chunk.toString();
@@ -222,7 +156,7 @@ parent.on("message", async ({ data }) => {
       parent.postMessage({
         type: "sandbox-result",
         executor: executor.kind,
-        ...result,
+        exitCode: result.exitCode,
         output,
       });
     } catch (error) {

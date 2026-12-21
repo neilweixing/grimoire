@@ -58,3 +58,52 @@ it("does not add macOS settings to a Windows build on macOS", () => {
   const args = ["--win", "nsis"];
   expect(installerOptions(args, {}, "darwin").args).toEqual(args);
 });
+
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const desktopRoot = fileURLToPath(
+  new URL("../apps/grimoire-desktop/", import.meta.url),
+);
+const desktopPackage = () =>
+  JSON.parse(readFileSync(join(desktopRoot, "package.json"), "utf8"));
+
+it("lists every packaged main-process module in the explicit build whitelist", () => {
+  const pkg = desktopPackage();
+  const files = new Set(pkg.build.files);
+  expect(files.has("src/main.cjs")).toBe(true);
+  expect(files.has("src/preload.cjs")).toBe(true);
+  for (const module of [
+    "src/browser/embedded-browser.cjs",
+    "src/browser/browser-tools.cjs",
+    "src/browser/key-policy.cjs",
+    "src/browser/page-scripts.cjs",
+    "src/browser/cdp-actions.cjs",
+    "src/profile/agent-auth.ts",
+    "dist/profile/agent-auth.cjs",
+    "src/profile/rotating-log.cjs",
+    "src/profile/smoke-runner.cjs",
+  ]) {
+    expect(files.has(module), module).toBe(true);
+    expect(existsSync(join(desktopRoot, module)), module).toBe(true);
+  }
+  // Development and test-only files stay out of the installer.
+  for (const file of files)
+    expect(
+      file.startsWith("src/") ||
+        file.startsWith("dist/") ||
+        file === "package.json",
+      `unexpected packaged file: ${file}`,
+    ).toBe(true);
+});
+
+it("keeps extraResources limited to staged agent and web output", () => {
+  const pkg = desktopPackage();
+  const sources = pkg.build.extraResources.map((entry) => entry.from);
+  expect(sources).toEqual([
+    "stage/agent",
+    "stage/agent/node_modules",
+    "stage/web",
+  ]);
+});

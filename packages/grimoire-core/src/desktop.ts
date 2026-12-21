@@ -119,3 +119,59 @@ export type BrowserRequest = {
   workspace: string;
   threadId: string;
 };
+
+export const utilityToMainMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("ready"), url: z.string() }),
+  z.object({
+    type: z.literal("select-folder"),
+    id: z.number(),
+    initialPath: z.string().optional(),
+    locale: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("preferences-change"),
+    id: z.number(),
+    preferences: z.unknown(),
+  }),
+  z.object({
+    type: z.literal("browser-request"),
+    id: z.number(),
+    request: z.unknown(),
+  }),
+  z.object({ type: z.literal("browser-cancel"), id: z.number() }),
+  z.object({
+    type: z.literal("browser-data-clear"),
+    id: z.number(),
+    context: browserDataContextSchema,
+  }),
+  z.object({ type: z.literal("smoke-sandbox"), path: z.string() }),
+  z.object({
+    type: z.literal("sandbox-result"),
+    executor: z.string().optional(),
+    exitCode: z.number().nullable().optional(),
+    output: z.string().optional(),
+    error: z.string().optional(),
+  }),
+]);
+export type UtilityToMainMessage = z.infer<typeof utilityToMainMessageSchema>;
+
+export const mainToUtilityMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("shutdown") }),
+  z.object({
+    type: z.literal("preferences-result"),
+    id: z.number(),
+    error: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("browser-result"),
+    id: z.number(),
+    result: z.unknown().optional(),
+    error: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("folder-result"),
+    id: z.number(),
+    path: z.string().nullable(),
+  }),
+]);
+export type MainToUtilityMessage = z.infer<typeof mainToUtilityMessageSchema>;

@@ -7,7 +7,7 @@
   "type": "module",
   "main": "src/main.cjs",
   "scripts": {
-    "build": "node --check src/main.cjs && node --check src/bridges/clipboard.cjs && node --check src/bridges/app-controls.cjs && node --check src/profile/data-directory.cjs && node --check src/preload.cjs && node --check scripts/dev.mjs && node --check src/browser/embedded-browser.cjs && node --check src/browser/browser-preferences.cjs && node --check src/browser/browser-diagnostics.cjs && node --check src/browser/browser-tools.cjs && node --check scripts/icon.mjs && node --check scripts/stage.mjs && node --check scripts/smoke.mjs && node --check src/updates/updater.cjs && node --check src/browser/browser-sessions.cjs && node --check scripts/browser-smoke.cjs && node --check scripts/verify-updates.mjs && node --check scripts/build-installer.mjs && node --check scripts/installer-config.mjs && node --check scripts/verify-macos-signatures.mjs && node --check src/updates/macos-update.cjs && node --check src/updates/macos-update-helper.cjs && node --check src/browser/browser-data.cjs && node --check src/browser/cache-cleanup.cjs && node --check src/profile/agent-auth.cjs && node --check src/profile/rotating-log.cjs",
+    "build": "pnpm run compile && node --check src/main.cjs && node --check src/bridges/clipboard.cjs && node --check src/bridges/app-controls.cjs && node --check src/profile/data-directory.cjs && node --check src/preload.cjs && node --check scripts/dev.mjs && node --check src/browser/embedded-browser.cjs && node --check src/browser/browser-preferences.cjs && node --check src/browser/browser-diagnostics.cjs && node --check src/browser/browser-tools.cjs && node --check scripts/icon.mjs && node --check scripts/stage.mjs && node --check scripts/smoke.mjs && node --check src/updates/updater.cjs && node --check src/browser/browser-sessions.cjs && node --check scripts/browser-smoke.cjs && node --check scripts/verify-updates.mjs && node --check scripts/build-installer.mjs && node --check scripts/installer-config.mjs && node --check scripts/verify-macos-signatures.mjs && node --check src/updates/macos-update.cjs && node --check src/updates/macos-update-helper.cjs && node --check src/browser/browser-data.cjs && node --check src/browser/cache-cleanup.cjs && node --check dist/profile/agent-auth.cjs && node --check src/profile/rotating-log.cjs && node --check src/browser/key-policy.cjs && node --check src/browser/page-scripts.cjs && node --check src/browser/cdp-actions.cjs && node --check src/profile/smoke-runner.cjs",
     "start": "electron .",
     "dist": "pnpm run stage && node scripts/build-installer.mjs --mac dmg zip --arm64 --publish never",
     "pack": "pnpm run stage && node scripts/build-installer.mjs --mac --arm64 --dir --publish never",
@@ -19,12 +19,15 @@
     "dist:win": "pnpm run stage && node scripts/build-installer.mjs --win msi nsis --x64 --publish never",
     "browser:smoke": "electron scripts/browser-smoke.cjs",
     "verify:updates": "node scripts/verify-updates.mjs",
-    "verify:signatures": "node scripts/verify-macos-signatures.mjs"
+    "verify:signatures": "node scripts/verify-macos-signatures.mjs",
+    "compile": "tsup",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",
     "electron": "45.5.0",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "tsup": "^8.5.1"
   },
   "build": {
     "appId": "io.grimoire.desktop",
@@ -50,8 +53,13 @@
       "src/updates/macos-update-helper.cjs",
       "src/browser/browser-data.cjs",
       "src/browser/cache-cleanup.cjs",
-      "src/profile/agent-auth.cjs",
-      "src/profile/rotating-log.cjs"
+      "src/profile/rotating-log.cjs",
+      "src/browser/key-policy.cjs",
+      "src/browser/page-scripts.cjs",
+      "src/browser/cdp-actions.cjs",
+      "src/profile/smoke-runner.cjs",
+      "dist/profile/agent-auth.cjs",
+      "src/profile/agent-auth.ts"
     ],
     "extraResources": [
       {
