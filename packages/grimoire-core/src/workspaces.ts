@@ -65,3 +65,59 @@ export const workspaceGitDiffSchema = z.object({
   truncated: z.boolean(),
 });
 export type WorkspaceGitDiff = z.infer<typeof workspaceGitDiffSchema>;
+
+export const catalogThreadSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  title: z.string(),
+  status: z.enum(["idle", "running", "failed"]),
+  archived: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  messageCount: z.number().int().nonnegative(),
+  sessionFile: z.string(),
+  workspacePath: z.string().optional(),
+  parentSessionPath: z.string().optional(),
+});
+export type CatalogThread = z.infer<typeof catalogThreadSchema>;
+
+export const catalogWorkspaceSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  threads: z.array(catalogThreadSchema),
+});
+export type CatalogWorkspace = z.infer<typeof catalogWorkspaceSchema>;
+
+export const catalogSnapshotSchema = z.object({
+  type: z.literal("snapshot"),
+  version: z.number().int().positive(),
+  workspaces: z.array(catalogWorkspaceSchema),
+  threads: z.array(catalogThreadSchema),
+});
+export type CatalogSnapshotMessage = z.infer<typeof catalogSnapshotSchema>;
+
+export const catalogEventSchema = z.discriminatedUnion("type", [
+  catalogSnapshotSchema,
+  z.object({
+    type: z.literal("thread-upserted"),
+    version: z.number().int().positive(),
+    thread: catalogThreadSchema,
+  }),
+  z.object({
+    type: z.literal("thread-removed"),
+    version: z.number().int().positive(),
+    workspaceId: z.string(),
+    threadId: z.string(),
+  }),
+  z.object({
+    type: z.literal("workspace-upserted"),
+    version: z.number().int().positive(),
+    workspace: z.object({ id: z.string(), path: z.string() }),
+  }),
+  z.object({
+    type: z.literal("workspace-removed"),
+    version: z.number().int().positive(),
+    workspaceId: z.string(),
+  }),
+]);
+export type CatalogEvent = z.infer<typeof catalogEventSchema>;

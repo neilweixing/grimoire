@@ -44,6 +44,7 @@ import {
   WorkspacePicker,
 } from "./workspaces/workspace";
 import { workspaceApi } from "./workspaces/api";
+import { connectCatalogStream } from "./workspaces/catalog-events";
 import { visibleChatTitle } from "./workspaces/chat-title";
 import { type Workspace, type WorkspaceChat } from "./workspaces/types";
 
@@ -281,60 +282,24 @@ function WorkspaceApp({
   }, [target, workspace.id]);
   const [catalog, setCatalog] = useState<WorkspaceChat[]>([]);
   const [catalogError, setCatalogError] = useState(false);
-  const [catalogRevision, setCatalogRevision] = useState(0);
-  const chatVersion = JSON.stringify(
-    chat.conversations.map((conversation) => [
-      conversation.remoteId,
-      conversation.title,
-    ]),
-  );
   useEffect(() => {
-    const controller = new AbortController();
-    const loadCatalog = () =>
-      Promise.allSettled(
-        workspaces.map(async (entry) => {
-          const threads = await workspaceApi<
-            Array<{
-              id: string;
-              title?: string;
-              createdAt?: string;
-              status?: string;
-            }>
-          >(entry.id, "/pi/threads", { signal: controller.signal });
-          return threads.map((thread) => ({
+    const stream = connectCatalogStream({
+      onState: (state) => {
+        setCatalogError(false);
+        setCatalog(
+          state.threads.map((thread) => ({
             id: thread.id,
             title: thread.title || "",
             createdAt: thread.createdAt,
             running: thread.status === "running",
-            workspaceId: entry.id,
-          }));
-        }),
-      ).then((results) => {
-        if (controller.signal.aborted) return;
-        setCatalogError(results.some((result) => result.status === "rejected"));
-        setCatalog((previous) => {
-          const next = [...previous];
-          for (const [index, result] of results.entries())
-            if (result.status === "fulfilled") {
-              for (let i = next.length - 1; i >= 0; i--)
-                if (next[i]!.workspaceId === workspaces[index]!.id)
-                  next.splice(i, 1);
-              next.push(...result.value);
-            }
-          return next;
-        });
-      });
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      await loadCatalog();
-      if (!controller.signal.aborted) timer = setTimeout(refresh, 3000);
-    };
-    void refresh();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [workspaces, workspace.id, chatVersion, catalogRevision]);
+            workspaceId: thread.workspaceId,
+          })),
+        );
+      },
+      onError: setCatalogError,
+    });
+    return () => stream.close();
+  }, []);
   useEffect(() => {
     if (!chat.currentRemoteId) return;
     setCatalog((previous) => {
@@ -768,7 +733,6 @@ function WorkspaceApp({
               ),
             );
             onForgetChat(target.workspaceId, target.id);
-            setCatalogRevision((revision) => revision + 1);
             try {
               const key = `grimoire.pi.activeThread.${target.workspaceId}`;
               if (localStorage.getItem(key) === target.id)

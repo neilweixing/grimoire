@@ -1,0 +1,225 @@
+import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createApp } from "../apps/grimoire-agent/src/app";
+import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
+
+let directory: string;
+let server: ReturnType<typeof createServer>;
+let settings: SettingsStore;
+let app: ReturnType<typeof createApp>;
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), "grimoire-catalog-stream-"));
+  for (const name of ["project-a", "project-b"]) {
+    mkdirSync(join(directory, name));
+    writeFileSync(join(directory, name, "README.md"), name);
+  }
+  server = createServer(async (request, response) => {
+    let payload = "";
+    for await (const chunk of request) payload += chunk;
+    const body = JSON.parse(payload);
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    const base = {
+      id: "stream-fixture",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: body.model,
+    };
+    for (const value of [
+      {
+        ...base,
+        choices: [
+          {
+            index: 0,
+            delta: { role: "assistant", content: "Done." },
+            finish_reason: null,
+          },
+        ],
+      },
+      { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+    ])
+      response.write(`data: ${JSON.stringify(value)}\n\n`);
+    response.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  settings = new SettingsStore(join(directory, "providers.json"));
+  settings.save(
+    {
+      name: "Stream fixture",
+      kind: "openai-compatible",
+      apiKey: "fixture-only",
+      model: "fixture-model",
+      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+    },
+    "fixture",
+  );
+  settings.activate("fixture");
+  app = createApp(settings, {
+    dataDir: join(directory, "data"),
+    workspace: join(directory, "project-a"),
+    globalSkillRoot: join(directory, "global"),
+    systemSkillRoot: join(directory, "system"),
+  });
+});
+afterEach(async () => {
+  await app.dispose();
+  server.closeAllConnections();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  rmSync(directory, { recursive: true, force: true });
+});
+
+async function readEvents(
+  count: number,
+  until?: (events: any[]) => boolean,
+  signal?: AbortSignal,
+) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  const events: any[] = [];
+  const response = await app.request("/api/pi/catalog/events", {
+    signal: AbortSignal.any(
+      signal ? [signal, controller.signal] : [controller.signal],
+    ),
+  });
+  expect(response.status).toBe(200);
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (events.length < count || (until && !until(events))) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary: number;
+      while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        for (const line of frame.split("\n")) {
+          if (!line.startsWith("data: ")) continue;
+          events.push(JSON.parse(line.slice(6)));
+        }
+      }
+      if (until?.(events)) break;
+    }
+  } finally {
+    clearTimeout(timeout);
+    await reader.cancel().catch(() => undefined);
+  }
+  return events;
+}
+
+it("sends an authoritative snapshot first and coalesces writes", async () => {
+  const workspaces = await app
+    .request("/api/pi/workspaces")
+    .then((response) => response.json());
+  const first = workspaces[0];
+  const reading = readEvents(99, (events) =>
+    events.some(
+      (event) =>
+        event.type === "thread-upserted" &&
+        event.thread.title === "Renamed stream chat",
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const created = await app
+    .request("/api/pi/threads", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": "en",
+        "X-Grimoire-Workspace": first.id,
+      },
+      body: JSON.stringify({
+        title: "Stream chat",
+        initialMessage: { content: "Hello" },
+      }),
+    })
+    .then((response) => response.json());
+  await vi.waitFor(
+    async () => {
+      const snapshot = await app
+        .request(`/api/pi/threads/${created.metadata.id}`, {
+          headers: { "X-Grimoire-Workspace": first.id },
+        })
+        .then((response) => response.json());
+      expect(snapshot.metadata.status).not.toBe("running");
+    },
+    { timeout: 10_000 },
+  );
+  await app.request(`/api/pi/threads/${created.metadata.id}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Grimoire-Workspace": first.id,
+    },
+    body: JSON.stringify({ title: "Renamed stream chat" }),
+  });
+  const events = await reading;
+  expect(events[0].type).toBe("snapshot");
+  expect(events[0].version).toBeGreaterThan(0);
+  const versions = events.map((event) => event.version);
+  expect(versions).toEqual([...versions].sort((a, b) => a - b));
+  expect(new Set(versions).size).toBe(versions.length);
+  for (let index = 1; index < events.length; index++)
+    expect(events[index].version).toBe(events[index - 1].version + 1);
+  const createdEvent = events.find(
+    (event) =>
+      event.type === "thread-upserted" &&
+      event.thread.id === created.metadata.id,
+  );
+  expect(createdEvent).toBeDefined();
+  expect(
+    events.some(
+      (event) =>
+        event.type === "thread-upserted" &&
+        event.thread.id === created.metadata.id &&
+        event.thread.title === "Renamed stream chat",
+    ),
+  ).toBe(true);
+  // Archive removes the thread; no intermediate polling events are emitted.
+  const removing = readEvents(99, (events) =>
+    events.some(
+      (event) =>
+        event.type === "thread-removed" &&
+        event.threadId === created.metadata.id,
+    ),
+  );
+  await app.request(`/api/pi/threads/${created.metadata.id}/archive`, {
+    method: "POST",
+    headers: { "X-Grimoire-Workspace": first.id },
+  });
+  const removal = await removing;
+  expect(
+    removal.find(
+      (event) =>
+        event.type === "thread-removed" &&
+        event.threadId === created.metadata.id,
+    ),
+  ).toBeDefined();
+});
+
+it("does not emit events while idle", async () => {
+  const response = await app.request("/api/pi/catalog/events");
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  const first = await reader.read();
+  text += decoder.decode(first.value, { stream: true });
+  // Wait briefly for any spurious updates; a timeout means the stream is quiet.
+  const quiet = await Promise.race([
+    reader.read().then(() => false),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1200)),
+  ]);
+  expect(quiet).toBe(true);
+  await reader.cancel().catch(() => undefined);
+  const frames = text
+    .split("\n\n")
+    .filter((frame) => frame.trim())
+    .map((frame) => frame.trim());
+  expect(frames).toHaveLength(1);
+  expect(frames[0]).toMatch(/^data: \{"type":"snapshot"/);
+}, 10_000);
