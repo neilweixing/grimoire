@@ -7,7 +7,7 @@ import {
   realpath,
   writeFile,
 } from "node:fs/promises";
-import { existsSync, realpathSync, mkdirSync, mkdtempSync } from "node:fs";
+import { realpathSync, mkdirSync, mkdtempSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";

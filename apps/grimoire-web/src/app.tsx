@@ -483,7 +483,6 @@ function WorkspaceApp({
   useEffect(() => {
     void loadSettings();
   }, []);
-  const isDemo = settings.activeProviderId === DEMO_PROVIDER_ID;
   const createChat = () => {
     setPluginsOpen(false);
     chat.createChat();
@@ -684,7 +683,6 @@ function WorkspaceApp({
             <ChatThread
               onOpenLink={drawer.addTab}
               queueActions={chat.queueActions}
-              isDemo={isDemo}
               settings={settings}
               onSelectModel={selectModel}
               modelPending={modelPending}

@@ -16,7 +16,8 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "lint": "eslint .",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
     "desktop:build": "pnpm --filter grimoire-desktop run stage",
     "desktop:start": "pnpm --filter grimoire-desktop start",
     "desktop:dmg": "pnpm --filter grimoire-desktop dist",
@@ -26,10 +27,16 @@
     "desktop:win": "pnpm --filter grimoire-desktop run dist:win"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.19.0",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
     "prettier": "^3.8.0",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.0.0"
   }
 }

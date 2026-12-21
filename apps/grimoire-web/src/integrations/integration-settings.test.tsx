@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import React, { act } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { IntegrationSnapshot } from "@grimoire/core";

@@ -895,13 +895,11 @@ export function AssistantMessage() {
 export function ChatThread({
   onOpenLink,
   queueActions,
-  isDemo,
   settings,
   onSelectModel,
   modelPending,
   ensureThread,
 }: {
-  isDemo: boolean;
   settings: ProviderSettings;
   onSelectModel: (providerId: string, model: string) => Promise<void>;
   modelPending: boolean;
@@ -944,7 +942,7 @@ export function ChatThread({
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [workspace.id, providerId, modelId, settings.providers]);
+  }, [workspace.id, providerId, modelId, modelKey, settings.providers]);
   const currentSettings = config?.provider
     ? {
         ...settings,

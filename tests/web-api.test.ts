@@ -48,4 +48,47 @@ describe("web API response handling", () => {
       "Could not delete",
     );
   });
+  it("reports a readable error for non-JSON failure bodies", async () => {
+    vi.stubGlobal("document", { documentElement: { lang: "en" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("<html><body>Bad gateway</body></html>", {
+          status: 502,
+          headers: { "Content-Type": "text/html" },
+        }),
+      ),
+    );
+    await expect(api("/providers")).rejects.toThrow(
+      "<html><body>Bad gateway</body></html>",
+    );
+  });
+  it("reports a readable error for malformed JSON responses", async () => {
+    vi.stubGlobal("document", { documentElement: { lang: "en" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("{not json", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    await expect(api("/providers")).rejects.toThrow(
+      "Invalid JSON response from the Agent (200).",
+    );
+  });
+  it("treats an empty successful response as undefined", async () => {
+    vi.stubGlobal("document", { documentElement: { lang: "en" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    await expect(api("/providers")).resolves.toBeUndefined();
+  });
 });
