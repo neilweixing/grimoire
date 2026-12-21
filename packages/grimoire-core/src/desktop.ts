@@ -145,6 +145,17 @@ export const utilityToMainMessageSchema = z.discriminatedUnion("type", [
     context: browserDataContextSchema,
   }),
   z.object({ type: z.literal("smoke-sandbox"), path: z.string() }),
+  z.object({ type: z.literal("secrets-available"), id: z.number() }),
+  z.object({
+    type: z.literal("secrets-encrypt"),
+    id: z.number(),
+    plain: z.string(),
+  }),
+  z.object({
+    type: z.literal("secrets-decrypt"),
+    id: z.number(),
+    ciphertext: z.string(),
+  }),
   z.object({
     type: z.literal("sandbox-result"),
     executor: z.string().optional(),
@@ -172,6 +183,12 @@ export const mainToUtilityMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("folder-result"),
     id: z.number(),
     path: z.string().nullable(),
+  }),
+  z.object({
+    type: z.literal("secrets-result"),
+    id: z.number(),
+    value: z.union([z.string(), z.boolean()]).optional(),
+    error: z.string().optional(),
   }),
 ]);
 export type MainToUtilityMessage = z.infer<typeof mainToUtilityMessageSchema>;

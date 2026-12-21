@@ -10,6 +10,12 @@ contextBridge.exposeInMainWorld("grimoireDesktop", {
   clipboard: {
     writeText: (text) => ipcRenderer.invoke("grimoire:clipboard-write", text),
   },
+  secrets: {
+    available: () => ipcRenderer.invoke("grimoire:secrets-available"),
+    encrypt: (plain) => ipcRenderer.invoke("grimoire:secrets-encrypt", plain),
+    decrypt: (ciphertext) =>
+      ipcRenderer.invoke("grimoire:secrets-decrypt", ciphertext),
+  },
   updates: {
     onCheck: (listener) => {
       const handler = () => listener();

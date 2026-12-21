@@ -108,6 +108,7 @@ export function modelDisplayName(
 export type PublicProvider = Omit<ProviderInput, "apiKey"> & {
   id: string;
   hasApiKey: boolean;
+  credentialsLocked?: boolean;
 };
 export type ProviderSettings = {
   providers: PublicProvider[];

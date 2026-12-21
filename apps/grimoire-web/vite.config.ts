@@ -4,10 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { readFileSync } from "node:fs";
 
 const version = JSON.parse(
-  readFileSync(
-    new URL("../grimoire-desktop/package.json", import.meta.url),
-    "utf8",
-  ),
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 ).version;
 
 export default defineConfig({

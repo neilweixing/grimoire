@@ -41,7 +41,30 @@ const preferences = new UserPreferencesStore(
 );
 preferences.get();
 const rpc = new UtilityRpcClient(parent);
-const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
+const secretCipher = {
+  available: async () =>
+    Boolean(
+      await rpc.request<boolean>(
+        "secrets",
+        { type: "secrets-available" },
+        { timeoutMs: 15_000 },
+      ),
+    ),
+  encrypt: async (plain: string) =>
+    rpc.request<string>(
+      "secrets",
+      { type: "secrets-encrypt", plain },
+      { timeoutMs: 5_000 },
+    ),
+  decrypt: async (ciphertext: string) =>
+    rpc.request<string>(
+      "secrets",
+      { type: "secrets-decrypt", ciphertext },
+      { timeoutMs: 5_000 },
+    ),
+};
+const settings = new SettingsStore(join(configDir, "providers.json"));
+const app = createApp(settings, {
   authToken,
   dataDir,
   integrationDir: getAgentDir(),
@@ -84,6 +107,14 @@ const app = createApp(new SettingsStore(join(configDir, "providers.json")), {
       },
       { timeoutMs: 0, signal },
     ),
+});
+await settings.initializeSecrets(secretCipher).catch((error) => {
+  // Encryption is best-effort: a locked or unavailable keychain must never
+  // block startup or overwrite credential files.
+  console.warn(
+    "Credential encryption is unavailable; keeping plaintext until the keychain can be opened:",
+    String(error),
+  );
 });
 if (!development) {
   const indexTemplate = readFileSync(join(webDir, "index.html"), "utf8");

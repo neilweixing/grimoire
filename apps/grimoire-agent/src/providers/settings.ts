@@ -2,10 +2,19 @@ import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { JsonFileStore } from "../shared/json-file-store.js";
 import { ProviderAuthService } from "./provider-auth.js";
+import {
+  CredentialsLockedError,
+  decodeEncryptedSecret,
+  encodeEncryptedSecret,
+  isEncryptedSecret,
+  migrateFileSecrets,
+  type SecretCipher,
+} from "./secret-store.js";
 import { defaultSettingsPath } from "../runtime-paths.js";
 import {
   DEMO_PROVIDER_ID,
   configuredModelIds,
+  errorMessageFor,
   providerInputSchema,
   type ProviderInput,
   type ProviderSettings,
@@ -38,6 +47,8 @@ export class SettingsStore {
   private state: StoredSettings;
   readonly auth: ProviderAuthService;
   private readonly store: JsonFileStore<StoredSettings>;
+  private readonly lockedProviders = new Set<string>();
+  private cipher?: SecretCipher;
   constructor(
     private readonly filePath = process.env.GRIMOIRE_SETTINGS_FILE ||
       process.env.DATAPI_SETTINGS_FILE ||
@@ -47,6 +58,10 @@ export class SettingsStore {
       join(dirname(filePath), "provider-auth.json"),
     );
     this.store = new JsonFileStore<StoredSettings>(filePath);
+    this.state = { providers: [], activeProviderId: DEMO_PROVIDER_ID };
+    this.loadState();
+  }
+  private loadState() {
     const parsed = this.store.read();
     if (!parsed) {
       this.state = { providers: [], activeProviderId: DEMO_PROVIDER_ID };
@@ -56,7 +71,7 @@ export class SettingsStore {
       !Array.isArray(parsed.providers) ||
       typeof parsed.activeProviderId !== "string"
     ) {
-      throw new Error("Provider configuration is malformed.");
+      throw new Error(errorMessageFor("en", "malformedProviderConfig"));
     }
     this.state = {
       providers: parsed.providers.map((p) => {
@@ -82,6 +97,79 @@ export class SettingsStore {
     };
   }
 
+  /** Attach a desktop secret cipher and lazily migrate plaintext provider keys. */
+  async initializeSecrets(cipher: SecretCipher) {
+    this.cipher = cipher;
+    try {
+      await migrateFileSecrets({
+        filePath: this.filePath,
+        cipher,
+        read: () => this.store.read(),
+        write: (value) => this.store.write(value as StoredSettings),
+        collect: (value) => {
+          const raw = value as StoredSettings | undefined;
+          return (raw?.providers ?? []).map((provider) => ({
+            get: () => provider.apiKey,
+            set: (next) => {
+              if (next === undefined) delete provider.apiKey;
+              else provider.apiKey = next;
+            },
+          }));
+        },
+      });
+    } catch (error) {
+      // A failed migration leaves the original file untouched; surface the
+      // problem through console while the app keeps running with plaintext.
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(
+        "Credential encryption is unavailable; keeping plaintext:",
+        message,
+      );
+    }
+    this.store.clearCache();
+    this.loadState();
+    await this.resolveSecrets();
+  }
+  private async resolveSecrets() {
+    if (!this.cipher) return;
+    if (
+      !this.state.providers.some((provider) =>
+        isEncryptedSecret(provider.apiKey),
+      )
+    )
+      return;
+    for (const provider of this.state.providers) {
+      if (!isEncryptedSecret(provider.apiKey)) continue;
+      try {
+        // Keep the envelope in storage; decrypted values are resolved on demand.
+        await this.cipher.decrypt(decodeEncryptedSecret(provider.apiKey!)!);
+        this.lockedProviders.delete(provider.id);
+      } catch {
+        this.lockedProviders.add(provider.id);
+      }
+    }
+  }
+  credentialsLocked(id: string) {
+    return this.lockedProviders.has(id);
+  }
+  /** Return a decrypted copy suitable for runtime use, or throw when locked. */
+  async resolvedProvider(id: string): Promise<StoredProvider | undefined> {
+    const provider = this.get(id);
+    if (!provider) return undefined;
+    if (this.lockedProviders.has(id)) throw new CredentialsLockedError();
+    if (!isEncryptedSecret(provider.apiKey) || !this.cipher) return provider;
+    try {
+      return {
+        ...provider,
+        apiKey: await this.cipher.decrypt(
+          decodeEncryptedSecret(provider.apiKey!)!,
+        ),
+      };
+    } catch {
+      this.lockedProviders.add(id);
+      throw new CredentialsLockedError();
+    }
+  }
   publicSettings(): ProviderSettings {
     return {
       activeProviderId: this.state.activeProviderId,
@@ -91,6 +179,9 @@ export class SettingsStore {
       providers: this.state.providers.map(({ apiKey, ...provider }) => ({
         ...provider,
         hasApiKey: Boolean(apiKey),
+        ...(this.lockedProviders.has(provider.id)
+          ? { credentialsLocked: true }
+          : {}),
       })),
     };
   }
@@ -120,12 +211,26 @@ export class SettingsStore {
       return;
     }
     const provider = this.get(id);
-    if (!provider) throw new Error("Provider not found");
+    if (!provider) throw new Error(errorMessageFor("en", "missingProvider"));
     if (!configuredModelIds(provider).includes(model))
-      throw new Error("Model is not configured for this provider.");
+      throw new Error(errorMessageFor("en", "modelNotConfigured"));
     this.persist({ ...this.state, activeProviderId: id, activeModel: model });
   }
 
+  async saveWithSecrets(
+    input: ProviderInput,
+    id: string = randomUUID(),
+  ): Promise<void> {
+    this.save(input, id);
+    if (!this.cipher || !(await this.cipher.available())) return;
+    for (const provider of this.state.providers) {
+      if (!provider.apiKey || isEncryptedSecret(provider.apiKey)) continue;
+      provider.apiKey = encodeEncryptedSecret(
+        await this.cipher.encrypt(provider.apiKey),
+      );
+    }
+    this.store.write(this.state);
+  }
   save(input: ProviderInput, id: string = randomUUID()): void {
     input = normalizedProviderInput(input);
     const previous = this.state.providers.find((p) => p.id === id);
@@ -178,7 +283,7 @@ export class SettingsStore {
 
   activate(id: string): void {
     if (id !== DEMO_PROVIDER_ID && !this.has(id))
-      throw new Error("供应商不存在");
+      throw new Error(errorMessageFor("zh", "missingProvider"));
     this.persist({
       ...this.state,
       activeProviderId: id,
