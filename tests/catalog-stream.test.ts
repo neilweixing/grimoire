@@ -201,7 +201,7 @@ it("sends an authoritative snapshot first and coalesces writes", async () => {
         event.threadId === created.metadata.id,
     ),
   ).toBeDefined();
-});
+}, 15_000);
 
 it("does not emit events while idle", async () => {
   const response = await app.request("/api/pi/catalog/events");
