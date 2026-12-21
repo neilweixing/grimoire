@@ -670,9 +670,11 @@ export function createApp(
         : {
             registeredWorkspaces: 0,
             initializedServices: 0,
+            loadedWorkspacesCount: 0,
             openWorkspaces: 0,
             totalLiveThreadHosts: 0,
             totalSubscribedHosts: 0,
+            evictedHostsTotal: 0,
           },
     dispose: async () => {
       await registry?.dispose();

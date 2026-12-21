@@ -45,6 +45,8 @@ function dedupeIssues(issues: IntegrationSnapshot["diagnostics"]) {
   });
 }
 
+const DEFAULT_GLOBAL_HOST_LIMIT = 24;
+
 /** Each registered folder owns its session store, policy state, and executor. */
 export class WorkspaceRegistry {
   readonly integrations: IntegrationStore;
@@ -56,11 +58,13 @@ export class WorkspaceRegistry {
   private readonly removing = new Set<string>();
   private readonly dataDir: string;
   private readonly path: string;
+  private readonly globalHostLimit: number;
   constructor(
     private readonly settings: SettingsStore,
     private readonly options: PiServiceOptions = {},
   ) {
     this.dataDir = resolve(options.dataDir ?? defaultPiDataDir);
+    this.globalHostLimit = options.globalHostLimit ?? DEFAULT_GLOBAL_HOST_LIMIT;
     mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
     const integrationDir = resolve(
       options.integrationDir ?? join(this.dataDir, "integrations"),
@@ -114,6 +118,7 @@ export class WorkspaceRegistry {
   async metrics() {
     let totalLiveThreadHosts = 0;
     let totalSubscribedHosts = 0;
+    let evictedHostsTotal = 0;
     let openWorkspaces = 0;
     for (const service of this.services.values()) {
       const supervisor = service.initializedSupervisor();
@@ -122,13 +127,16 @@ export class WorkspaceRegistry {
       const metrics = supervisor.hostMetrics();
       totalLiveThreadHosts += metrics.liveHosts;
       totalSubscribedHosts += metrics.subscribedHosts;
+      evictedHostsTotal += metrics.evictedHostsTotal;
     }
     return {
       registeredWorkspaces: this.entries.length,
       initializedServices: this.services.size,
+      loadedWorkspacesCount: this.services.size,
       openWorkspaces,
       totalLiveThreadHosts,
       totalSubscribedHosts,
+      evictedHostsTotal,
     };
   }
   workspacePath(id: string) {
@@ -311,6 +319,8 @@ export class WorkspaceRegistry {
           this.catalog.invalidate(id);
           this.hub.notify(id);
         },
+        hostIdleTtlMs: this.options.hostIdleTtlMs,
+        onHostIdle: () => this.enforceHostBudget(),
       });
       this.services.set(id, service);
     }
@@ -332,6 +342,35 @@ export class WorkspaceRegistry {
   async listThreads(id: string, input: { includeArchived?: boolean } = {}) {
     this.workspaceEntry(id);
     return this.catalog.listThreads(id, input, this.overlayFor(id));
+  }
+  /** Keep the process-wide native host count within the global budget (LRU). */
+  enforceHostBudget() {
+    const entries: Array<{
+      supervisor: NonNullable<ReturnType<PiService["initializedSupervisor"]>>;
+      threadId: string;
+      idleSince: number;
+    }> = [];
+    let live = 0;
+    for (const service of this.services.values()) {
+      const supervisor = service.initializedSupervisor();
+      if (!supervisor) continue;
+      live += supervisor.hostMetrics().liveHosts;
+      for (const host of supervisor.evictableHosts(0, true))
+        entries.push({ supervisor, ...host });
+    }
+    if (live <= this.globalHostLimit) return;
+    entries.sort((left, right) => left.idleSince - right.idleSince);
+    let remaining = live - this.globalHostLimit;
+    for (const entry of entries) {
+      if (remaining <= 0) break;
+      remaining--;
+      void entry.supervisor
+        .evictHost(entry.threadId)
+        .then((evicted) => {
+          if (evicted) this.hub.notify();
+        })
+        .catch(() => undefined);
+    }
   }
   syncProviders() {
     for (const service of this.services.values()) service.syncProviders();

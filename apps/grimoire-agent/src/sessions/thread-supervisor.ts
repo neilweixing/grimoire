@@ -8,6 +8,7 @@ import type {
 import type { QueueInsertResult, ThinkingLevel } from "@grimoire/core";
 import type { InputSources } from "./input-sources.js";
 import { scopeModelRuntime } from "./scoped-model-runtime.js";
+import { existsSync } from "node:fs";
 
 type NativeOptions = NonNullable<
   ConstructorParameters<typeof PiThreadSupervisor>[0]
@@ -26,10 +27,20 @@ type Subscription = {
 };
 type WaitingSend = { input: PiSendMessageInput; controller: AbortController };
 type MessageQueue = Awaited<ReturnType<PiThreadSupervisor["clearQueue"]>>;
+type HostState = "active" | "idle" | "evicting" | "disposed";
 type ThreadHost = {
   native: PiThreadSupervisor;
   retire: () => void;
   dispose: () => Promise<void>;
+  state: HostState;
+  activeOps: number;
+  idleSince: number;
+  persisted: boolean;
+  sessionFile?: string;
+  lastKnownStatus: PiThreadMetadata["status"];
+  retainedError?: string;
+  evicting?: Promise<void>;
+  retirePending?: boolean;
   offset: number;
   sequence: number;
   subscriptions: Set<Subscription>;
@@ -57,10 +68,29 @@ type ThreadHost = {
   lastAssistantError?: string;
 };
 
+type RetiredMeta = {
+  sequenceOffset: number;
+  terminalError?: string;
+};
+
+type EvictionOptions = {
+  /** Idle hosts older than this may be released. Disabled when Infinity. */
+  hostIdleTtlMs?: number;
+  /** Called whenever a host becomes idle so app-level quotas can run. */
+  onHostIdle?: () => void;
+};
+
+const DEFAULT_HOST_IDLE_TTL_MS = 30 * 60_000;
+
 /** Keep Pi's execution loop intact; scope native hosts so idle reloads never stop another chat. */
 export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   private readonly hosts = new Map<string, ThreadHost>();
   private readonly archivedThreads = new Set<string>();
+  /** Lightweight projection kept after a host is evicted. */
+  private readonly retired = new Map<string, RetiredMeta>();
+  private evictedTotal = 0;
+  private readonly hostIdleTtlMs: number;
+  private sweepTimer?: ReturnType<typeof setTimeout>;
   constructor(
     private readonly hostOptions: Options,
     private readonly sources: InputSources,
@@ -72,8 +102,10 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     private readonly onCreateThread?: (id: string) => void,
     private readonly onCatalogChanged?: () => void,
     private readonly onCatalogStateChanged?: () => void,
+    private eviction: EvictionOptions = {},
   ) {
     super(hostOptions);
+    this.hostIdleTtlMs = eviction.hostIdleTtlMs ?? DEFAULT_HOST_IDLE_TTL_MS;
   }
   /** Read-only counters used by diagnostics and lifecycle baseline checks. */
   hostMetrics() {
@@ -83,7 +115,213 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       subscribedHosts: [...this.hosts.values()].filter(
         (host) => host.subscriptions.size > 0,
       ).length,
+      evictedHostsTotal: this.evictedTotal,
     };
+  }
+  private evictable(threadId: string, host: ThreadHost) {
+    if (host.state !== "idle" || host.activeOps !== 0) return false;
+    if (host.recoveredQueue !== undefined) return false;
+    if (
+      host.subscriptions.size ||
+      host.waitingSends.size ||
+      host.activeTools.size
+    )
+      return false;
+    if (
+      host.pendingSend ||
+      host.reloading ||
+      host.queueAction ||
+      host.takingBack ||
+      host.retryPending ||
+      host.settling ||
+      host.evicting ||
+      host.retirePending
+    )
+      return false;
+    const persisted =
+      host.persisted ||
+      (host.sessionFile !== undefined && existsSync(host.sessionFile));
+    if (!persisted) return false;
+    if (host.lastKnownStatus === "running") return false;
+    return this.hosts.get(threadId) === host;
+  }
+  /** Synchronously list evictable hosts ordered by least recent idle start. */
+  evictableHosts(now = Date.now(), ignoreTtl = false) {
+    const result: Array<{ threadId: string; idleSince: number }> = [];
+    for (const [threadId, host] of this.hosts) {
+      if (!this.evictable(threadId, host)) continue;
+      if (
+        !ignoreTtl &&
+        now - host.idleSince < this.hostIdleTtlMs &&
+        this.hostIdleTtlMs !== 0
+      )
+        continue;
+      result.push({ threadId, idleSince: host.idleSince });
+    }
+    return result.sort((left, right) => left.idleSince - right.idleSince);
+  }
+  /** Evict least-recently-used idle hosts beyond the given count. */
+  async enforceHostLimit(limit: number): Promise<number> {
+    let evicted = 0;
+    let live = this.hosts.size;
+    for (const { threadId } of this.evictableHosts(0, true)) {
+      if (live <= limit) break;
+      if (await this.evictHost(threadId)) {
+        live--;
+        evicted++;
+      }
+    }
+    return evicted;
+  }
+  /** Evict one idle host after re-checking safety invariants. */
+  async evictHost(threadId: string): Promise<boolean> {
+    const host = this.hosts.get(threadId);
+    if (!host || !this.evictable(threadId, host)) return false;
+    host.state = "evicting";
+    const run = (async () => {
+      let snapshot: PiThreadSnapshot;
+      try {
+        snapshot = await host.native.getThread(threadId);
+      } catch {
+        host.state = "idle";
+        return false;
+      }
+      host.lastKnownStatus = snapshot.metadata.status;
+      if (
+        snapshot.metadata.status === "running" ||
+        host.subscriptions.size > 0 ||
+        host.activeOps > 0 ||
+        host.recoveredQueue !== undefined ||
+        host.waitingSends.size > 0 ||
+        host.pendingSend ||
+        host.activeTools.size > 0 ||
+        host.reloading ||
+        host.queueAction ||
+        host.takingBack ||
+        host.retryPending ||
+        host.settling
+      ) {
+        host.state = "idle";
+        host.idleSince = Date.now();
+        return false;
+      }
+      const lastAssistant = [...snapshot.messages]
+        .reverse()
+        .find((message) => message.role === "assistant");
+      const assistantError =
+        lastAssistant &&
+        "stopReason" in lastAssistant &&
+        lastAssistant.stopReason === "error" &&
+        "errorMessage" in lastAssistant
+          ? String(lastAssistant.errorMessage)
+          : undefined;
+      this.checkpointAndDetach(threadId, true);
+      host.stopObserving?.();
+      host.stopObserving = undefined;
+      host.activeTools.clear();
+      host.retryPending = false;
+      host.retryError = undefined;
+      host.lastAssistantError = undefined;
+      this.finishSettlement(host);
+      for (const subscription of host.subscriptions) subscription.unsubscribe();
+      host.subscriptions.clear();
+      host.retirePending = true;
+      try {
+        await host.dispose();
+      } finally {
+        host.retire();
+        host.retirePending = undefined;
+      }
+      host.state = "disposed";
+      if (this.hosts.get(threadId) === host) this.hosts.delete(threadId);
+      this.retired.set(threadId, {
+        sequenceOffset: Math.max(host.sequence, host.offset) + 1,
+        ...(assistantError ? { terminalError: assistantError } : {}),
+      });
+      this.evictedTotal++;
+      this.onCatalogStateChanged?.();
+      return true;
+    })();
+    host.evicting = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    try {
+      return await run;
+    } catch {
+      host.state = "idle";
+      return false;
+    } finally {
+      host.evicting = undefined;
+    }
+  }
+  /** Evict every idle host whose idle window exceeds the TTL. */
+  async sweepIdleHosts(now = Date.now()): Promise<number> {
+    let evicted = 0;
+    for (const { threadId } of this.evictableHosts(now))
+      if (await this.evictHost(threadId)) evicted++;
+    if (this.sweepTimer) {
+      clearTimeout(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
+    return evicted;
+  }
+  private scheduleSweep() {
+    if (!Number.isFinite(this.hostIdleTtlMs) || this.sweepTimer) return;
+    const delay = Math.max(
+      1_000,
+      Math.min(this.hostIdleTtlMs || 1_000, 60_000),
+    );
+    this.sweepTimer = setTimeout(() => {
+      this.sweepTimer = undefined;
+      void this.sweepIdleHosts().catch(() => undefined);
+    }, delay);
+    this.sweepTimer.unref?.();
+  }
+  private markIdle(host: ThreadHost) {
+    if (host.activeOps !== 0 || host.state !== "active") return;
+    host.state = "idle";
+    host.idleSince = Date.now();
+    this.scheduleSweep();
+    this.eviction.onHostIdle?.();
+  }
+  /** Serialize every async entry behind a host lease and rebuild after eviction. */
+  private async withHostLease<T>(
+    threadId: string,
+    action: (host: ThreadHost) => Promise<T>,
+  ): Promise<T> {
+    for (;;) {
+      const existing = this.hosts.get(threadId);
+      if (existing?.state === "evicting") {
+        await existing.evicting?.catch(() => undefined);
+        continue;
+      }
+      const host = this.host(threadId);
+      if (host.state === "evicting") {
+        await host.evicting?.catch(() => undefined);
+        continue;
+      }
+      host.activeOps++;
+      host.state = "active";
+      try {
+        return await action(host);
+      } finally {
+        host.activeOps--;
+        this.markIdle(host);
+      }
+    }
+  }
+  private trackSnapshot(host: ThreadHost, snapshot: PiThreadSnapshot) {
+    host.lastKnownStatus = snapshot.metadata.status;
+    if (snapshot.metadata.sessionFile)
+      host.sessionFile = snapshot.metadata.sessionFile;
+    if (
+      snapshot.metadata.sessionFile &&
+      existsSync(snapshot.metadata.sessionFile)
+    )
+      host.persisted = true;
+    if (snapshot.metadata.messageCount && snapshot.metadata.messageCount > 0)
+      host.persisted = true;
   }
   private createNative() {
     let current = true;
@@ -111,16 +349,26 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   private host(threadId: string): ThreadHost {
     let host = this.hosts.get(threadId);
     if (!host) {
+      const retired = this.retired.get(threadId);
       host = {
         ...this.createNative(),
-        offset: 0,
-        sequence: 0,
+        state: "idle",
+        activeOps: 0,
+        idleSince: Date.now(),
+        persisted: false,
+        lastKnownStatus: "idle",
+        ...(retired?.terminalError
+          ? { retainedError: retired.terminalError }
+          : {}),
+        offset: retired?.sequenceOffset ?? 0,
+        sequence: retired?.sequenceOffset ?? 0,
         subscriptions: new Set(),
         activeTools: new Set(),
         queueRevision: 0,
         waitingSends: new Set<WaitingSend>(),
       };
       this.hosts.set(threadId, host);
+      this.scheduleSweep();
     }
     return host;
   }
@@ -149,8 +397,10 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       !host.retryPending &&
       !host.settling &&
       snapshot.metadata.status !== "running"
-        ? assistantError
+        ? (assistantError ?? host.retainedError)
         : undefined;
+    if (terminalError) host.retainedError = terminalError;
+    this.trackSnapshot(host, snapshot);
     const cancelledRetry =
       host.cancelled &&
       snapshot.lastError &&
@@ -266,8 +516,19 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         initialMessage: undefined,
       });
       this.onCreateThread?.(snapshot.metadata.id);
-      const host = {
+      const host: ThreadHost = {
         ...lease,
+        state: "idle",
+        activeOps: 0,
+        idleSince: Date.now(),
+        persisted:
+          (Boolean(snapshot.metadata.sessionFile) &&
+            existsSync(snapshot.metadata.sessionFile!)) ||
+          (snapshot.metadata.messageCount ?? 0) > 0,
+        ...(snapshot.metadata.sessionFile
+          ? { sessionFile: snapshot.metadata.sessionFile }
+          : {}),
+        lastKnownStatus: snapshot.metadata.status,
         offset: 0,
         sequence: snapshot.seq ?? 0,
         subscriptions: new Set<Subscription>(),
@@ -299,13 +560,14 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           (await catalog.listThreads({ ...input, includeArchived: true })).map(
             async (thread) => {
               const host = this.hosts.get(thread.id);
-              const live = host
-                ? this.snapshot(
-                    thread.id,
-                    host,
-                    await host.native.getThread(thread.id),
-                  )
-                : undefined;
+              const live =
+                host && host.state !== "evicting" && host.state !== "disposed"
+                  ? this.snapshot(
+                      thread.id,
+                      host,
+                      await host.native.getThread(thread.id),
+                    )
+                  : undefined;
               return {
                 ...thread,
                 ...(live ? { status: live.metadata.status } : {}),
@@ -331,7 +593,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       threads.map(async (thread) => {
         const host = this.hosts.get(thread.id);
         let status = thread.status;
-        if (host) {
+        if (host && host.state !== "evicting" && host.state !== "disposed") {
           try {
             status = this.snapshot(
               thread.id,
@@ -351,12 +613,13 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     );
   }
   override async getThread(threadId: string): Promise<PiThreadSnapshot> {
-    const host = this.host(threadId);
-    this.reconnect(threadId, host);
-    const native = host.native;
-    const snapshot = await native.getThread(threadId);
-    if (native !== host.native) return this.getThread(threadId);
-    return this.snapshot(threadId, host, snapshot);
+    return this.withHostLease(threadId, async (host) => {
+      this.reconnect(threadId, host);
+      const native = host.native;
+      const snapshot = await native.getThread(threadId);
+      if (native !== host.native) return this.getThread(threadId);
+      return this.snapshot(threadId, host, snapshot);
+    });
   }
   private mutateQueue<T>(
     threadId: string,
@@ -550,7 +813,16 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     input: PiSendMessageInput,
     prepare?: (valid: () => boolean) => Promise<void | boolean>,
   ) {
-    const host = this.host(threadId);
+    return this.withHostLease(threadId, (host) =>
+      this.sendMessageOnHost(threadId, host, input, prepare),
+    );
+  }
+  private async sendMessageOnHost(
+    threadId: string,
+    host: ThreadHost,
+    input: PiSendMessageInput,
+    prepare?: (valid: () => boolean) => Promise<void | boolean>,
+  ) {
     const revision = host.queueRevision;
     const waiting = { input, controller: new AbortController() };
     const valid = () =>
@@ -593,7 +865,10 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           () => host.waitingSends.delete(waiting),
           waiting.controller,
         );
-        if (sent) this.onCatalogChanged?.();
+        if (sent) {
+          host.retainedError = undefined;
+          this.onCatalogChanged?.();
+        }
         return sent;
       });
     } finally {
@@ -601,7 +876,15 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     }
   }
   async insertQueue(threadId: string): Promise<QueueInsertResult> {
-    const revision = this.host(threadId).queueRevision;
+    return this.withHostLease(threadId, (host) =>
+      this.insertQueueOnHost(threadId, host),
+    );
+  }
+  private async insertQueueOnHost(
+    threadId: string,
+    leased: ThreadHost,
+  ): Promise<QueueInsertResult> {
+    const revision = leased.queueRevision;
     const cancelled: QueueInsertResult = {
       status: "failed",
       recovered: { steering: [], followUp: [] },
@@ -647,13 +930,43 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     listener: Subscription["listener"],
     options?: Subscription["options"],
   ) {
-    const host = this.host(threadId);
     const subscription = { listener, options, unsubscribe: () => {} };
-    host.subscriptions.add(subscription);
-    this.attach(threadId, host, subscription);
+    let attached: ThreadHost | undefined;
+    let cancelled = false;
+    const attachTo = (target: ThreadHost) => {
+      if (
+        cancelled ||
+        target.state === "evicting" ||
+        target.state === "disposed"
+      )
+        return;
+      attached = target;
+      target.subscriptions.add(subscription);
+      // Holding a subscription keeps the host active and out of eviction.
+      target.activeOps++;
+      target.state = "active";
+      this.attach(threadId, target, subscription);
+    };
+    const host = this.host(threadId);
+    if (host.state === "evicting") {
+      const evicting = host.evicting ?? Promise.resolve();
+      void evicting.then(() => {
+        if (cancelled) return;
+        const fresh = this.host(threadId);
+        if (fresh.state === "evicting")
+          void (fresh.evicting ?? Promise.resolve()).then(() =>
+            attachTo(this.host(threadId)),
+          );
+        else attachTo(fresh);
+      });
+    } else attachTo(host);
     return () => {
-      host.subscriptions.delete(subscription);
+      cancelled = true;
+      if (!attached) return;
+      attached.subscriptions.delete(subscription);
       subscription.unsubscribe();
+      attached.activeOps = Math.max(0, attached.activeOps - 1);
+      this.markIdle(attached);
     };
   }
   private reload(
@@ -743,60 +1056,69 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     }
   }
   async reloadThread(threadId: string): Promise<void> {
-    const host = this.host(threadId);
-    return this.reload(host, async () => {
-      if (host.pendingSend)
-        throw new Error(
-          "Stop the pending input before reloading integrations.",
+    return this.withHostLease(threadId, (host) =>
+      this.reload(host, async () => {
+        if (host.pendingSend)
+          throw new Error(
+            "Stop the pending input before reloading integrations.",
+          );
+        const snapshot = await host.native.getThread(threadId);
+        if (snapshot.metadata.status === "running")
+          throw new Error(
+            "Stop the running task before reloading integrations.",
+          );
+        host.sequence = Math.max(
+          host.sequence,
+          host.offset + (snapshot.seq ?? 0),
         );
-      const snapshot = await host.native.getThread(threadId);
-      if (snapshot.metadata.status === "running")
-        throw new Error("Stop the running task before reloading integrations.");
-      host.sequence = Math.max(
-        host.sequence,
-        host.offset + (snapshot.seq ?? 0),
-      );
-      await this.replaceNative(threadId, host, true);
-    });
+        await this.replaceNative(threadId, host, true);
+      }),
+    );
   }
   override async cancelRun(threadId: string) {
-    const host = this.hosts.get(threadId);
-    if (host) {
+    const existing = this.hosts.get(threadId);
+    if (!existing) return;
+    if (existing.state === "evicting") {
+      await existing.evicting?.catch(() => undefined);
+      return;
+    }
+    return this.withHostLease(threadId, async (host) => {
       host.cancelled = true;
       host.cancelledError = undefined;
       host.retryPending = false;
       this.invalidateQueue(host);
-    }
-    const pending = host?.pendingSend;
-    if (host && pending && !host.reloading) {
-      if (pending.prepared()) host.retiringNative = pending.native;
-      const retiring = this.reload(host, async () => {
-        const cancelling = pending.native.cancelRun(threadId);
-        if (pending.prepared()) void cancelling.catch(() => {});
-        else await cancelling;
-        await this.replaceNative(threadId, host, false, pending);
-      });
-      pending.controller.abort();
-      await retiring;
-    } else {
-      pending?.controller.abort();
-      // The replacement owns this unstarted native even after pendingSend is
-      // released. Repeated Stop/archive must not wait on its old startup hook.
-      if (!host || host.retiringNative !== host.native)
-        await host?.native.cancelRun(threadId);
-    }
+      const pending = host.pendingSend;
+      if (pending && !host.reloading) {
+        if (pending.prepared()) host.retiringNative = pending.native;
+        const retiring = this.reload(host, async () => {
+          const cancelling = pending.native.cancelRun(threadId);
+          if (pending.prepared()) void cancelling.catch(() => {});
+          else await cancelling;
+          await this.replaceNative(threadId, host, false, pending);
+        });
+        pending.controller.abort();
+        await retiring;
+      } else {
+        pending?.controller.abort();
+        // The replacement owns this unstarted native even after pendingSend is
+        // released. Repeated Stop/archive must not wait on its old startup hook.
+        if (host.retiringNative !== host.native)
+          await host.native.cancelRun(threadId);
+      }
+    });
   }
   override async clearQueue(threadId: string) {
-    const host = this.host(threadId);
-    // Serialize recovery ownership without waiting for the execution/input queue.
-    while (host.takingBack) await host.takingBack.catch(() => {});
-    const task = this.takeBackQueue(threadId, host);
-    host.takingBack = task;
-    try {
-      return await task;
-    } finally {
-      if (host.takingBack === task) host.takingBack = undefined;
-    }
+    return this.withHostLease(threadId, async (host) => {
+      // Serialize recovery ownership without waiting for the execution/input queue.
+      while (host.takingBack) await host.takingBack.catch(() => {});
+      const task = this.takeBackQueue(threadId, host);
+      host.takingBack = task;
+      try {
+        return await task;
+      } finally {
+        if (host.takingBack === task) host.takingBack = undefined;
+      }
+    });
   }
   private async takeBackQueue(threadId: string, host: ThreadHost) {
     const waiting = [...host.waitingSends];
@@ -864,41 +1186,47 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     input: Parameters<PiThreadSupervisor["setModel"]>[1],
     valid?: () => boolean,
   ) {
-    const host = this.host(threadId);
-    while (host.reloading) await host.reloading;
-    const apply = async () => {
-      if (valid && !valid()) return;
-      await host.native.getThread(threadId);
-      if (valid && !valid()) return;
-      await host.native.setModel(threadId, input);
-    };
-    // Native model changes can await auth and then mutate the session. Unlike a
-    // read-only scan, an already-started change must finish before fresh input.
-    if (valid) await this.reload(host, apply);
-    else await apply();
+    return this.withHostLease(threadId, async (host) => {
+      while (host.reloading) await host.reloading;
+      const apply = async () => {
+        if (valid && !valid()) return;
+        await host.native.getThread(threadId);
+        if (valid && !valid()) return;
+        await host.native.setModel(threadId, input);
+      };
+      // Native model changes can await auth and then mutate the session. Unlike a
+      // read-only scan, an already-started change must finish before fresh input.
+      if (valid) await this.reload(host, apply);
+      else await apply();
+    });
   }
   override async setThinkingLevel(threadId: string, level: ThinkingLevel) {
-    const host = this.host(threadId);
-    while (host.reloading) await host.reloading;
-    const native = host.native;
-    if (level !== "max") return native.setThinkingLevel(threadId, level);
-    await native.sendMessage(threadId, {
-      content: "/" + this.controlCommand + " thinking max",
+    return this.withHostLease(threadId, async (host) => {
+      while (host.reloading) await host.reloading;
+      const native = host.native;
+      if (level !== "max") return native.setThinkingLevel(threadId, level);
+      await native.sendMessage(threadId, {
+        content: "/" + this.controlCommand + " thinking max",
+      });
+      const snapshot = await native.getThread(threadId);
+      if (snapshot.lastError) throw new Error(snapshot.lastError);
     });
-    const snapshot = await native.getThread(threadId);
-    if (snapshot.lastError) throw new Error(snapshot.lastError);
   }
   override async renameThread(threadId: string, title: string) {
-    await this.host(threadId).native.renameThread(threadId, title);
-    this.onCatalogChanged?.();
+    return this.withHostLease(threadId, async (host) => {
+      await host.native.renameThread(threadId, title);
+      this.onCatalogChanged?.();
+    });
   }
   override async archiveThread(threadId: string) {
     const archived = this.archivedThreads.has(threadId);
     this.archivedThreads.add(threadId);
     try {
       await this.cancelRun(threadId);
-      await this.host(threadId).native.archiveThread(threadId);
-      this.onCatalogChanged?.();
+      await this.withHostLease(threadId, async (host) => {
+        await host.native.archiveThread(threadId);
+        this.onCatalogChanged?.();
+      });
     } catch (error) {
       if (!archived) this.archivedThreads.delete(threadId);
       throw error;
@@ -907,37 +1235,49 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   override async unarchiveThread(threadId: string) {
     const archived = this.archivedThreads.delete(threadId);
     try {
-      await this.host(threadId).native.unarchiveThread(threadId);
-      this.onCatalogChanged?.();
+      await this.withHostLease(threadId, async (host) => {
+        await host.native.unarchiveThread(threadId);
+        this.onCatalogChanged?.();
+      });
     } catch (error) {
       if (archived) this.archivedThreads.add(threadId);
       throw error;
     }
   }
   override async deleteThread(threadId: string) {
-    const host = this.host(threadId);
     await this.cancelRun(threadId);
-    if (host.reloading) await host.reloading.catch(() => {});
-    this.invalidateQueue(host);
-    this.checkpointAndDetach(threadId);
-    await host.native.deleteThread(threadId);
-    host.stopObserving?.();
-    this.finishSettlement(host);
-    await host.dispose();
-    host.retire();
-    for (const subscription of host.subscriptions) subscription.unsubscribe();
-    this.hosts.delete(threadId);
-    this.archivedThreads.delete(threadId);
-    this.sources.clear(threadId);
-    this.onCatalogChanged?.();
+    await this.withHostLease(threadId, async (host) => {
+      if (host.reloading) await host.reloading.catch(() => {});
+      this.invalidateQueue(host);
+      this.checkpointAndDetach(threadId);
+      await host.native.deleteThread(threadId);
+      host.stopObserving?.();
+      this.finishSettlement(host);
+      host.state = "disposed";
+      await host.dispose();
+      host.retire();
+      for (const subscription of host.subscriptions) subscription.unsubscribe();
+      if (this.hosts.get(threadId) === host) this.hosts.delete(threadId);
+      this.retired.delete(threadId);
+      this.archivedThreads.delete(threadId);
+      this.sources.clear(threadId);
+      this.onCatalogChanged?.();
+    });
   }
   override async respondToHostUiRequest(
     threadId: string,
     response: Parameters<PiThreadSupervisor["respondToHostUiRequest"]>[1],
   ) {
-    await this.host(threadId).native.respondToHostUiRequest(threadId, response);
+    return this.withHostLease(threadId, async (host) => {
+      await host.native.respondToHostUiRequest(threadId, response);
+    });
   }
   override async dispose() {
+    if (this.sweepTimer) {
+      clearTimeout(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
+    this.eviction = { ...this.eviction, hostIdleTtlMs: Infinity };
     for (const [id, host] of this.hosts) {
       const pending = host.pendingSend;
       this.invalidateQueue(host);
@@ -952,6 +1292,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       await this.disposeNative(host, pending);
     }
     this.hosts.clear();
+    this.retired.clear();
     await super.dispose();
   }
 }

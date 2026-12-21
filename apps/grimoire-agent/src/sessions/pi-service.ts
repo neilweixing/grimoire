@@ -92,6 +92,12 @@ export type PiServiceOptions = {
   onCatalogChanged?: () => void;
   /** Called when a live thread status changes without a data change. */
   onCatalogStateChanged?: () => void;
+  /** Idle host TTL before an app-level sweep may evict it. */
+  hostIdleTtlMs?: number;
+  /** Called whenever a thread host becomes idle so quotas can be enforced. */
+  onHostIdle?: () => void;
+  /** Process-wide native host budget enforced by the workspace registry. */
+  globalHostLimit?: number;
 };
 
 const skillSignature = (skills: readonly Skill[]) =>
@@ -607,6 +613,14 @@ export class PiService {
       },
       () => this.options.onCatalogChanged?.(),
       () => this.options.onCatalogStateChanged?.(),
+      {
+        ...(this.options.hostIdleTtlMs !== undefined
+          ? { hostIdleTtlMs: this.options.hostIdleTtlMs }
+          : {}),
+        ...(this.options.onHostIdle
+          ? { onHostIdle: this.options.onHostIdle }
+          : {}),
+      },
     );
     return supervisor;
   }
