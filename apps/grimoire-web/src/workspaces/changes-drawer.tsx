@@ -164,7 +164,7 @@ export function ChangesPanel({
   };
 
   const handleAskAgent = (filePath: string) => {
-    const prompt = t("changesAskAgentPrompt").replace("{path}", filePath);
+    const prompt = t("changesAskAgentPrompt", { path: filePath });
     const currentText = aui.composer.getState().text;
     const nextText = currentText.trim()
       ? `${currentText.trimEnd()}\n${prompt}`
@@ -217,7 +217,7 @@ export function ChangesPanel({
         </p>
         <p className="m-0 max-w-[280px] text-[12px] leading-[18px] text-text">
           {status.branch
-            ? t("changesCleanBranch").replace("{branch}", status.branch)
+            ? t("changesCleanBranch", { branch: status.branch })
             : t("changesCleanDescription")}
         </p>
         <button
@@ -411,9 +411,10 @@ export function ChangesPanel({
         )}
         {status?.truncated && (
           <p className="m-0 px-[8px] pt-[6px] pb-[4px] text-[12px] leading-[18px] text-muted">
-            {t("changesTruncatedNotice")
-              .replace("{shown}", String(status.files.length))
-              .replace("{total}", String(status.summary.files))}
+            {t("changesTruncatedNotice", {
+              shown: status.files.length,
+              total: status.summary.files,
+            })}
           </p>
         )}
       </div>

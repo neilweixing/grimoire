@@ -125,7 +125,7 @@ export function ConversationNavigation({
               type="button"
               key={turn.id}
               aria-current={turn.id === activeId ? "step" : undefined}
-              aria-label={`${t("jumpToTurn").replace("{number}", String(index + 1))}: ${turn.query.slice(0, 120)}`}
+              aria-label={`${t("jumpToTurn", { number: index + 1 })}: ${turn.query.slice(0, 120)}`}
               aria-describedby={
                 preview?.id === turn.id
                   ? "conversation-turn-preview"

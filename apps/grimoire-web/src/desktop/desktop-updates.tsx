@@ -120,7 +120,7 @@ function updateDialogContent(
   label?: string;
 } {
   const description = state
-    ? t("currentVersion").replace("{version}", state.currentVersion)
+    ? t("currentVersion", { version: state.currentVersion })
     : "";
   const version = state?.availableVersion ?? "";
   switch (phase) {
@@ -130,7 +130,7 @@ function updateDialogContent(
       return { title: t("updateCurrent"), description, icon: Check };
     case "available":
       return {
-        title: t("updateVersionAvailable").replace("{version}", version),
+        title: t("updateVersionAvailable", { version }),
         description: state?.releaseNotes || description,
         icon: Download,
         action: "download",
@@ -150,7 +150,7 @@ function updateDialogContent(
         state?.capability === "automatic" ||
         state?.capability === "macos-local";
       return {
-        title: t("updateDownloadedTitle").replace("{version}", version),
+        title: t("updateDownloadedTitle", { version }),
         description: t(
           automatic ? "updateOnQuitMessage" : "updateManualMessage",
         ),
