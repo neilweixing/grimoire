@@ -38,6 +38,7 @@
     --accent-soft: #f2e5da;
     --accent-border: #d8b9a6;
     --muted: #8b7c6e;
+    --theme-placeholder: #c2b8ac;
     --border: #e7dfd5;
     --sidebar: #f3eee7;
     --nav-selected: #e7e2da;
@@ -108,7 +109,7 @@
     --theme-bubble: #353b45;
     --theme-code: #21252b;
     --theme-table: #303640;
-    --theme-placeholder: #9da5b4;
+    --theme-placeholder: #7d8696;
     --theme-disabled: #333943;
     --theme-danger: #e99a9f;
     --theme-danger-soft: #3b2d35;
@@ -205,7 +206,6 @@
     @apply [filter:brightness(0.97)];
   }
   html[data-desktop="macos"] {
-    --desktop-rail-width: 72px;
     --desktop-controls-width: 144px;
   }
   html[data-desktop="macos"] button,

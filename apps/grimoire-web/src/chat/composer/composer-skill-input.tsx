@@ -296,7 +296,7 @@ export function ComposerSkillInput({
         }}
         disabled={disabled}
         className={
-          "composer-input block w-full [border:0] bg-transparent resize-none [outline:none]! text-[length:var(--font-size-conversation)] leading-[22px] text-ink max-h-[168px] overflow-y-hidden pt-0 pr-0 pb-0 pl-0 [&::placeholder]:[color:var(--theme-placeholder,_#b3a598)]"
+          "composer-input block w-full [border:0] bg-transparent resize-none [outline:none]! text-[length:var(--font-size-conversation)] leading-[22px] text-ink max-h-[168px] overflow-y-hidden pt-0 pr-0 pb-0 pl-0 [&::placeholder]:[color:var(--theme-placeholder,_#c2b8ac)]"
         }
         placeholder={placeholder}
         aria-label={t("placeholder")}
