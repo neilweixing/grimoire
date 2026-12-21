@@ -81,6 +81,41 @@ it("validates declared utility and main message shapes", () => {
   ).toBe(false);
 });
 
+it("treats a zero timeout as waiting indefinitely", async () => {
+  vi.useFakeTimers();
+  try {
+    const { port, reply } = createPort();
+    const client = new UtilityRpcClient(port);
+    let settled = false;
+    const pending = client
+      .request<string | null>(
+        "select-folder",
+        { type: "select-folder" },
+        { timeoutMs: 0 },
+      )
+      .then((value) => {
+        settled = true;
+        return value;
+      });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
+    reply({ type: "folder-result", id: 1, path: "/picked" });
+    await expect(pending).resolves.toBe("/picked");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("notifies subscribers of shutdown before rejecting pending work", async () => {
+  const { port, reply } = createPort();
+  const client = new UtilityRpcClient(port);
+  const listener = vi.fn();
+  client.subscribe(listener);
+  reply({ type: "shutdown" });
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(listener).toHaveBeenCalledWith({ type: "shutdown" });
+});
+
 it("forwards subscriber events once", async () => {
   const { port, reply } = createPort();
   const client = new UtilityRpcClient(port);
