@@ -168,6 +168,38 @@ it("keeps the binding through IME input and removes it with Backspace at the bod
   }
 });
 
+it("enables scrolling only when the textarea content overflows its capped height", async () => {
+  const current = await fixture();
+  try {
+    let scrollHeight = 100;
+    const clientHeight = 154;
+    Object.defineProperty(current.input, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    });
+    Object.defineProperty(current.input, "clientHeight", {
+      configurable: true,
+      get: () => clientHeight,
+    });
+    await act(async () =>
+      current.input.dispatchEvent(new Event("scroll", { bubbles: true })),
+    );
+    expect(current.input.style.overflowY).toBe("hidden");
+    scrollHeight = 300;
+    await act(async () =>
+      current.input.dispatchEvent(new Event("scroll", { bubbles: true })),
+    );
+    expect(current.input.style.overflowY).toBe("auto");
+    scrollHeight = 100;
+    await act(async () =>
+      current.input.dispatchEvent(new Event("scroll", { bubbles: true })),
+    );
+    expect(current.input.style.overflowY).toBe("hidden");
+  } finally {
+    await current.close();
+  }
+});
+
 it("recreates a chip when a bound reference is pasted or restored into the draft", async () => {
   const current = await fixture("Ordinary text");
   try {
