@@ -26,7 +26,10 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         projectService: {
-          allowDefaultProject: ["apps/grimoire-agent/tsup.config.ts"],
+          allowDefaultProject: [
+            "apps/grimoire-agent/tsup.config.ts",
+            "apps/grimoire-desktop/tsup.config.ts",
+          ],
         },
         tsconfigRootDir: import.meta.dirname,
       },

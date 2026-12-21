@@ -6,7 +6,7 @@ import {
   createAgentToken,
   injectAgentAuthHeader,
   shouldInjectAgentToken,
-} from "../apps/grimoire-desktop/src/profile/agent-auth.cjs";
+} from "../apps/grimoire-desktop/src/profile/agent-auth";
 import { takeAgentToken } from "../apps/grimoire-agent/src/auth-token";
 import { createApp } from "../apps/grimoire-agent/src/app";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
