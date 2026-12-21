@@ -136,9 +136,9 @@ export class PermissionPolicy {
 const AUDIT_MAX_BYTES = 5 * 1024 * 1024;
 const AUDIT_MAX_FILES = 3;
 
-const liveAuditLogs = new Set<{ flush(): void }>();
+const liveAuditLogs = new Set<AuditLog>();
 let auditExitRegistered = false;
-function registerAuditExit(log: { flush(): void }) {
+function registerAuditExit(log: AuditLog) {
   liveAuditLogs.add(log);
   if (auditExitRegistered) return;
   auditExitRegistered = true;
@@ -214,6 +214,7 @@ export class AuditLog {
   close() {
     this.flush();
     this.closed = true;
+    liveAuditLogs.delete(this);
   }
   private rotateIfNeeded(incoming: number) {
     if (!existsSync(this.path)) return;

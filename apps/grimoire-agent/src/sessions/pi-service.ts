@@ -771,12 +771,17 @@ export class PiService {
     if (this.closed) return;
     this.closed = true;
     this.titleAbort.abort();
-    if (!this.initialized) return;
-    const supervisor = await this.initialized;
-    for (const thread of await supervisor.listThreads({
-      includeArchived: true,
-    }))
-      await supervisor.cancelRun(thread.id);
-    await supervisor.dispose();
+    try {
+      if (this.initialized) {
+        const supervisor = await this.initialized;
+        for (const thread of await supervisor.listThreads({
+          includeArchived: true,
+        }))
+          await supervisor.cancelRun(thread.id);
+        await supervisor.dispose();
+      }
+    } finally {
+      this.audit.close();
+    }
   }
 }
