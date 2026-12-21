@@ -336,3 +336,42 @@ it("deletes project chats and metadata, preserves code and other projects, and s
   );
   expect(reopened.list()).toEqual([]);
 });
+
+it("omits projects under deletion from catalog snapshots and hub refreshes", async () => {
+  const otherPath = join(directory, "project-b");
+  mkdirSync(otherPath, { recursive: true });
+  const other = registry.add(otherPath);
+  const defaultId = registry.list()[0]!.id;
+  let finish!: () => void;
+  const registryWithSlowCleanup = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      systemSkillRoot: join(directory, "system-skills"),
+      globalSkillRoot: join(directory, "home-agents"),
+      dataDir: join(directory, "data"),
+      workspace: join(directory, "project-a"),
+      clearBrowserData: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    },
+  );
+  try {
+    const entries = registryWithSlowCleanup.list();
+    expect(entries.some((entry) => entry.id === defaultId)).toBe(true);
+    const removing = registryWithSlowCleanup.remove(defaultId);
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    const snapshot = await registryWithSlowCleanup.catalogSnapshot();
+    expect(
+      snapshot.workspaces.some((workspace) => workspace.id === defaultId),
+    ).toBe(false);
+    expect(
+      snapshot.workspaces.some((workspace) => workspace.id === other.id),
+    ).toBe(true);
+    await registryWithSlowCleanup.hub.flush().catch(() => undefined);
+    finish();
+    await removing;
+  } finally {
+    await registryWithSlowCleanup.dispose();
+  }
+});

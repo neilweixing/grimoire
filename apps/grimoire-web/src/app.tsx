@@ -3,22 +3,16 @@ import {
   useEffect,
   useRef,
   useState,
-  type ReactNode,
+  type CSSProperties,
 } from "react";
 import { useScrollbarActivity } from "./shared/ui/use-scrollbar-activity";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
-import {
-  Puzzle,
-  PanelLeftClose,
-  PanelLeftOpen,
-  SquarePen,
-  Settings2,
-} from "lucide-react";
+import { Puzzle, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import { DEMO_PROVIDER_ID, type ProviderSettings } from "@grimoire/core";
 import { api } from "./shared/api/api";
 import { useI18n } from "./i18n/i18n";
 import { Settings } from "./settings/settings";
-import { SettingsFooter, UpdateButton } from "./desktop/desktop-updates";
+import { SettingsFooter } from "./desktop/desktop-updates";
 import { Plugins } from "./integrations/plugins";
 import { ChatThread, GrimoireMark } from "./chat/thread";
 import { useGrimoireChat } from "./chat/use-chat";
@@ -28,7 +22,10 @@ import {
   clearWorkspaceChatTracking,
   reconcileCompletedChats,
 } from "./workspaces/chat-completion";
-import { ProjectNavigation } from "./workspaces/project-navigation";
+import {
+  CollapsibleSidebar,
+  type CollapsibleSidebarHandle,
+} from "./workspaces/collapsible-sidebar";
 import { ConfirmDialog } from "./shared/ui/confirm-dialog";
 import { BrowserDrawer, BrowserTopbar } from "./browser/browser-drawer";
 import {
@@ -47,6 +44,7 @@ import { workspaceApi } from "./workspaces/api";
 import { connectCatalogStream } from "./workspaces/catalog-events";
 import { CatalogStore } from "./workspaces/catalog-store";
 import { visibleChatTitle } from "./workspaces/chat-title";
+import { compareChatsByActivity } from "./workspaces/chat-order";
 import { type Workspace, type WorkspaceChat } from "./workspaces/types";
 
 export function App() {
@@ -63,11 +61,32 @@ export function App() {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [target, setTarget] = useState<{
     workspaceId: string;
     threadId?: string;
   }>();
   const [drawerSessions] = useState<DrawerSessions>(() => new Map());
+  const [catalogStore] = useState(() => new CatalogStore());
+  const [catalogError, setCatalogError] = useState(false);
+  const [, setCatalogRevision] = useState(0);
+  const [deletedChatKeys, setDeletedChatKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  useEffect(
+    () => catalogStore.view().subscribe(() => setCatalogRevision((v) => v + 1)),
+    [catalogStore],
+  );
+  useEffect(() => {
+    const stream = connectCatalogStream({
+      onState: (state, update) => {
+        setCatalogError(false);
+        catalogStore.setState(state, { snapshot: update.snapshot });
+      },
+      onError: setCatalogError,
+    });
+    return () => stream.close();
+  }, [catalogStore]);
   const runningChatsRef = useRef<Map<string, boolean>>(new Map());
   const [completedChats, setCompletedChats] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -95,6 +114,7 @@ export function App() {
   const forgetChat = useCallback(
     (workspaceId: string, threadId: string) => {
       const key = chatKey(workspaceId, threadId);
+      setDeletedChatKeys((previous) => new Set([...previous, key]));
       drawerSessions.delete(key);
       runningChatsRef.current.delete(key);
       if (completedChatsRef.current.has(key)) {
@@ -192,8 +212,11 @@ export function App() {
         key={workspace.id}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
+        overviewOpen={overviewOpen}
+        onOverviewOpenChange={setOverviewOpen}
         workspace={workspace}
         workspaces={workspaces}
+        deletedChatKeys={deletedChatKeys}
         onSelect={select}
         target={target}
         onNewChat={(id) => {
@@ -217,6 +240,8 @@ export function App() {
         completedChats={completedChats}
         onSyncChatCompletion={syncChatCompletion}
         onForgetChat={forgetChat}
+        catalogStore={catalogStore}
+        catalogError={catalogError}
       />
     </WorkspaceContext.Provider>
   );
@@ -225,8 +250,11 @@ export function App() {
 function WorkspaceApp({
   sidebarOpen,
   setSidebarOpen,
+  overviewOpen,
+  onOverviewOpenChange,
   workspace,
   workspaces,
+  deletedChatKeys,
   onSelect: handleSelect,
   onAdded: handleAdded,
   target,
@@ -238,11 +266,16 @@ function WorkspaceApp({
   completedChats,
   onSyncChatCompletion,
   onForgetChat,
+  catalogStore,
+  catalogError,
 }: {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
+  overviewOpen: boolean;
+  onOverviewOpenChange: (open: boolean) => void;
   workspace: Workspace;
   workspaces: Workspace[];
+  deletedChatKeys: ReadonlySet<string>;
   onSelect: (id: string) => void;
   onAdded: (workspace: Workspace, activate: boolean) => void;
   target?: { workspaceId: string; threadId?: string };
@@ -258,21 +291,32 @@ function WorkspaceApp({
     viewingChat: boolean,
   ) => void;
   onForgetChat: (workspaceId: string, threadId: string) => void;
+  catalogStore: CatalogStore;
+  catalogError: boolean;
 }) {
   const { t } = useI18n();
   const chat = useGrimoireChat(workspace.id, workspace.path);
+  const sidebar = useRef<CollapsibleSidebarHandle>(null);
+  const dismissSidebarPreview = () => sidebar.current?.dismissPreview();
   const onSelect = (id: string) => {
-    if (chat.canSelectWorkspace(id)) handleSelect(id);
+    if (!chat.canSelectWorkspace(id)) return;
+    handleSelect(id);
+    dismissSidebarPreview();
   };
   const onNewChat = (id: string) => {
-    if (chat.canSelectWorkspace(id)) handleNewChat(id);
+    if (!chat.canSelectWorkspace(id)) return;
+    handleNewChat(id);
+    dismissSidebarPreview();
   };
   const onOpenChat = (id: string, threadId: string) => {
-    if (chat.canSelectWorkspace(id)) handleOpenChat(id, threadId);
+    if (!chat.canSelectWorkspace(id)) return;
+    handleOpenChat(id, threadId);
+    dismissSidebarPreview();
   };
   const onAdded = (entry: Workspace) =>
     handleAdded(entry, chat.canSelectWorkspace(entry.id));
   const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [overviewHeight, setOverviewHeight] = useState<number | null>(null);
   const [recentCollapsed, toggleRecent] = useSectionCollapsed("recent");
   useEffect(() => {
     if (target?.workspaceId === workspace.id) {
@@ -281,23 +325,6 @@ function WorkspaceApp({
       else chat.createChat();
     }
   }, [target, workspace.id]);
-  const [catalogStore] = useState(() => new CatalogStore());
-  const [catalogError, setCatalogError] = useState(false);
-  const [, setCatalogRevision] = useState(0);
-  useEffect(
-    () => catalogStore.view().subscribe(() => setCatalogRevision((v) => v + 1)),
-    [catalogStore],
-  );
-  useEffect(() => {
-    const stream = connectCatalogStream({
-      onState: (state) => {
-        setCatalogError(false);
-        catalogStore.setState(state);
-      },
-      onError: setCatalogError,
-    });
-    return () => stream.close();
-  }, [catalogStore]);
   useEffect(() => {
     if (!chat.currentRemoteId) return;
     catalogStore.setLocalRunning(
@@ -306,37 +333,60 @@ function WorkspaceApp({
       chat.isRunning,
     );
   }, [catalogStore, workspace.id, chat.currentRemoteId, chat.isRunning]);
-  const rawChats: WorkspaceChat[] = [
-    ...workspaces
-      .filter((entry) => entry.id !== workspace.id)
-      .flatMap((entry) => catalogStore.view().getThreads(entry.id)),
-    ...chat.conversations.map((conversation) => ({
+  const catalog = catalogStore.view();
+  const mergedChats = new Map<string, WorkspaceChat>();
+  for (const entry of workspaces) {
+    for (const thread of catalog.getThreads(entry.id)) {
+      mergedChats.set(chatKey(entry.id, thread.id), {
+        ...thread,
+        running:
+          entry.id === workspace.id && thread.id === chat.currentRemoteId
+            ? chat.isRunning
+            : (catalog.getRunning(entry.id, thread.id) ?? thread.running),
+      });
+    }
+  }
+  for (const conversation of chat.conversations) {
+    const key = chatKey(workspace.id, conversation.remoteId);
+    const saved = mergedChats.get(key);
+    mergedChats.set(key, {
+      ...saved,
       id: conversation.remoteId,
-      title: conversation.title,
+      title:
+        catalog.getTitle(workspace.id, conversation.remoteId) ||
+        conversation.title ||
+        saved?.title ||
+        "",
       workspaceId: workspace.id,
       running:
         conversation.remoteId === chat.currentRemoteId
           ? chat.isRunning
-          : catalogStore.view().getRunning(workspace.id, conversation.remoteId),
+          : (catalog.getRunning(workspace.id, conversation.remoteId) ??
+            saved?.running),
       createdAt:
-        catalogStore.view().getCreatedAt(workspace.id, conversation.remoteId) ??
-        conversation.createdAt,
-    })),
-  ];
+        catalog.getCreatedAt(workspace.id, conversation.remoteId) ??
+        conversation.createdAt ??
+        saved?.createdAt,
+      updatedAt:
+        catalog.getUpdatedAt(workspace.id, conversation.remoteId) ??
+        saved?.updatedAt,
+    });
+  }
+  // Older catalog snapshots must not restore a successful deletion.
+  const rawChats = [...mergedChats.values()].filter(
+    (entry) => !deletedChatKeys.has(chatKey(entry.workspaceId, entry.id)),
+  );
   const activeChatKey = chat.currentRemoteId
     ? chatKey(workspace.id, chat.currentRemoteId)
     : undefined;
   const currentChatTitle =
     visibleChatTitle(
+      catalogStore.view().getTitle(workspace.id, chat.currentRemoteId ?? ""),
+    ) ||
+    visibleChatTitle(
       chat.conversations.find(
         (conversation) => conversation.remoteId === chat.currentRemoteId,
       )?.title,
-    ) ||
-    visibleChatTitle(
-      catalogStore
-        .view()
-        .getThreads(workspace.id)
-        .find((entry) => entry.id === chat.currentRemoteId)?.title,
     );
   const completionSignature = JSON.stringify([
     activeChatKey,
@@ -350,9 +400,7 @@ function WorkspaceApp({
     ...entry,
     completed: completedChats.has(chatKey(entry.workspaceId, entry.id)),
   }));
-  const recent = [...allChats]
-    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
-    .slice(0, 30);
+  const recent = [...allChats].sort(compareChatsByActivity).slice(0, 30);
   const [settings, setSettings] = useState<ProviderSettings>({
     providers: [],
     activeProviderId: DEMO_PROVIDER_ID,
@@ -421,35 +469,14 @@ function WorkspaceApp({
   const createChat = () => {
     setPluginsOpen(false);
     chat.createChat();
-    if (window.innerWidth < 760) setSidebarOpen(false);
+    dismissSidebarPreview();
   };
 
   return (
     <AssistantRuntimeProvider runtime={chat.runtime}>
       <div
-        className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
+        className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:0px] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
       >
-        {!sidebarOpen && (
-          <SidebarRail
-            onExpand={() => setSidebarOpen(true)}
-            navigation={
-              <ProjectNavigation
-                onExpand={() => setSidebarOpen(true)}
-                workspaces={workspaces}
-                chats={allChats}
-                currentWorkspaceId={workspace.id}
-                currentChatId={chat.currentRemoteId}
-                loadFailed={catalogError}
-                onOpenChat={onOpenChat}
-                onNewChat={onNewChat}
-                onDeleteChat={requestDeleteChat}
-              />
-            }
-            onNewChat={createChat}
-            onSettings={() => setSettingsSection("general")}
-            onPlugins={() => setPluginsOpen(true)}
-          />
-        )}
         {sidebarOpen && (
           <button
             className={"sidebar-overlay hidden"}
@@ -457,30 +484,15 @@ function WorkspaceApp({
             onClick={() => setSidebarOpen(false)}
           />
         )}
-        <aside
-          className={
-            "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
-          }
+        <CollapsibleSidebar
+          ref={sidebar}
+          expanded={sidebarOpen}
+          onExpandedChange={setSidebarOpen}
         >
-          <SidebarTitlebar />
-          <div
-            className={
-              "brand [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none flex items-center gap-[10px] pt-0 pr-[8px] pb-[27px] pl-[8px] [&_strong]:flex [&_strong]:items-center [&_strong]:whitespace-nowrap [&_strong]:text-[23px] [&_strong]:[font-weight:650] [&_strong]:[letter-spacing:-0.8px] [&_strong_span]:text-[8px] [&_strong_span]:[font-weight:450] [&_strong_span]:[letter-spacing:1px] [&_strong_span]:[border-left:1px_solid_var(--theme-border,_#dbd0c6)] [&_strong_span]:pl-[9px] [&_strong_span]:ml-[9px] [&_strong_span]:[color:var(--theme-muted,_#968372)] [@media_(max-width:_1000px)]:[&_strong_span]:hidden"
-            }
-          >
-            <GrimoireMark small />
-            <strong>Grimoire</strong>
-            <button
-              className={
-                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] collapse-sidebar [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:inline-flex [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:z-[20] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:mt-0 [html[data-desktop=macos]_&]:mr-0 [html[data-desktop=macos]_&]:mb-0 [html[data-desktop=macos]_&]:ml-0 ml-auto"
-              }
-              aria-label={t("collapseSidebar")}
-              title={t("collapseSidebar")}
-              onClick={() => setSidebarOpen(false)}
-            >
-              <PanelLeftClose size={17} />
-            </button>
-          </div>
+          <SidebarHeader
+            expanded={sidebarOpen}
+            onToggle={() => setSidebarOpen(!sidebarOpen)}
+          />
           <button
             className={
               "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
@@ -492,7 +504,10 @@ function WorkspaceApp({
           </button>
           <button
             className={`new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft ${pluginsOpen ? "selected" : ""}`}
-            onClick={() => setPluginsOpen(true)}
+            onClick={() => {
+              setPluginsOpen(true);
+              dismissSidebarPreview();
+            }}
           >
             <Puzzle size={16} />
             {t("plugins")}
@@ -541,10 +556,9 @@ function WorkspaceApp({
                   className={
                     "chat-select flex items-center gap-[9px] flex-1 min-w-0 pt-[6px] pr-[10px] pb-[6px] pl-[10px] bg-transparent text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_svg]:shrink-0 [&_span]:whitespace-nowrap [&_span]:overflow-hidden [&_span]:text-ellipsis"
                   }
-                  onClick={() => {
-                    onOpenChat(conversation.workspaceId, conversation.id);
-                    if (window.innerWidth < 760) setSidebarOpen(false);
-                  }}
+                  onClick={() =>
+                    onOpenChat(conversation.workspaceId, conversation.id)
+                  }
                 >
                   <span>{conversation.title || t("newChat")}</span>
                 </button>
@@ -557,14 +571,22 @@ function WorkspaceApp({
               </div>
             ))}
           </nav>
-          <SettingsFooter onSettings={() => setSettingsSection("general")} />
-        </aside>
+          <SettingsFooter
+            onSettings={() => {
+              setSettingsSection("general");
+              dismissSidebarPreview();
+            }}
+          />
+        </CollapsibleSidebar>
         <main
           className={
-            "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:var(--content-background)]"
+            "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [container-name:main-pane] [container-type:inline-size] [box-shadow:inset_1px_0_0_var(--border)] [background:var(--content-background)]"
           }
         >
           <BrowserTopbar
+            onExpandSidebar={
+              !sidebarOpen ? () => setSidebarOpen(true) : undefined
+            }
             open={drawer.open}
             onToggle={drawer.show}
             changesSummary={
@@ -579,7 +601,9 @@ function WorkspaceApp({
             }
             onToggleChanges={drawer.showChanges}
             onOverviewOpen={() => void gitChanges.refresh()}
-            workspaceName={workspace.name}
+            onOverviewHeightChange={setOverviewHeight}
+            overviewOpen={overviewOpen}
+            onOverviewOpenChange={onOverviewOpenChange}
             sessionId={chat.currentId}
             isRunning={chat.isRunning}
             title={pluginsOpen ? undefined : currentChatTitle}
@@ -612,18 +636,29 @@ function WorkspaceApp({
               </button>
             </div>
           )}
-          {pluginsOpen ? (
-            <Plugins />
-          ) : (
-            <ChatThread
-              onOpenLink={drawer.addTab}
-              queueActions={chat.queueActions}
-              settings={settings}
-              onSelectModel={selectModel}
-              modelPending={modelPending}
-              ensureThread={chat.ensureThread}
-            />
-          )}
+          <div
+            className={`workspace-chat-content flex flex-1 min-w-0 min-h-0 ${overviewHeight !== null ? "pr-[276px] [@container_main-pane_(max-width:_635px)]:pr-0 [@container_main-pane_(max-width:_635px)]:pt-[var(--overview-space)]" : ""}`}
+            style={
+              overviewHeight === null
+                ? undefined
+                : ({
+                    "--overview-space": `${overviewHeight + 12}px`,
+                  } as CSSProperties)
+            }
+          >
+            {pluginsOpen ? (
+              <Plugins />
+            ) : (
+              <ChatThread
+                onOpenLink={drawer.addTab}
+                queueActions={chat.queueActions}
+                settings={settings}
+                onSelectModel={selectModel}
+                modelPending={modelPending}
+                ensureThread={chat.ensureThread}
+              />
+            )}
+          </div>
         </main>
         <BrowserDrawer
           key={chat.currentId}
@@ -682,11 +717,13 @@ function WorkspaceApp({
           setDeletePending(true);
           setDeleteError("");
           try {
-            if (target.workspaceId === workspace.id) {
-              const item = chat.conversations.find(
-                (entry) => entry.remoteId === target.id,
-              );
-              if (!item) throw new Error("Chat is not available");
+            const item =
+              target.workspaceId === workspace.id
+                ? chat.conversations.find(
+                    (entry) => entry.remoteId === target.id,
+                  )
+                : undefined;
+            if (item) {
               await chat.deleteChat(item.id);
             } else {
               await workspaceApi(
@@ -727,86 +764,35 @@ function SidebarTitlebar() {
   );
 }
 
-function SidebarRail({
-  onExpand,
-  navigation,
-  onNewChat,
-  onSettings,
-  onPlugins,
+function SidebarHeader({
+  expanded,
+  onToggle,
 }: {
-  onExpand: () => void;
-  navigation: ReactNode;
-  onNewChat: () => void;
-  onSettings: () => void;
-  onPlugins?: () => void;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const { t } = useI18n();
   return (
-    <aside
-      className={
-        "sidebar-rail relative flex flex-col items-center gap-[10px] w-[64px] shrink-0 pt-[23px] pr-[8px] pb-[15px] pl-[8px] bg-sidebar [&_.icon-button]:w-[40px] [&_.icon-button]:h-[40px] [&_.icon-button]:rounded-[9px] [&_.rail-settings]:mt-auto [html[data-desktop=macos]_&]:pt-[52px] [html[data-desktop=macos]_&]:w-[var(--desktop-rail-width)] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:fixed [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:inline-flex [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:top-[6px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:left-[84px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:z-[20] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:w-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:h-[36px] [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mt-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mr-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:mb-0 [html[data-desktop=macos]_&_.desktop-sidebar-toggle]:ml-0"
-      }
-      aria-label={t("sidebarActions")}
-    >
+    <>
       <SidebarTitlebar />
-      <button
-        type="button"
-        className={
-          "icon-button items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] desktop-sidebar-toggle hidden"
-        }
-        aria-label={t("expandSidebar")}
-        title={t("expandSidebar")}
-        onClick={onExpand}
-      >
-        <PanelLeftOpen size={18} />
-      </button>
-      <div className="rail-brand mb-[19px] flex items-center justify-center shrink-0 w-[40px] h-[40px]">
+      <div className="brand [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none flex items-center gap-[10px] px-[8px] pb-[27px] [&_strong]:flex [&_strong]:items-center [&_strong]:whitespace-nowrap [&_strong]:text-[23px] [&_strong]:font-semibold [&_strong]:tracking-[-0.8px]">
         <GrimoireMark small />
-      </div>
-      <button
-        type="button"
-        className={
-          "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-        }
-        aria-label={t("newChat")}
-        title={t("newChat")}
-        onClick={onNewChat}
-      >
-        <SquarePen size={19} />
-      </button>
-      {onPlugins && (
+        <strong>Grimoire</strong>
         <button
           type="button"
-          className={
-            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-          }
-          aria-label={t("plugins")}
-          title={t("plugins")}
-          onClick={onPlugins}
+          className="collapse-sidebar icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-text hover:bg-nav-hover hover:text-ink ml-auto [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:z-[20] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:m-0"
+          aria-label={t(expanded ? "collapseSidebar" : "expandSidebar")}
+          title={t(expanded ? "collapseSidebar" : "expandSidebar")}
+          onClick={onToggle}
         >
-          <Puzzle size={19} />
-        </button>
-      )}
-      {navigation}
-      <div
-        className={
-          "rail-footer mt-auto flex flex-col gap-[6px] [&_.icon-button]:relative [&_.update-available:hover]:[background:var(--theme-update-hover,_#783f2d)]"
-        }
-      >
-        <UpdateButton compact />
-        <button
-          type="button"
-          className={
-            "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-accent [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] rail-settings"
-          }
-          aria-label={t("settings")}
-          title={t("settings")}
-          onClick={onSettings}
-        >
-          <Settings2 size={19} />
+          {expanded ? (
+            <PanelLeftClose size={17} />
+          ) : (
+            <PanelLeftOpen size={17} />
+          )}
         </button>
       </div>
-    </aside>
+    </>
   );
 }
 
@@ -817,6 +803,7 @@ function EmptyProjects({
 }) {
   const { t } = useI18n();
   const [openSignal, setOpenSignal] = useState(0);
+  const sidebar = useRef<CollapsibleSidebarHandle>(null);
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 760);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -837,27 +824,8 @@ function EmptyProjects({
   };
   return (
     <div
-      className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:var(--desktop-rail-width,_64px)] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [&_.sidebar]:hidden [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_-_var(--desktop-rail-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
+      className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:0px] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
     >
-      {!sidebarOpen && (
-        <SidebarRail
-          onExpand={() => setSidebarOpen(true)}
-          navigation={
-            <ProjectNavigation
-              onExpand={() => setSidebarOpen(true)}
-              workspaces={[]}
-              chats={[]}
-              onOpenChat={() => {}}
-              onNewChat={add}
-              onDeleteChat={() => {}}
-              onAddProject={add}
-            />
-          }
-          onNewChat={add}
-          onSettings={() => setSettingsOpen(true)}
-          onPlugins={() => setPluginsOpen(true)}
-        />
-      )}
       {sidebarOpen && (
         <button
           className={"sidebar-overlay hidden"}
@@ -865,30 +833,15 @@ function EmptyProjects({
           onClick={() => setSidebarOpen(false)}
         />
       )}
-      <aside
-        className={
-          "sidebar relative flex flex-col w-[264px] shrink-0 bg-sidebar pt-[29px] pr-[18px] pb-[15px] pl-[18px] [html[data-desktop=macos]_&]:pt-[52px] [@media_(max-width:_1000px)]:w-[228px] [@media_(max-width:_1000px)]:pl-[13px] [@media_(max-width:_1000px)]:pr-[13px] [@media_(max-width:_759px)]:fixed [@media_(max-width:_759px)]:left-0 [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[10] [@media_(max-width:_759px)]:w-[250px] [@media_(max-width:_759px)]:[box-shadow:10px_0_40px_var(--theme-shadow,_#372f2810)]"
-        }
+      <CollapsibleSidebar
+        ref={sidebar}
+        expanded={sidebarOpen}
+        onExpandedChange={setSidebarOpen}
       >
-        <SidebarTitlebar />
-        <div
-          className={
-            "brand [html[data-desktop=macos]_&]:[-webkit-app-region:drag] [html[data-desktop=macos]_&]:select-none flex items-center gap-[10px] pt-0 pr-[8px] pb-[27px] pl-[8px] [&_strong]:flex [&_strong]:items-center [&_strong]:whitespace-nowrap [&_strong]:text-[23px] [&_strong]:[font-weight:650] [&_strong]:[letter-spacing:-0.8px] [&_strong_span]:text-[8px] [&_strong_span]:[font-weight:450] [&_strong_span]:[letter-spacing:1px] [&_strong_span]:[border-left:1px_solid_var(--theme-border,_#dbd0c6)] [&_strong_span]:pl-[9px] [&_strong_span]:ml-[9px] [&_strong_span]:[color:var(--theme-muted,_#968372)] [@media_(max-width:_1000px)]:[&_strong_span]:hidden"
-          }
-        >
-          <GrimoireMark small />
-          <strong>Grimoire</strong>
-          <button
-            className={
-              "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)] collapse-sidebar [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:inline-flex [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:z-[20] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:mt-0 [html[data-desktop=macos]_&]:mr-0 [html[data-desktop=macos]_&]:mb-0 [html[data-desktop=macos]_&]:ml-0 ml-auto"
-            }
-            aria-label={t("collapseSidebar")}
-            title={t("collapseSidebar")}
-            onClick={() => setSidebarOpen(false)}
-          >
-            <PanelLeftClose size={17} />
-          </button>
-        </div>
+        <SidebarHeader
+          expanded={sidebarOpen}
+          onToggle={() => setSidebarOpen(!sidebarOpen)}
+        />
         <button
           className={
             "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)]"
@@ -902,7 +855,10 @@ function EmptyProjects({
           className={
             "new-chat-button flex items-center gap-[10px] bg-transparent text-ink rounded-[8px] pt-[10px] pr-[11px] pb-[10px] pl-[11px] text-[13px] text-left [&:hover]:[background:var(--theme-hover,_#ebe4db)] [&_kbd]:ml-auto [&_kbd]:[font-family:inherit] [&_kbd]:text-[15px] [&_kbd]:font-normal [&_kbd]:[color:var(--theme-muted,_#d8cdc3)] plugins-button mt-[2px] [&.selected]:bg-accent-soft"
           }
-          onClick={() => setPluginsOpen(true)}
+          onClick={() => {
+            setPluginsOpen(true);
+            sidebar.current?.dismissPreview();
+          }}
         >
           <Puzzle size={16} />
           {t("plugins")}
@@ -925,14 +881,22 @@ function EmptyProjects({
           collapsed={recentCollapsed}
           onToggle={toggleRecent}
         />
-        <SettingsFooter onSettings={() => setSettingsOpen(true)} />
-      </aside>
+        <SettingsFooter
+          onSettings={() => {
+            setSettingsOpen(true);
+            sidebar.current?.dismissPreview();
+          }}
+        />
+      </CollapsibleSidebar>
       <main
         className={
           "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [box-shadow:inset_1px_0_0_var(--border)] [background:var(--content-background)]"
         }
       >
         <BrowserTopbar
+          onExpandSidebar={
+            !sidebarOpen ? () => setSidebarOpen(true) : undefined
+          }
           open={browserOpen}
           onToggle={() => setBrowserOpen((current) => !current)}
         />

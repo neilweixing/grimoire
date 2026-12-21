@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 import { ChatRowAction } from "./chat-row-action";
+import { compareChatsByActivity } from "./chat-order";
 import type { Workspace, WorkspaceChat } from "./types";
 
 export function ProjectChatList({
@@ -20,9 +21,7 @@ export function ProjectChatList({
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
   const listId = useId();
-  const ordered = [...chats].sort((a, b) =>
-    (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
-  );
+  const ordered = [...chats].sort(compareChatsByActivity);
   const visible = showAll ? ordered : ordered.slice(0, 5);
   return (
     <>

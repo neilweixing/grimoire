@@ -8,8 +8,18 @@ export type CatalogView = {
   getThreads(workspaceId: string): WorkspaceChat[];
   getRunning(workspaceId: string, threadId: string): boolean | undefined;
   getCreatedAt(workspaceId: string, threadId: string): string | undefined;
+  getUpdatedAt(workspaceId: string, threadId: string): string | undefined;
+  getTitle(workspaceId: string, threadId: string): string | undefined;
   subscribe(listener: Listener): () => void;
 };
+
+type RunningEntry = {
+  workspaceId: string;
+  threadId: string;
+};
+
+const threadKey = (workspaceId: string, threadId: string) =>
+  JSON.stringify([workspaceId, threadId]);
 
 /** Owns catalog rows and native-running overlays outside the main App state. */
 export class CatalogStore {
@@ -20,24 +30,48 @@ export class CatalogStore {
   };
   private readonly cache = new Map<string, WorkspaceChat[]>();
   private readonly listeners = new Set<Listener>();
-  private readonly localRunning = new Map<string, boolean>();
+  private readonly localRunning = new Map<string, RunningEntry>();
+  private viewCache?: CatalogView;
 
-  setState(state: CatalogStreamState) {
+  setState(state: CatalogStreamState, options: { snapshot?: boolean } = {}) {
     this.state = state;
+    // A full snapshot (including a reconnect after missed events) is
+    // authoritative for every thread, so stale optimistic overlays are reset.
+    if (options.snapshot) this.localRunning.clear();
+    for (const [key, entry] of [...this.localRunning.entries()]) {
+      const thread = state.threads.find(
+        (candidate) =>
+          candidate.workspaceId === entry.workspaceId &&
+          candidate.id === entry.threadId,
+      );
+      if (!thread || thread.status === "running") this.localRunning.delete(key);
+    }
     this.cache.clear();
     this.emit();
   }
 
   setLocalRunning(workspaceId: string, threadId: string, running: boolean) {
-    const key = `${workspaceId}:${threadId}`;
-    if (this.localRunning.get(key) === running) return;
-    this.localRunning.set(key, running);
+    const key = threadKey(workspaceId, threadId);
+    if (!running) {
+      if (!this.localRunning.delete(key)) return;
+      this.cache.clear();
+      this.emit();
+      return;
+    }
+    if (this.localRunning.has(key)) return;
+    const thread = this.state.threads.find(
+      (entry) => entry.workspaceId === workspaceId && entry.id === threadId,
+    );
+    // The stream already reports this chat as running; no overlay is needed
+    // and adding one could mask a later idle event.
+    if (thread?.status === "running") return;
+    this.localRunning.set(key, { workspaceId, threadId });
     this.cache.clear();
     this.emit();
   }
 
   removeThread(workspaceId: string, threadId: string) {
-    this.localRunning.delete(`${workspaceId}:${threadId}`);
+    this.localRunning.delete(threadKey(workspaceId, threadId));
     this.state = {
       ...this.state,
       threads: this.state.threads.filter(
@@ -58,9 +92,10 @@ export class CatalogStore {
         id: thread.id,
         title: thread.title || "",
         createdAt: thread.createdAt,
+        updatedAt: thread.updatedAt,
         workspaceId,
         running:
-          this.localRunning.get(`${workspaceId}:${thread.id}`) ??
+          this.localRunning.has(threadKey(workspaceId, thread.id)) ||
           thread.status === "running",
       }));
     this.cache.set(workspaceId, rows);
@@ -68,10 +103,10 @@ export class CatalogStore {
   }
 
   view(): CatalogView {
+    if (this.viewCache) return this.viewCache;
     const getThreads = (workspaceId: string) => this.rows(workspaceId);
     const getRunning = (workspaceId: string, threadId: string) => {
-      const local = this.localRunning.get(`${workspaceId}:${threadId}`);
-      if (local !== undefined) return local;
+      if (this.localRunning.has(threadKey(workspaceId, threadId))) return true;
       const thread = this.state.threads.find(
         (entry) => entry.workspaceId === workspaceId && entry.id === threadId,
       );
@@ -81,11 +116,27 @@ export class CatalogStore {
       this.state.threads.find(
         (entry) => entry.workspaceId === workspaceId && entry.id === threadId,
       )?.createdAt;
+    const getUpdatedAt = (workspaceId: string, threadId: string) =>
+      this.state.threads.find(
+        (entry) => entry.workspaceId === workspaceId && entry.id === threadId,
+      )?.updatedAt;
+    const getTitle = (workspaceId: string, threadId: string) =>
+      this.state.threads.find(
+        (entry) => entry.workspaceId === workspaceId && entry.id === threadId,
+      )?.title;
     const subscribe = (listener: () => void) => {
       this.listeners.add(listener);
       return () => this.listeners.delete(listener);
     };
-    return { getThreads, getRunning, getCreatedAt, subscribe };
+    this.viewCache = {
+      getThreads,
+      getRunning,
+      getCreatedAt,
+      getUpdatedAt,
+      getTitle,
+      subscribe,
+    };
+    return this.viewCache;
   }
 
   private emit() {

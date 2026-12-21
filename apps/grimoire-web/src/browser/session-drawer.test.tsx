@@ -151,6 +151,142 @@ it("does not select a tab in the previous desktop session if binding fails", asy
   expect(drawer()).toBeNull();
 });
 
+it("keeps the native browser visible beside Overview and hides it only when their bounds overlap", async () => {
+  HTMLElement.prototype.showPopover = vi.fn();
+  HTMLElement.prototype.hidePopover = vi.fn();
+  let overlapsBrowser = false;
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  const geometry = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("overview-menu"))
+        return new DOMRect(overlapsBrowser ? 920 : 500, 60, 252, 100);
+      return this.classList.contains("browser-viewport")
+        ? new DOMRect(900, 48, 380, 650)
+        : original.call(this);
+    });
+  const command = vi.fn(async (_cmd: BrowserCommand) => ({
+    tabId: "main",
+    url: "https://example.test/",
+    title: "Fixture",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: false,
+    errorCode: "",
+    ignoreCertificateErrors: false,
+  }));
+  window.grimoireDesktop = {
+    browser: { command, onState: () => () => {}, onOpen: () => () => {} },
+  };
+  const bounds = () =>
+    command.mock.calls
+      .map(([cmd]) => cmd)
+      .filter((cmd) => cmd.action === "bounds");
+  try {
+    await renderChat("overview");
+    await click(".browser-toggle");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(bounds().at(-1)?.visible).toBe(true);
+    });
+    const previous = bounds().length;
+    await click(".overview-toggle");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(bounds().length).toBeGreaterThan(previous);
+      expect(bounds().at(-1)?.visible).toBe(true);
+    });
+    expect(container.querySelector(".overview-menu")).not.toBeNull();
+    overlapsBrowser = true;
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(bounds().at(-1)?.visible).toBe(false);
+    });
+  } finally {
+    geometry.mockRestore();
+    await click(".overview-toggle");
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
+  }
+});
+
+it("hides the native browser only while a sidebar project menu overlaps it", async () => {
+  HTMLElement.prototype.showPopover = vi.fn();
+  HTMLElement.prototype.hidePopover = vi.fn();
+  let menuLeft = 100;
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  const geometry = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("browser-viewport"))
+        return new DOMRect(360, 48, 500, 650);
+      if (this.classList.contains("sidebar"))
+        return new DOMRect(0, 0, 264, 800);
+      if (this.classList.contains("project-more-menu"))
+        return new DOMRect(menuLeft, 200, 190, 150);
+      return original.call(this);
+    });
+  const command = vi.fn(async (_cmd: BrowserCommand) => ({
+    tabId: "main",
+    url: "https://example.test/",
+    title: "Fixture",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: false,
+    errorCode: "",
+    ignoreCertificateErrors: false,
+  }));
+  window.grimoireDesktop = {
+    browser: { command, onState: () => () => {}, onOpen: () => () => {} },
+  };
+  const bounds = () =>
+    command.mock.calls
+      .map(([cmd]) => cmd)
+      .filter((cmd) => cmd.action === "bounds");
+  const expectVisible = async (visible: boolean) => {
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(bounds().at(-1)?.visible).toBe(visible);
+    });
+  };
+  try {
+    await renderChat("sidebar-menu");
+    await click(".browser-toggle");
+    await expectVisible(true);
+    await click(".collapse-sidebar");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".sidebar-edge")!.focus(),
+    );
+    await click(".project-actions [aria-haspopup=menu]");
+    expect(document.querySelector(".project-more-menu")).not.toBeNull();
+    await expectVisible(true);
+
+    menuLeft = 240;
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    await expectVisible(false);
+    menuLeft = 100;
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    await expectVisible(true);
+    menuLeft = 240;
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    await expectVisible(false);
+    await click(".project-actions [aria-haspopup=menu]");
+    expect(document.querySelector(".project-more-menu")).toBeNull();
+    await expectVisible(true);
+    await click(".project-actions [aria-haspopup=menu]");
+    await expectVisible(false);
+    await click(".project-actions [aria-haspopup=menu]");
+    await expectVisible(true);
+  } finally {
+    geometry.mockRestore();
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
+  }
+});
+
 it.each([false, true])(
   "restores saved tabs before persisting the layout (link opened during bind: %s)",
   async (openLink) => {

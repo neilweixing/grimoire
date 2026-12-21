@@ -42,11 +42,7 @@ export function applyCatalogEvent(
     return { status: "applied", state: applySnapshot(event) };
   }
   if (event.version <= state.version) return { status: "duplicate", state };
-  if (event.version !== state.version + 1)
-    return {
-      status: "gap",
-      state: { ...state, version: event.version },
-    };
+  if (event.version !== state.version + 1) return { status: "gap", state };
   const threads = [...state.threads];
   const workspaceIds = new Set(state.workspaceIds);
   const upsert = (thread: CatalogThread) => {
@@ -108,10 +104,15 @@ type EventSourceLike = {
   close(): void;
 };
 
+export type CatalogStateUpdate = {
+  /** True for full authoritative snapshots, including reconnect recovery. */
+  snapshot: boolean;
+};
+
 export type CatalogStreamOptions = {
   url?: string;
   createEventSource?: (url: string) => EventSourceLike;
-  onState?: (state: CatalogStreamState) => void;
+  onState?: (state: CatalogStreamState, update: CatalogStateUpdate) => void;
   onError?: (failed: boolean) => void;
   minDelayMs?: number;
   maxDelayMs?: number;
@@ -142,34 +143,45 @@ export function connectCatalogStream(options: CatalogStreamOptions = {}) {
     options.onError?.(value);
   };
 
+  const detach = (target: EventSourceLike) => {
+    target.onopen = null;
+    target.onmessage = null;
+    target.onerror = null;
+    target.close();
+  };
+
   const open = () => {
     if (closed) return;
-    source = create(url);
-    source.onopen = () => {
+    const current = create(url);
+    source = current;
+    current.onopen = () => {
+      if (closed || current !== source) return;
       retryDelay = minDelay;
       setFailed(false);
     };
-    source.onmessage = (message) => {
+    current.onmessage = (message) => {
+      if (closed || current !== source) return;
       const event = parseCatalogEvent(String(message.data));
       if (!event) return;
       if (event.type === "snapshot") {
         state = applySnapshot(event);
-        options.onState?.(state);
+        options.onState?.(state, { snapshot: true });
         return;
       }
       const result = applyCatalogEvent(state, event);
       if (result.status === "applied") {
         state = result.state;
-        options.onState?.(state);
+        options.onState?.(state, { snapshot: false });
       } else if (result.status === "gap") {
         // A missing version means events were lost; rebuild for a new snapshot.
-        source?.close();
+        detach(current);
         source = undefined;
         scheduleReconnect();
       }
     };
-    source.onerror = () => {
-      source?.close();
+    current.onerror = () => {
+      if (closed || current !== source) return;
+      detach(current);
       source = undefined;
       setFailed(true);
       scheduleReconnect();
@@ -192,7 +204,7 @@ export function connectCatalogStream(options: CatalogStreamOptions = {}) {
     close() {
       closed = true;
       if (retryTimer) clearTimeout(retryTimer);
-      source?.close();
+      if (source) detach(source);
       source = undefined;
     },
   };

@@ -27,6 +27,7 @@ export type CatalogOverlay = (
 export class WorkspaceCatalogReader {
   private readonly cache = new Map<string, CatalogThread[]>();
   private readonly pending = new Map<string, Promise<CatalogThread[]>>();
+  private readonly generations = new Map<string, number>();
 
   constructor(
     private readonly resolveWorkspace: (id: string) => CatalogWorkspaceInfo,
@@ -36,10 +37,16 @@ export class WorkspaceCatalogReader {
     if (workspaceId === undefined) {
       this.cache.clear();
       this.pending.clear();
+      for (const [id, generation] of this.generations)
+        this.generations.set(id, generation + 1);
       return;
     }
     this.cache.delete(workspaceId);
     this.pending.delete(workspaceId);
+    this.generations.set(
+      workspaceId,
+      (this.generations.get(workspaceId) ?? 0) + 1,
+    );
   }
 
   async listThreads(
@@ -79,9 +86,12 @@ export class WorkspaceCatalogReader {
     if (hit) return hit;
     const inFlight = this.pending.get(workspaceId);
     if (inFlight) return inFlight;
+    const generation = this.generations.get(workspaceId) ?? 0;
     const task = this.read(workspaceId)
       .then((threads) => {
-        this.cache.set(workspaceId, threads);
+        // A read that started before invalidation must not repopulate cache.
+        if ((this.generations.get(workspaceId) ?? 0) === generation)
+          this.cache.set(workspaceId, threads);
         return threads;
       })
       .finally(() => {

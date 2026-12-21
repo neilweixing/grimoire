@@ -23,6 +23,7 @@ import {
   LoaderCircle,
   PanelRightClose,
   PanelRightOpen,
+  PanelLeftOpen,
   Plus,
   RotateCw,
   Search,
@@ -61,7 +62,10 @@ export function BrowserTopbar({
   changesSummary,
   onToggleChanges,
   onOverviewOpen,
-  workspaceName,
+  onOverviewHeightChange,
+  overviewOpen,
+  onOverviewOpenChange,
+  onExpandSidebar,
   sessionId,
   isRunning = false,
   title,
@@ -71,12 +75,16 @@ export function BrowserTopbar({
   changesSummary?: ChangesSummary;
   onToggleChanges?: () => void;
   onOverviewOpen?: () => void;
-  workspaceName?: string;
+  onOverviewHeightChange?: (height: number | null) => void;
+  overviewOpen?: boolean;
+  onOverviewOpenChange?: (open: boolean) => void;
+  onExpandSidebar?: () => void;
   sessionId?: string;
   isRunning?: boolean;
   title?: string;
 }) {
   const { t } = useI18n();
+  const [localOverviewOpen, setLocalOverviewOpen] = useState(false);
   return (
     <header
       className={
@@ -84,6 +92,17 @@ export function BrowserTopbar({
       }
     >
       <div className="topbar-drag flex flex-1 [align-self:stretch] min-w-0 items-center">
+        {onExpandSidebar && (
+          <button
+            type="button"
+            className="desktop-sidebar-toggle icon-button inline-flex items-center justify-center shrink-0 w-[32px] h-[32px] mr-[10px] rounded-[8px] bg-transparent text-text hover:bg-nav-hover hover:text-ink [-webkit-app-region:no-drag] [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:m-0"
+            aria-label={t("expandSidebar")}
+            title={t("expandSidebar")}
+            onClick={onExpandSidebar}
+          >
+            <PanelLeftOpen size={18} />
+          </button>
+        )}
         {title && (
           <span
             className="session-title min-w-0 truncate text-[14px] leading-[20px] font-medium text-ink"
@@ -96,11 +115,13 @@ export function BrowserTopbar({
       <div className="flex items-center gap-[6px] shrink-0 [-webkit-app-region:no-drag]">
         {onToggleChanges && (
           <OverviewPanel
-            key={sessionId}
-            workspaceName={workspaceName}
+            sessionId={sessionId}
+            open={overviewOpen ?? localOverviewOpen}
+            onOpenChange={onOverviewOpenChange ?? setLocalOverviewOpen}
             isRunning={isRunning}
             changesSummary={changesSummary}
             onOpen={onOverviewOpen}
+            onHeightChange={onOverviewHeightChange}
             onReview={onToggleChanges}
           />
         )}
@@ -213,6 +234,21 @@ export function BrowserDrawer({
   const syncBounds = useCallback(() => {
     if (!bridge) return;
     const box = viewport.current?.getBoundingClientRect();
+    const floatingPanelOverlaps =
+      box &&
+      Array.from(
+        document.querySelectorAll(
+          '.overview-menu, .sidebar[data-floating="true"][data-state="open"], .project-more-menu',
+        ),
+      ).some((element) => {
+        const panel = element.getBoundingClientRect();
+        return (
+          panel.left < box.right &&
+          panel.right > box.left &&
+          panel.top < box.bottom &&
+          panel.bottom > box.top
+        );
+      });
     void bridge
       .command({
         action: "bounds",
@@ -223,9 +259,8 @@ export function BrowserDrawer({
           state.url &&
           !resizing &&
           box?.width &&
-          !document.querySelector(
-            'dialog[open], .overview-menu[data-state="open"]',
-          ),
+          !floatingPanelOverlaps &&
+          !document.querySelector("dialog[open]"),
         ),
         ...(box
           ? {
@@ -244,10 +279,8 @@ export function BrowserDrawer({
   const resizeTo = (value: number) => {
     const sidebar =
       document
-        .querySelector(
-          ".app-shell.sidebar-open .sidebar, .app-shell.sidebar-closed .sidebar-rail",
-        )
-        ?.getBoundingClientRect().width ?? 72;
+        .querySelector(".app-shell.sidebar-open .sidebar")
+        ?.getBoundingClientRect().width ?? 0;
     const chatMinimum =
       Number.parseFloat(
         getComputedStyle(
@@ -356,13 +389,23 @@ export function BrowserDrawer({
     const resize = new ResizeObserver(syncBounds);
     if (viewport.current) resize.observe(viewport.current);
     let scheduled = 0;
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((records) => {
+      if (
+        !records.some(
+          (record) =>
+            record.attributeName !== "style" ||
+            (record.target as Element).matches(
+              '.overview-menu, .sidebar[data-floating="true"], .project-more-menu',
+            ),
+        )
+      )
+        return;
       cancelAnimationFrame(scheduled);
       scheduled = requestAnimationFrame(syncBounds);
     });
     observer.observe(document.body, {
       attributes: true,
-      attributeFilter: ["open"],
+      attributeFilter: ["open", "style", "data-state"],
       subtree: true,
       childList: true,
     });

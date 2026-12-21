@@ -4,6 +4,7 @@ export type WorkspaceChat = {
   title: string;
   workspaceId: string;
   createdAt?: string;
+  updatedAt?: string;
   running?: boolean;
   completed?: boolean;
 };

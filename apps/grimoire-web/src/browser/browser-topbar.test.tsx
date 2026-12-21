@@ -22,6 +22,41 @@ afterEach(async () => {
   container.remove();
   Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
   Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
+  vi.unstubAllGlobals();
+});
+
+it("keeps the overview close to the right edge with a viewport inset when resized", async () => {
+  vi.stubGlobal("innerWidth", 1024);
+  vi.stubGlobal("innerHeight", 700);
+  await act(async () => root.render(topbar()));
+  const trigger =
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!;
+  vi.spyOn(trigger, "getBoundingClientRect").mockImplementation(
+    () =>
+      ({
+        left: 938,
+        right: 970,
+        top: 8,
+        bottom: 40,
+        width: 32,
+        height: 32,
+      }) as DOMRect,
+  );
+  await act(async () => trigger.click());
+  const panel = container.querySelector<HTMLElement>(".overview-menu")!;
+  expect(panel.style.left).toBe("760px");
+  expect(panel.style.top).toBe("48px");
+  expect(panel.style.maxHeight).toBe("640px");
+
+  vi.stubGlobal("innerWidth", 900);
+  await act(async () => window.dispatchEvent(new Event("resize")));
+  expect(panel.style.left).toBe("636px");
+
+  vi.stubGlobal("innerWidth", 240);
+  vi.stubGlobal("innerHeight", 90);
+  await act(async () => window.dispatchEvent(new Event("resize")));
+  expect(panel.style.left).toBe("12px");
+  expect(panel.style.maxHeight).toBe("30px");
 });
 
 const topbar = (title?: string) => (
@@ -41,6 +76,27 @@ it("shows the current session title in the leading topbar area", async () => {
   expect(label?.getAttribute("title")).toBe("Investigate build failure");
   expect(container.querySelector(".topbar-drag")?.contains(label!)).toBe(true);
   expect(container.querySelector(".overview-toggle")).not.toBeNull();
+});
+
+it("retains an expand button when the sidebar is hidden", async () => {
+  const onExpand = vi.fn();
+  await act(async () =>
+    root.render(
+      <BrowserTopbar
+        open={false}
+        onToggle={() => {}}
+        onExpandSidebar={onExpand}
+      />,
+    ),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(".desktop-sidebar-toggle")!
+      .click(),
+  );
+  expect(onExpand).toHaveBeenCalledOnce();
+  await act(async () => root.render(topbar()));
+  expect(container.querySelector(".desktop-sidebar-toggle")).toBeNull();
 });
 
 it("updates the title when the active session changes or has none yet", async () => {
@@ -64,7 +120,6 @@ it("opens once when execution starts without moving focus and respects dismissal
         onToggle={() => {}}
         onToggleChanges={() => {}}
         onOverviewOpen={onOpen}
-        workspaceName="Grimoire"
         sessionId={sessionId}
         isRunning={isRunning}
       />
@@ -75,15 +130,17 @@ it("opens once when execution starts without moving focus and respects dismissal
   input.focus();
   expect(container.querySelector(".overview-menu")).toBeNull();
   await act(async () => root.render(render(true)));
-  expect(container.querySelector(".overview-menu")?.textContent).toContain(
-    "Grimoire",
-  );
+  expect(container.querySelector(".overview-review-item")).not.toBeNull();
   expect(document.activeElement).toBe(input);
   expect(onOpen).toHaveBeenCalledTimes(1);
 
   await act(async () => {
     input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   });
+  expect(container.querySelector(".overview-menu")).not.toBeNull();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!.click(),
+  );
   expect(container.querySelector(".overview-menu")).toBeNull();
   await act(async () => root.render(render(true)));
   expect(container.querySelector(".overview-menu")).toBeNull();
@@ -93,15 +150,17 @@ it("opens once when execution starts without moving focus and respects dismissal
   expect(onOpen).toHaveBeenCalledTimes(2);
 
   await act(async () => root.render(render(false, "second")));
-  expect(container.querySelector(".overview-menu")).toBeNull();
+  expect(container.querySelector(".overview-menu")).not.toBeNull();
   await act(async () => root.render(render(true, "third")));
   expect(container.querySelector(".overview-menu")).not.toBeNull();
-  expect(onOpen).toHaveBeenCalledTimes(3);
+  expect(onOpen).toHaveBeenCalledTimes(2);
   await act(async () => root.render(render(false, "third")));
   expect(container.querySelector(".overview-menu")).not.toBeNull();
 });
 
-it("preserves outside focus on automatic Escape dismissal and restores the trigger after keyboard navigation", async () => {
+it("closes only through the overview button while keeping focus changes, Escape and Review usable", async () => {
+  const onReview = vi.fn();
+  const onHeightChange = vi.fn();
   await act(async () =>
     root.render(
       <>
@@ -109,7 +168,8 @@ it("preserves outside focus on automatic Escape dismissal and restores the trigg
         <BrowserTopbar
           open={false}
           onToggle={() => {}}
-          onToggleChanges={() => {}}
+          onToggleChanges={onReview}
+          onOverviewHeightChange={onHeightChange}
         />
       </>,
     ),
@@ -124,34 +184,27 @@ it("preserves outside focus on automatic Escape dismissal and restores the trigg
   expect(document.activeElement).toBe(
     container.querySelector(".overview-review-item"),
   );
-  await act(async () =>
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
-    ),
-  );
-  expect(container.querySelector(".overview-menu")).toBeNull();
-  expect(document.activeElement).toBe(trigger);
-
   const input = container.querySelector("input")!;
-  input.focus();
-  await act(async () =>
-    root.render(
-      <>
-        <input />
-        <BrowserTopbar
-          open={false}
-          onToggle={() => {}}
-          onToggleChanges={() => {}}
-          isRunning
-        />
-      </>,
-    ),
-  );
+  await act(async () => {
+    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    input.focus();
+  });
+  expect(container.querySelector(".overview-menu")).not.toBeNull();
   await act(async () =>
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
     ),
   );
-  expect(container.querySelector(".overview-menu")).toBeNull();
+  expect(container.querySelector(".overview-menu")).not.toBeNull();
   expect(document.activeElement).toBe(input);
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(".overview-review-item")!
+      .click(),
+  );
+  expect(onReview).toHaveBeenCalledOnce();
+  expect(container.querySelector(".overview-menu")).not.toBeNull();
+  await act(async () => trigger.click());
+  expect(container.querySelector(".overview-menu")).toBeNull();
+  expect(onHeightChange).toHaveBeenLastCalledWith(null);
 });

@@ -42,6 +42,7 @@ export function ProjectActions({
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         setMenu(undefined);
         trigger.current?.focus();
       }
@@ -184,7 +185,7 @@ export function ProjectActions({
               </p>
             )}
           </div>,
-          document.body,
+          trigger.current?.closest(":popover-open") ?? document.body,
         )}
       <dialog
         className={

@@ -318,6 +318,7 @@ export class WorkspaceRegistry {
         onCatalogStateChanged: () => {
           this.catalog.invalidate(id);
           this.hub.notify(id);
+          this.enforceHostBudget();
         },
         hostIdleTtlMs: this.options.hostIdleTtlMs,
         onHostIdle: () => this.enforceHostBudget(),
@@ -336,7 +337,9 @@ export class WorkspaceRegistry {
     ) => supervisor.overlayCatalog(threads);
   }
   async catalogSnapshot() {
-    const ids = this.entries.map((entry) => entry.id);
+    const ids = this.entries
+      .map((entry) => entry.id)
+      .filter((id) => !this.removing.has(id));
     return this.catalog.snapshot(ids, (id) => this.overlayFor(id));
   }
   async listThreads(id: string, input: { includeArchived?: boolean } = {}) {
