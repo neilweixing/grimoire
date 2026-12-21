@@ -14,6 +14,7 @@ import type { PiHostUiResponse } from "@assistant-ui/react-pi";
 import { chatHistory } from "./chat-history.js";
 import { PiService } from "./pi-service.js";
 import { PolicyError, SkillSelectionError } from "../execution/policy-error.js";
+import type { CatalogThread } from "../workspaces/catalog-reader.js";
 
 const identifier = z.string().uuid();
 const inputSchema = z
@@ -26,9 +27,19 @@ const inputSchema = z
   })
   .strict();
 
-export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
-  const service = (c: Context) =>
-    resolveService(c.req.header("x-grimoire-workspace"));
+export function piRoutes(
+  resolveService: (workspaceId?: string) => PiService,
+  catalog?: {
+    listThreads(
+      workspaceId: string,
+      input: { includeArchived?: boolean },
+    ): Promise<CatalogThread[]>;
+    workspacePath(workspaceId: string): string;
+  },
+) {
+  const workspaceId = (c: Context) =>
+    c.req.header("x-grimoire-workspace") || "default";
+  const service = (c: Context) => resolveService(workspaceId(c));
   const app = new Hono();
   app.onError((error, c) => {
     if (error instanceof z.ZodError || error instanceof SyntaxError)
@@ -101,14 +112,17 @@ export function piRoutes(resolveService: (workspaceId?: string) => PiService) {
   });
   app.get("/threads", async (c) => {
     const requested = c.req.query("workspacePath");
+    const includeArchived = c.req.query("includeArchived") === "true";
+    if (catalog) {
+      const id = workspaceId(c);
+      if (requested && requested !== catalog.workspacePath(id))
+        throw new PolicyError("Workspace is configured by the server.");
+      return c.json(await catalog.listThreads(id, { includeArchived }));
+    }
     if (requested && requested !== service(c).workspace)
       throw new PolicyError("Workspace is configured by the server.");
     return c.json(
-      await (
-        await service(c).supervisor()
-      ).listThreads({
-        includeArchived: c.req.query("includeArchived") === "true",
-      }),
+      await (await service(c).supervisor()).listThreads({ includeArchived }),
     );
   });
   app.post("/threads", async (c) => {

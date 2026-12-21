@@ -2,6 +2,7 @@ import { PiThreadSupervisor } from "@assistant-ui/react-pi/node";
 import type {
   PiClientEvent,
   PiSendMessageInput,
+  PiThreadMetadata,
   PiThreadSnapshot,
 } from "@assistant-ui/react-pi";
 import type { QueueInsertResult, ThinkingLevel } from "@grimoire/core";
@@ -69,6 +70,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       checkpoint?: boolean,
     ) => void,
     private readonly onCreateThread?: (id: string) => void,
+    private readonly onCatalogChanged?: () => void,
   ) {
     super(hostOptions);
   }
@@ -273,6 +275,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         waitingSends: new Set<WaitingSend>(),
       };
       this.hosts.set(snapshot.metadata.id, host);
+      this.onCatalogChanged?.();
       if (input?.initialMessage) {
         await this.sendMessage(snapshot.metadata.id, input.initialMessage);
         return this.getThread(snapshot.metadata.id);
@@ -314,6 +317,37 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     } finally {
       await catalog.dispose();
     }
+  }
+  /** Merge live host status and archived state into catalog entries without creating hosts. */
+  async overlayCatalog<
+    T extends {
+      id: string;
+      status: PiThreadMetadata["status"];
+      archived?: boolean;
+    },
+  >(threads: T[]): Promise<T[]> {
+    return Promise.all(
+      threads.map(async (thread) => {
+        const host = this.hosts.get(thread.id);
+        let status = thread.status;
+        if (host) {
+          try {
+            status = this.snapshot(
+              thread.id,
+              host,
+              await host.native.getThread(thread.id),
+            ).metadata.status;
+          } catch {
+            // A concurrently deleted session simply keeps its catalog status.
+          }
+        }
+        return {
+          ...thread,
+          status,
+          archived: this.archivedThreads.has(thread.id),
+        };
+      }),
+    );
   }
   override async getThread(threadId: string): Promise<PiThreadSnapshot> {
     const host = this.host(threadId);
@@ -547,7 +581,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
             waiting.controller.signal.removeEventListener("abort", abort);
           }
         }
-        return this.sendInput(
+        const sent = await this.sendInput(
           threadId,
           host,
           input,
@@ -556,6 +590,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           () => host.waitingSends.delete(waiting),
           waiting.controller,
         );
+        if (sent) this.onCatalogChanged?.();
+        return sent;
       });
     } finally {
       host.waitingSends.delete(waiting);
@@ -596,6 +632,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           revision,
         );
         if (!sent) return { status: "failed", recovered: original };
+        this.onCatalogChanged?.();
         return { status: interrupt ? "interrupted" : "queued" };
       } catch {
         return { status: "failed", recovered: original };
@@ -850,6 +887,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   }
   override async renameThread(threadId: string, title: string) {
     await this.host(threadId).native.renameThread(threadId, title);
+    this.onCatalogChanged?.();
   }
   override async archiveThread(threadId: string) {
     const archived = this.archivedThreads.has(threadId);
@@ -857,6 +895,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     try {
       await this.cancelRun(threadId);
       await this.host(threadId).native.archiveThread(threadId);
+      this.onCatalogChanged?.();
     } catch (error) {
       if (!archived) this.archivedThreads.delete(threadId);
       throw error;
@@ -866,6 +905,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     const archived = this.archivedThreads.delete(threadId);
     try {
       await this.host(threadId).native.unarchiveThread(threadId);
+      this.onCatalogChanged?.();
     } catch (error) {
       if (archived) this.archivedThreads.add(threadId);
       throw error;
@@ -886,6 +926,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     this.hosts.delete(threadId);
     this.archivedThreads.delete(threadId);
     this.sources.clear(threadId);
+    this.onCatalogChanged?.();
   }
   override async respondToHostUiRequest(
     threadId: string,

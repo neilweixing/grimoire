@@ -182,7 +182,13 @@ export function createApp(
   });
   app.route(
     "/api/pi",
-    piRoutes((id) => workspaces().service(id)),
+    piRoutes((id) => workspaces().service(id), {
+      listThreads: (id, input) => workspaces().listThreads(id, input),
+      workspacePath: (id) => workspaces().workspacePath(id),
+    }),
+  );
+  app.get("/api/pi/catalog", async (c) =>
+    c.json(await workspaces().catalogSnapshot()),
   );
   app.get("/api/integrations", async (c) =>
     c.json(await workspaces().integrationSnapshot()),
