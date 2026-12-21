@@ -4,7 +4,6 @@ import {
   useId,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 import { FileDiff, FileText } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
@@ -12,33 +11,45 @@ import { menuItemClassName, menuSurfaceClassName } from "../shared/ui/menu";
 import type { ChangesSummary } from "./browser-drawer";
 
 export function OverviewPanel({
-  workspaceName,
+  sessionId,
+  open,
+  onOpenChange,
   isRunning,
   changesSummary,
   onOpen,
+  onHeightChange,
   onReview,
 }: {
-  workspaceName?: string;
+  sessionId?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   isRunning: boolean;
   changesSummary?: ChangesSummary;
   onOpen?: () => void;
+  onHeightChange?: (height: number | null) => void;
   onReview: () => void;
 }) {
   const { t } = useI18n();
   const id = useId();
-  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const review = useRef<HTMLButtonElement>(null);
   const focusOnOpen = useRef(false);
-  const wasRunning = useRef(false);
-  const [open, setOpen] = useState(false);
+  const previousRun = useRef({ sessionId, running: false });
   const refresh = useEffectEvent(() => onOpen?.());
+  const reportHeight = useEffectEvent((height: number | null) =>
+    onHeightChange?.(height),
+  );
 
   useEffect(() => {
-    if (isRunning && !wasRunning.current) setOpen(true);
-    wasRunning.current = isRunning;
-  }, [isRunning]);
+    if (
+      isRunning &&
+      (!previousRun.current.running ||
+        previousRun.current.sessionId !== sessionId)
+    )
+      onOpenChange(true);
+    previousRun.current = { sessionId, running: isRunning };
+  }, [isRunning, sessionId, onOpenChange]);
   useEffect(() => {
     if (open) refresh();
   }, [open]);
@@ -46,56 +57,46 @@ export function OverviewPanel({
   useLayoutEffect(() => {
     if (!open || !panel.current || !trigger.current) return;
     const element = panel.current;
+    const host = trigger.current.closest("main");
     const place = () => {
-      const anchor = trigger.current!;
-      const top = Math.min(
-        anchor.closest("header")!.getBoundingClientRect().bottom,
-        window.innerHeight,
+      const anchor = trigger.current!.getBoundingClientRect();
+      const inset = 12;
+      const width = Math.min(252, window.innerWidth - inset * 2);
+      const right = Math.min(
+        window.innerWidth,
+        host?.getBoundingClientRect().right ?? window.innerWidth,
       );
+      const left = Math.max(inset, right - width - inset);
+      const top = Math.max(
+        inset,
+        Math.min(anchor.bottom + 8, window.innerHeight - inset),
+      );
+      element.style.left = `${left}px`;
       element.style.top = `${top}px`;
-      element.style.maxHeight = `${window.innerHeight - top}px`;
+      element.style.maxHeight = `${Math.max(0, window.innerHeight - top - inset)}px`;
+      if (element.matches(":popover-open"))
+        reportHeight(element.getBoundingClientRect().height);
     };
     place();
     element.showPopover();
+    reportHeight(element.getBoundingClientRect().height);
     if (focusOnOpen.current) {
       review.current?.focus({ preventScroll: true });
       focusOnOpen.current = false;
     }
     window.addEventListener("resize", place);
+    const observer = new ResizeObserver(place);
+    if (host) observer.observe(host);
     return () => {
       if (element.isConnected) element.hidePopover();
+      reportHeight(null);
       window.removeEventListener("resize", place);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      // Let a later dialog or menu handle its own Escape first.
-      if (
-        document.querySelector('dialog[open], [role="menu"][data-state="open"]')
-      )
-        return;
-      event.preventDefault();
-      setOpen(false);
-      if (root.current?.contains(document.activeElement))
-        trigger.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener("pointerdown", outside);
-    window.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      window.removeEventListener("keydown", escape);
+      observer.disconnect();
     };
   }, [open]);
 
   return (
     <div
-      ref={root}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -103,16 +104,9 @@ export function OverviewPanel({
           if (open) review.current?.focus({ preventScroll: true });
           else {
             focusOnOpen.current = true;
-            setOpen(true);
+            onOpenChange(true);
           }
         }
-      }}
-      onBlur={(event) => {
-        if (
-          event.relatedTarget &&
-          !event.currentTarget.contains(event.relatedTarget as Node)
-        )
-          setOpen(false);
       }}
     >
       <button
@@ -126,7 +120,7 @@ export function OverviewPanel({
         aria-controls={open ? id : undefined}
         onClick={(event) => {
           focusOnOpen.current = !open && event.detail === 0;
-          setOpen(!open);
+          onOpenChange(!open);
         }}
       >
         <FileText size={17} />
@@ -139,18 +133,8 @@ export function OverviewPanel({
           role="dialog"
           aria-label={t("workspaceOverview")}
           data-state="open"
-          className={`overview-menu fixed inset-auto right-0 m-0 box-border w-[252px] max-w-[100vw] rounded-r-none [&:popover-open]:flex flex-col [&::backdrop]:bg-transparent ${menuSurfaceClassName}`}
+          className={`overview-menu fixed inset-auto m-0 box-border w-[252px] max-w-[calc(100vw_-_24px)] [&:popover-open]:flex flex-col [&::backdrop]:bg-transparent ${menuSurfaceClassName}`}
         >
-          {workspaceName && (
-            <div className="shrink-0 px-[10px] py-[6px]">
-              <span
-                className="block truncate text-[13px] leading-[20px] font-medium text-ink"
-                title={workspaceName}
-              >
-                {workspaceName}
-              </span>
-            </div>
-          )}
           <div className="shrink-0 px-[10px] py-[6px] text-[12px] leading-[18px] font-medium text-muted">
             {t("workspaceOverview")}
           </div>
@@ -158,11 +142,7 @@ export function OverviewPanel({
             ref={review}
             type="button"
             className={`overview-review-item gap-[8px] hover:bg-accent-soft ${menuItemClassName}`}
-            onClick={() => {
-              setOpen(false);
-              trigger.current?.focus({ preventScroll: true });
-              onReview();
-            }}
+            onClick={onReview}
           >
             <FileDiff size={16} className="text-muted" />
             <span className="text-[13px] leading-[20px] text-ink">

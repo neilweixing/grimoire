@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -223,3 +224,79 @@ it("does not emit events while idle", async () => {
   expect(frames).toHaveLength(1);
   expect(frames[0]).toMatch(/^data: \{"type":"snapshot"/);
 }, 10_000);
+
+it("includes historical sessions in the first snapshot after a cold start", async () => {
+  const workspaces = await app
+    .request("/api/pi/workspaces")
+    .then((response) => response.json());
+  const first = workspaces[0];
+  const nested = join(
+    directory,
+    "data",
+    "workspaces",
+    first.id,
+    "agent",
+    "sessions",
+    "legacy-subfolder",
+  );
+  mkdirSync(nested, { recursive: true });
+  const legacyId = randomUUID();
+  writeFileSync(
+    join(nested, `2026-01-01T00-00-00-000Z_${legacyId}.jsonl`),
+    [
+      {
+        type: "session",
+        version: 3,
+        id: legacyId,
+        timestamp: new Date().toISOString(),
+        cwd: first.path,
+      },
+      {
+        type: "message",
+        id: randomUUID(),
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "Historical chat" }],
+          timestamp: Date.now(),
+        },
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n") + "\n",
+  );
+  // A fresh app/hub has never flushed; the first subscription must read disk.
+  const cold = createApp(settings, {
+    dataDir: join(directory, "data"),
+    workspace: join(directory, "project-a"),
+    globalSkillRoot: join(directory, "global"),
+    systemSkillRoot: join(directory, "system"),
+  });
+  try {
+    const response = await cold.request("/api/pi/catalog/events");
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("\n\n")) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    await reader.cancel().catch(() => undefined);
+    const data = text
+      .split("\n")
+      .find((line) => line.startsWith("data: "))!
+      .slice("data: ".length);
+    const snapshot = JSON.parse(data);
+    expect(snapshot.type).toBe("snapshot");
+    expect(
+      snapshot.threads.some(
+        (thread: { id: string; title: string }) =>
+          thread.id === legacyId && thread.title === "Historical chat",
+      ),
+    ).toBe(true);
+  } finally {
+    await cold.dispose();
+  }
+});

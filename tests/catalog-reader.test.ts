@@ -5,7 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../apps/grimoire-agent/src/app";
 import { SettingsStore } from "../apps/grimoire-agent/src/providers/settings";
 import { WorkspaceRegistry } from "../apps/grimoire-agent/src/workspaces/workspaces";
-import { sessionDirectory } from "../apps/grimoire-agent/src/workspaces/catalog-reader";
+import {
+  sessionDirectory,
+  WorkspaceCatalogReader,
+} from "../apps/grimoire-agent/src/workspaces/catalog-reader";
 import { createRequire } from "node:module";
 
 const requireAgent = createRequire(
@@ -332,4 +335,55 @@ it("does not instantiate PiService when listing threads through the catalog", as
   } finally {
     await app.dispose();
   }
+});
+
+it("prevents an invalidated read from repopulating the cache", async () => {
+  const reader = new WorkspaceCatalogReader(() => ({
+    id: "ws",
+    path: "/tmp/ws",
+    workspaceDataDir: "/tmp/ws-data",
+  }));
+  let resolveFirst!: (threads: any[]) => void;
+  const first = new Promise<any[]>((resolve) => {
+    resolveFirst = resolve;
+  });
+  let reads = 0;
+  (reader as any).read = () => {
+    reads++;
+    if (reads === 1) return first;
+    return Promise.resolve([
+      {
+        id: "new",
+        workspaceId: "ws",
+        title: "Fresh",
+        status: "idle",
+        archived: false,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        messageCount: 1,
+        sessionFile: "/new.jsonl",
+      },
+    ]);
+  };
+  const staleRead = reader.listThreads("ws");
+  await Promise.resolve();
+  reader.invalidate("ws");
+  const fresh = await reader.listThreads("ws");
+  expect(fresh.map((entry) => entry.id)).toEqual(["new"]);
+  resolveFirst([
+    {
+      id: "old",
+      workspaceId: "ws",
+      title: "Stale",
+      status: "idle",
+      archived: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      messageCount: 1,
+      sessionFile: "/old.jsonl",
+    },
+  ]);
+  await staleRead;
+  const after = await reader.listThreads("ws");
+  expect(after.map((entry) => entry.id)).toEqual(["new"]);
 });

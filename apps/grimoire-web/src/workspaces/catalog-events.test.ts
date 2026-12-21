@@ -102,6 +102,7 @@ describe("catalog event reducer", () => {
       thread: thread("three"),
     });
     expect(gap.status).toBe("gap");
+    expect(gap.state).toBe(start.state);
   });
 
   it("recovers from a reconnect with a fresh snapshot", () => {
@@ -202,6 +203,83 @@ describe("catalog stream client", () => {
     expect(first.close).toHaveBeenCalled();
     vi.advanceTimersByTime(10);
     expect(created).toHaveLength(2);
+    stream.close();
+    vi.useRealTimers();
+  });
+
+  it("marks authoritative snapshots separately from incremental updates", () => {
+    const created: Array<{
+      onmessage: ((event: { data: string }) => void) | null;
+      onerror: (() => void) | null;
+      onopen: (() => void) | null;
+      close: () => void;
+    }> = [];
+    const updates: boolean[] = [];
+    connectCatalogStream({
+      createEventSource: () => {
+        const source = {
+          onmessage: null,
+          onerror: null,
+          onopen: null,
+          close: vi.fn(),
+        };
+        created.push(source);
+        return source;
+      },
+      onState: (_state, update) => updates.push(update.snapshot),
+    });
+    const source = created[0]!;
+    source.onmessage?.({ data: JSON.stringify(snapshot(1, [])) });
+    source.onmessage?.({
+      data: JSON.stringify({
+        type: "thread-upserted",
+        version: 2,
+        thread: thread("two"),
+      }),
+    });
+    source.onmessage?.({ data: JSON.stringify(snapshot(9, [thread("ten")])) });
+    expect(updates).toEqual([true, false, true]);
+  });
+
+  it("ignores late callbacks from a superseded EventSource", () => {
+    vi.useFakeTimers();
+    const created: Array<{
+      onmessage: ((event: { data: string }) => void) | null;
+      onerror: (() => void) | null;
+      onopen: (() => void) | null;
+      close: () => void;
+    }> = [];
+    const states: CatalogStreamState[] = [];
+    const stream = connectCatalogStream({
+      createEventSource: () => {
+        const source = {
+          onmessage: null,
+          onerror: null,
+          onopen: null,
+          close: vi.fn(),
+        };
+        created.push(source);
+        return source;
+      },
+      onState: (state) => states.push(state),
+      minDelayMs: 10,
+      maxDelayMs: 10,
+    });
+    const first = created[0]!;
+    first.onerror?.();
+    vi.advanceTimersByTime(10);
+    expect(created).toHaveLength(2);
+    const staleMessage = first.onmessage;
+    const staleError = first.onerror;
+    const second = created[1]!;
+    // Late callbacks from the replaced EventSource must not affect state.
+    staleMessage?.({ data: JSON.stringify(snapshot(1, [thread("stale")])) });
+    staleError?.();
+    expect(states).toHaveLength(0);
+    expect(created).toHaveLength(2);
+    second.onopen?.();
+    second.onmessage?.({ data: JSON.stringify(snapshot(2, [thread("two")])) });
+    expect(states.at(-1)?.version).toBe(2);
     stream.close();
     vi.useRealTimers();
   });

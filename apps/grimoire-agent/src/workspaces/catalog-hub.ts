@@ -39,6 +39,9 @@ export class CatalogHub {
   private readonly listeners = new Set<(event: CatalogEvent) => void>();
   private pending?: Promise<void>;
   private pendingIds = new Set<string>();
+  // A fresh hub has not read the on-disk catalog yet; the first flush must load
+  // existing history instead of returning an empty snapshot.
+  private dirty = true;
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly provider: CatalogProvider) {}
@@ -68,6 +71,7 @@ export class CatalogHub {
 
   notify(workspaceId?: string) {
     if (workspaceId) this.pendingIds.add(workspaceId);
+    else this.dirty = true;
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -82,22 +86,36 @@ export class CatalogHub {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
-    if (this.pending) {
+    while (this.pending) {
       await this.pending;
-      if (!this.pendingIds.size) return;
+      if (this.timer) {
+        clearTimeout(this.timer);
+        this.timer = undefined;
+      }
     }
+    if (!this.pendingIds.size && !this.dirty) return;
     const run = (async () => {
       for (;;) {
         const ids = [...this.pendingIds];
+        const full = this.dirty;
         this.pendingIds.clear();
-        await this.apply(ids);
-        if (!this.pendingIds.size) return;
+        this.dirty = false;
+        if (!ids.length && !full) return;
+        try {
+          await this.apply(ids);
+        } catch (error) {
+          // Keep the failed refresh pending so the next flush/reconnect retries.
+          this.dirty = true;
+          for (const id of ids) this.pendingIds.add(id);
+          throw error;
+        }
+        if (!this.pendingIds.size && !this.dirty) return;
       }
     })();
-    this.pending = run.finally(() => {
+    const tracked = run.finally(() => {
       if (this.pending === tracked) this.pending = undefined;
     });
-    const tracked = this.pending;
+    this.pending = tracked;
     await tracked;
   }
 

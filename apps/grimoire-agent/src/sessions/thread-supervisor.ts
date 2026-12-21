@@ -95,6 +95,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   private evictedTotal = 0;
   private readonly hostIdleTtlMs: number;
   private sweepTimer?: ReturnType<typeof setTimeout>;
+  private disposed = false;
   constructor(
     private readonly hostOptions: Options,
     private readonly sources: InputSources,
@@ -113,17 +114,20 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   }
   /** Read-only counters used by diagnostics and lifecycle baseline checks. */
   hostMetrics() {
+    const live = [...this.hosts.values()].filter(
+      (host) => host.state !== "evicting" && host.state !== "disposed",
+    );
     return {
-      liveHosts: this.hosts.size,
+      liveHosts: live.length,
       archivedHosts: this.archivedThreads.size,
-      subscribedHosts: [...this.hosts.values()].filter(
-        (host) => host.subscriptions.size > 0,
-      ).length,
+      subscribedHosts: live.filter((host) => host.subscriptions.size > 0)
+        .length,
       evictedHostsTotal: this.evictedTotal,
     };
   }
   private evictable(threadId: string, host: ThreadHost) {
-    if (host.state !== "idle" || host.activeOps !== 0) return false;
+    if (this.disposed || host.state !== "idle" || host.activeOps !== 0)
+      return false;
     if (host.recoveredQueue !== undefined) return false;
     if (
       host.subscriptions.size ||
@@ -167,7 +171,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   /** Evict least-recently-used idle hosts beyond the given count. */
   async enforceHostLimit(limit: number): Promise<number> {
     let evicted = 0;
-    let live = this.hosts.size;
+    let live = this.hostMetrics().liveHosts;
     for (const { threadId } of this.evictableHosts(0, true)) {
       if (live <= limit) break;
       if (await this.evictHost(threadId)) {
@@ -182,6 +186,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     const host = this.hosts.get(threadId);
     if (!host || !this.evictable(threadId, host)) return false;
     host.state = "evicting";
+    let teardown = false;
     const run = (async () => {
       let snapshot: PiThreadSnapshot;
       try {
@@ -210,6 +215,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         return false;
       }
       const assistantError = assistantTerminalError(snapshot);
+      teardown = true;
       this.checkpointAndDetach(threadId, true);
       host.stopObserving?.();
       host.stopObserving = undefined;
@@ -244,7 +250,12 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     try {
       return await run;
     } catch {
-      host.state = "idle";
+      if (teardown) {
+        host.state = "disposed";
+        if (this.hosts.get(threadId) === host) this.hosts.delete(threadId);
+      } else {
+        host.state = "idle";
+      }
       return false;
     } finally {
       host.evicting = undefined;
@@ -259,10 +270,17 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       clearTimeout(this.sweepTimer);
       this.sweepTimer = undefined;
     }
+    // Idle hosts that have not reached the TTL yet still need a future sweep.
+    if (!this.disposed && this.hosts.size > 0) this.scheduleSweep();
     return evicted;
   }
   private scheduleSweep() {
-    if (!Number.isFinite(this.hostIdleTtlMs) || this.sweepTimer) return;
+    if (
+      this.disposed ||
+      !Number.isFinite(this.hostIdleTtlMs) ||
+      this.sweepTimer
+    )
+      return;
     const delay = Math.max(
       1_000,
       Math.min(this.hostIdleTtlMs || 1_000, 60_000),
@@ -274,7 +292,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     this.sweepTimer.unref?.();
   }
   private markIdle(host: ThreadHost) {
-    if (host.activeOps !== 0 || host.state !== "active") return;
+    if (this.disposed || host.activeOps !== 0 || host.state !== "active")
+      return;
     host.state = "idle";
     host.idleSince = Date.now();
     this.scheduleSweep();
@@ -457,11 +476,13 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
   ) {
     const lease = this.createNative();
     const { native } = lease;
+    let createdId: string | undefined;
     try {
       const snapshot = await native.createThread({
         ...input,
         initialMessage: undefined,
       });
+      createdId = snapshot.metadata.id;
       this.onCreateThread?.(snapshot.metadata.id);
       const host: ThreadHost = {
         ...lease,
@@ -491,6 +512,10 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       }
       return this.snapshot(snapshot.metadata.id, host, snapshot);
     } catch (error) {
+      if (createdId && this.hosts.get(createdId)?.native === native) {
+        this.hosts.delete(createdId);
+        this.onCatalogChanged?.();
+      }
       lease.retire();
       await lease.dispose();
       throw error;
@@ -610,8 +635,12 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           event.type === "agent_settled"
         )
           host.retryPending = false;
-        if (event.type === "agent_start" || event.type === "agent_end")
+        if (event.type === "agent_start") {
+          host.lastKnownStatus = "running";
           this.onCatalogStateChanged?.();
+        } else if (event.type === "agent_end" && event.willRetry) {
+          host.lastKnownStatus = "running";
+        }
         if (event.type === "queue_update")
           this.sources.acceptQueued(threadId, event);
         if (event.type === "tool_execution_start")
@@ -627,6 +656,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
         else if (event.type === "agent_settled") {
           this.finishSettlement(host);
           this.publishSettledError(threadId, host);
+          host.lastKnownStatus = host.retryPending ? "running" : "idle";
+          this.onCatalogStateChanged?.();
         }
       },
       { includeSnapshot: false },
@@ -1220,6 +1251,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     });
   }
   override async dispose() {
+    this.disposed = true;
     if (this.sweepTimer) {
       clearTimeout(this.sweepTimer);
       this.sweepTimer = undefined;

@@ -57,6 +57,48 @@ describe("catalog store", () => {
     expect(view.getCreatedAt("a", "one")).toBe("2026-01-01T00:00:00.000Z");
   });
 
+  it("clears a local running overlay once the stream observes running then idle", () => {
+    const store = new CatalogStore();
+    store.setState(state());
+    store.setLocalRunning("a", "one", true);
+    expect(store.view().getRunning("a", "one")).toBe(true);
+    store.setState(
+      state({
+        version: 4,
+        threads: state().threads.map((thread) =>
+          thread.id === "one" ? { ...thread, status: "idle" } : thread,
+        ),
+      }),
+    );
+    // Lagging idle snapshots must not clear an optimistic local run.
+    expect(store.view().getRunning("a", "one")).toBe(true);
+    store.setState(
+      state({
+        version: 5,
+        threads: state().threads.map((thread) =>
+          thread.id === "one" ? { ...thread, status: "running" } : thread,
+        ),
+      }),
+    );
+    store.setState(
+      state({
+        version: 6,
+        threads: state().threads.map((thread) =>
+          thread.id === "one" ? { ...thread, status: "idle" } : thread,
+        ),
+      }),
+    );
+    expect(store.view().getRunning("a", "one")).toBe(false);
+    expect(store.view().getThreads("a")[0]!.running).toBe(false);
+  });
+
+  it("exposes catalog titles for the active workspace", () => {
+    const store = new CatalogStore();
+    store.setState(state());
+    expect(store.view().getTitle("a", "two")).toBe("Two");
+    expect(store.view().getTitle("a", "missing")).toBeUndefined();
+  });
+
   it("overlays local running state and notifies subscribers", () => {
     const store = new CatalogStore();
     store.setState(state());
@@ -75,5 +117,102 @@ describe("catalog store", () => {
         .map((row) => row.id),
     ).toEqual(["two"]);
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles thread ids containing colons without colliding overlays", () => {
+    const store = new CatalogStore();
+    store.setState(
+      state({
+        threads: [
+          {
+            id: "a:b",
+            workspaceId: "a",
+            title: "Colon",
+            status: "idle",
+            archived: false,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            messageCount: 1,
+            sessionFile: "/sessions/colon.jsonl",
+          },
+        ],
+      }),
+    );
+    store.setLocalRunning("a", "a:b", true);
+    expect(store.view().getRunning("a", "a:b")).toBe(true);
+    expect(store.view().getRunning("a", "b")).toBeUndefined();
+  });
+
+  it("returns a stable view object and keeps overlays until the stream reports idle", () => {
+    const store = new CatalogStore();
+    store.setState(state());
+    expect(store.view()).toBe(store.view());
+    store.setLocalRunning("a", "one", true);
+    store.setState(
+      state({
+        version: 4,
+        threads: state().threads.map((thread) =>
+          thread.id === "other" ? { ...thread, status: "running" } : thread,
+        ),
+      }),
+    );
+    // Unrelated stream updates must not clear the optimistic overlay.
+    expect(store.view().getRunning("a", "one")).toBe(true);
+  });
+
+  it("does not let a local idle value mask a server-side running state", () => {
+    const store = new CatalogStore();
+    store.setState(state());
+    store.setLocalRunning("a", "one", false);
+    store.setState(
+      state({
+        version: 4,
+        threads: state().threads.map((thread) =>
+          thread.id === "one" ? { ...thread, status: "running" } : thread,
+        ),
+      }),
+    );
+    expect(store.view().getRunning("a", "one")).toBe(true);
+  });
+
+  it("keeps the server running state authoritative after a local running overlay", () => {
+    const store = new CatalogStore();
+    store.setState(
+      state({
+        threads: state().threads.map((thread) =>
+          thread.id === "one" ? { ...thread, status: "running" } : thread,
+        ),
+      }),
+    );
+    store.setLocalRunning("a", "one", true);
+    store.setState(
+      state({
+        version: 4,
+        threads: state().threads.map((thread) =>
+          thread.id === "one" ? { ...thread, status: "idle" } : thread,
+        ),
+      }),
+    );
+    expect(store.view().getRunning("a", "one")).toBe(false);
+    expect(store.view().getThreads("a")[0]!.running).toBe(false);
+  });
+
+  it("resets local running overlays when a reconnect snapshot arrives", () => {
+    const store = new CatalogStore();
+    store.setState(state());
+    store.setLocalRunning("a", "one", true);
+    expect(store.view().getRunning("a", "one")).toBe(true);
+    // A reconnect snapshot is authoritative even though the thread is idle.
+    store.setState(
+      state({
+        version: 9,
+        threads: state().threads.map((thread) =>
+          thread.id === "one" ? { ...thread, status: "idle" } : thread,
+        ),
+      }),
+      { snapshot: true },
+    );
+    expect(store.view().getRunning("a", "one")).toBe(false);
+    expect(store.view().getThreads("a")[0]!.running).toBe(false);
   });
 });

@@ -130,6 +130,63 @@ it("keeps sequences monotonic and projection state after eviction and reopen", a
   }
 });
 
+it("reschedules idle sweeps when hosts remain after a sweep", async () => {
+  const { supervisor, id } = await persistedChat();
+  // Simulate a TTL longer than the current sweep interval.
+  (supervisor as any).hostIdleTtlMs = 30 * 60_000;
+  const evicted = await supervisor.sweepIdleHosts(Date.now());
+  expect(evicted).toBe(0);
+  expect((supervisor as any).sweepTimer).toBeDefined();
+  await supervisor.evictHost(id);
+  (supervisor as any).hostIdleTtlMs = 0;
+  await supervisor.sweepIdleHosts();
+  expect((supervisor as any).sweepTimer).toBeUndefined();
+});
+
+it("re-enforces the host budget after a chat finishes", async () => {
+  const { WorkspaceRegistry } =
+    await import("../apps/grimoire-agent/src/workspaces/workspaces");
+  const registry = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "budget-providers.json")),
+    {
+      dataDir: join(directory, "budget-registry"),
+      globalSkillRoot: join(directory, "skills"),
+      systemSkillRoot: join(directory, "system-skills"),
+      globalHostLimit: 1,
+    },
+  );
+  try {
+    const entries = ["first", "second"].map((name) => {
+      const path = join(directory, `completed-${name}`);
+      mkdirSync(path, { recursive: true });
+      return registry.add(path);
+    });
+    const ids: string[] = [];
+    for (const entry of entries) {
+      const supervisor = await registry.service(entry.id).supervisor();
+      const { metadata } = await supervisor.createThread();
+      ids.push(metadata.id);
+      await supervisor.sendMessage(metadata.id, { content: "Finish me" });
+      await vi.waitFor(
+        async () =>
+          expect(
+            (await supervisor.getThread(metadata.id)).metadata.status,
+          ).toBe("idle"),
+        { timeout: 10_000 },
+      );
+      registry.enforceHostBudget();
+      await vi.waitFor(async () => {
+        expect(
+          (await registry.metrics()).totalLiveThreadHosts,
+        ).toBeLessThanOrEqual(1);
+      });
+    }
+    expect(ids).toHaveLength(2);
+  } finally {
+    await registry.dispose();
+  }
+});
+
 it("enforces a global host budget across workspaces by least recent idle", async () => {
   const { WorkspaceRegistry } =
     await import("../apps/grimoire-agent/src/workspaces/workspaces");

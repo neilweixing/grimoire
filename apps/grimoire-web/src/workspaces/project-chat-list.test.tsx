@@ -6,7 +6,7 @@ import { I18nProvider } from "../i18n/i18n";
 import { ProjectChatList } from "./project-chat-list";
 import type { Workspace } from "./types";
 
-it("mounts only the latest five chats until expanded and keeps each project independent", async () => {
+it("shows the five most recently active chats, preserves selection, and expands each project independently", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -42,8 +42,10 @@ it("mounts only the latest five chats until expanded and keeps each project inde
     await render();
     const lists = container.querySelectorAll("ul");
     expect(lists[0]!.querySelectorAll(".project-thread")).toHaveLength(5);
-    expect(lists[0]!.textContent).not.toContain("Task 0");
-    expect(lists[0]!.querySelector(".selected")?.textContent).toBe("Task 6");
+    expect(lists[0]!.textContent).not.toContain("Task 6");
+    expect(lists[0]!.querySelector(".project-thread")?.textContent).toBe(
+      "Task 0",
+    );
     const toggle = container.querySelector<HTMLButtonElement>(
       "button[aria-controls]",
     )!;
@@ -51,10 +53,19 @@ it("mounts only the latest five chats until expanded and keeps each project inde
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(lists[0]!.querySelectorAll(".project-thread")).toHaveLength(7);
     expect(lists[1]!.querySelectorAll(".project-thread")).toHaveLength(5);
+    expect(lists[0]!.querySelector(".selected")?.textContent).toBe("Task 6");
     await act(async () =>
       lists[0]!.querySelector<HTMLButtonElement>(".project-thread")!.click(),
     );
-    expect(onOpenChat).toHaveBeenCalledWith("project", "6");
+    expect(onOpenChat).toHaveBeenCalledWith("project", "0");
+    expect(lists[0]!.querySelector(".project-thread")?.textContent).toBe(
+      "Task 0",
+    );
+    chats[6]!.updatedAt = new Date(10_000).toISOString();
+    await render();
+    expect(lists[0]!.querySelector(".project-thread")?.textContent).toBe(
+      "Task 6",
+    );
     await act(async () => toggle.click());
     expect(lists[0]!.querySelectorAll(".project-thread")).toHaveLength(5);
     await render(5);
