@@ -104,13 +104,15 @@ export function MetricsBar({
       </Tooltip>
       <Tooltip content={branchLabel}>
         <span
-          className="metric-group inline-flex w-[128px] shrink-0 items-center gap-[5px] whitespace-nowrap [&_>_svg]:shrink-0 [@container_chat-pane_(max-width:_640px)]:min-h-[32px]"
+          className="metric-group inline-flex w-[128px] shrink-0 items-center gap-[5px] whitespace-nowrap [&_>_svg]:shrink-0 [@container_chat-pane_(max-width:_640px)]:justify-center [@container_chat-pane_(max-width:_640px)]:w-[32px] [@container_chat-pane_(max-width:_640px)]:h-[32px] [@container_chat-pane_(max-width:_640px)]:rounded-[6px] [@container_chat-pane_(max-width:_640px)]:[&:hover]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:hover]:text-text [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:text-text"
           tabIndex={0}
           role="group"
           aria-label={branchLabel}
         >
           <GitBranch size={14} aria-hidden="true" />
-          <span className="min-w-0 truncate">{branch || "-"}</span>
+          <span className="min-w-0 truncate [@container_chat-pane_(max-width:_640px)]:hidden">
+            {branch || "-"}
+          </span>
         </span>
       </Tooltip>
     </div>
