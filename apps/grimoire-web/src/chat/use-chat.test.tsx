@@ -180,7 +180,11 @@ it("sends without waiting for the title and reloads authoritative titles without
     ).toBe(true);
     expect(reload).not.toHaveBeenCalled();
     await act(async () => releaseTitle());
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    // Title updates arrive through the catalog event stream; no full reload.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(reload).not.toHaveBeenCalled();
     expect(rename).not.toHaveBeenCalled();
     expect(
       fetch.mock.calls.some(

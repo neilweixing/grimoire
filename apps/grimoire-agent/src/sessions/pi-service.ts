@@ -142,6 +142,8 @@ export class PiService {
   private initialized?: Promise<GrimoireThreadSupervisor>;
   private supervisorInstance?: GrimoireThreadSupervisor;
   private readonly locales = new Map<string, "en" | "zh">();
+  /** First user text captured at input time so title generation never polls. */
+  private readonly firstQueries = new Map<string, string>();
   private readonly catalogs = new Map<string, Set<string>>();
   private readonly collectors = new Map<string, RunMetricsCollector>();
   private readonly metadata: SessionMetadataStore;
@@ -715,6 +717,15 @@ export class PiService {
       throw new PolicyError("Provider not found.");
     return modelThinkingLevels(this.providerFor(providerId, modelId));
   }
+  /** Remember the first user input text for title generation without polling. */
+  rememberFirstInput(threadId: string, content: string) {
+    const text = content.trim();
+    if (!text || this.firstQueries.has(threadId)) return;
+    this.firstQueries.set(threadId, content);
+  }
+  firstInput(threadId: string) {
+    return this.firstQueries.get(threadId);
+  }
   locale(threadId: string, locale: string | undefined) {
     this.locales.set(threadId, locale?.startsWith("en") ? "en" : "zh");
   }
@@ -822,19 +833,10 @@ export class PiService {
   }
   async generateTitle(id: string): Promise<string | null> {
     const supervisor = await this.supervisor();
-    let snapshot = await supervisor.getThread(id);
-    for (
-      let attempt = 0;
-      attempt < 20 &&
-      !snapshot.messages.some((message) => message.role === "user");
-      attempt++
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      snapshot = await supervisor.getThread(id);
-    }
+    const snapshot = await supervisor.getThread(id);
     const first = snapshot.messages.find((message) => message.role === "user");
     const content = first && "content" in first ? first.content : undefined;
-    const query =
+    const fromMessages =
       typeof content === "string"
         ? content
         : Array.isArray(content)
@@ -843,8 +845,39 @@ export class PiService {
               .map((part) => part.text)
               .join(" ")
           : "";
+    const query = fromMessages || this.firstQueries.get(id) || "";
+    if (!query) {
+      // No input has been captured yet (for example a title request racing a
+      // brand-new send). Wait briefly for the captured input rather than
+      // re-reading the transcript in a fixed poll loop.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const retry = await supervisor.getThread(id);
+      const retryFirst = retry.messages.find(
+        (message) => message.role === "user",
+      );
+      const retryContent =
+        retryFirst && "content" in retryFirst ? retryFirst.content : undefined;
+      const retryText =
+        typeof retryContent === "string"
+          ? retryContent
+          : Array.isArray(retryContent)
+            ? retryContent
+                .filter((part) => part.type === "text")
+                .map((part) => part.text)
+                .join(" ")
+            : "";
+      if (!retryText) return null;
+      return this.generateTitleFromQuery(id, retry, retryText);
+    }
+    return this.generateTitleFromQuery(id, snapshot, query);
+  }
+  private async generateTitleFromQuery(
+    id: string,
+    snapshot: Awaited<ReturnType<GrimoireThreadSupervisor["getThread"]>>,
+    query: string,
+  ): Promise<string | null> {
+    const supervisor = await this.supervisor();
     const fallback = provisionalTitle(query);
-    if (!query) return null;
     const pending = this.titleTasks.get(id);
     if (pending) return pending;
     const state = this.titleState(
@@ -944,6 +977,7 @@ export class PiService {
   forgetThread(id: string) {
     this.policy.forget(id);
     this.locales.delete(id);
+    this.firstQueries.delete(id);
     this.metadata.forget(id);
     this.todoStore.delete(id);
   }

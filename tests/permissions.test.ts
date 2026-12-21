@@ -1,11 +1,11 @@
 import {
+  chmodSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
   existsSync,
   realpathSync,
-  mkdirSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -169,12 +169,16 @@ it.each([
     stored.setMode("thread", previous);
     const before = readFileSync(path, "utf8");
     const signal = stored.changeSignal("thread");
-    mkdirSync(`${path}.tmp`);
-    expect(() => stored.setMode("thread", next, next === "full")).toThrow();
-    expect(stored.mode("thread")).toBe(previous);
-    expect(signal.aborted).toBe(false);
-    expect(readFileSync(path, "utf8")).toBe(before);
-    rmSync(`${path}.tmp`, { recursive: true });
+    // A read-only directory blocks the atomic temp-file write.
+    chmodSync(directory, 0o500);
+    try {
+      expect(() => stored.setMode("thread", next, next === "full")).toThrow();
+      expect(stored.mode("thread")).toBe(previous);
+      expect(signal.aborted).toBe(false);
+      expect(readFileSync(path, "utf8")).toBe(before);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
     stored.setMode("thread", next, next === "full");
     expect(stored.mode("thread")).toBe(next);
     expect(signal.aborted).toBe(true);
@@ -186,12 +190,15 @@ it("preserves a chat's permissions and approvals if saving its removal fails", (
   stored.setMode("thread", "read-only");
   const before = readFileSync(path, "utf8");
   const signal = stored.changeSignal("thread");
-  mkdirSync(`${path}.tmp`);
-  expect(() => stored.forget("thread")).toThrow();
-  expect(stored.mode("thread")).toBe("read-only");
-  expect(signal.aborted).toBe(false);
-  expect(readFileSync(path, "utf8")).toBe(before);
-  rmSync(`${path}.tmp`, { recursive: true });
+  chmodSync(directory, 0o500);
+  try {
+    expect(() => stored.forget("thread")).toThrow();
+    expect(stored.mode("thread")).toBe("read-only");
+    expect(signal.aborted).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe(before);
+  } finally {
+    chmodSync(directory, 0o700);
+  }
   stored.forget("thread");
   expect(stored.mode("thread")).toBe("workspace");
   expect(signal.aborted).toBe(true);

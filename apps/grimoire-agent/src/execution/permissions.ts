@@ -1,11 +1,15 @@
 import {
-  appendFileSync,
+  closeSync,
+  existsSync,
   mkdirSync,
-  readFileSync,
-  writeFileSync,
+  openSync,
   renameSync,
+  rmSync,
+  statSync,
+  writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { JsonFileStore } from "../shared/json-file-store.js";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -20,22 +24,21 @@ export const executionContext = new AsyncLocalStorage<SandboxExecutor>();
 export class PermissionPolicy {
   private readonly modes = new Map<string, PermissionMode>();
   private readonly changes = new Map<string, AbortController>();
+  private readonly store?: JsonFileStore<Record<string, PermissionMode>>;
   constructor(
     readonly allowFullAccess = false,
     private readonly storagePath?: string,
   ) {
     if (!storagePath) return;
-    try {
-      const saved = JSON.parse(readFileSync(storagePath, "utf8"));
-      for (const [id, mode] of Object.entries(saved))
-        if (mode === "read-only" || mode === "workspace")
-          this.modes.set(id, mode);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    this.store = new JsonFileStore<Record<string, PermissionMode>>(storagePath);
+    const saved = this.store.read();
+    if (!saved) return;
+    for (const [id, mode] of Object.entries(saved))
+      if (mode === "read-only" || mode === "workspace")
+        this.modes.set(id, mode);
   }
   private persist(modes: ReadonlyMap<string, PermissionMode>) {
-    if (!this.storagePath) return;
+    if (!this.store) return;
     // Full access always requires a fresh acknowledgement after a service restart.
     const saved = Object.fromEntries(
       [...modes].map(([id, mode]) => [
@@ -43,9 +46,7 @@ export class PermissionPolicy {
         mode === "full" ? "workspace" : mode,
       ]),
     );
-    const temp = `${this.storagePath}.tmp`;
-    writeFileSync(temp, JSON.stringify(saved), { mode: 0o600 });
-    renameSync(temp, this.storagePath);
+    this.store.write(saved);
   }
   mode(threadId: string): PermissionMode {
     return this.modes.get(threadId) ?? "workspace";
@@ -132,9 +133,33 @@ export class PermissionPolicy {
   }
 }
 
+const AUDIT_MAX_BYTES = 5 * 1024 * 1024;
+const AUDIT_MAX_FILES = 3;
+
+const liveAuditLogs = new Set<{ flush(): void }>();
+let auditExitRegistered = false;
+function registerAuditExit(log: { flush(): void }) {
+  liveAuditLogs.add(log);
+  if (auditExitRegistered) return;
+  auditExitRegistered = true;
+  process.once("exit", () => {
+    for (const entry of liveAuditLogs) entry.flush();
+  });
+}
+
+/** Buffered JSONL audit log with size-based rotation and synchronous flush on exit. */
 export class AuditLog {
-  constructor(private readonly path: string) {
+  private pending: string[] = [];
+  private pendingBytes = 0;
+  private scheduled = false;
+  private closed = false;
+  constructor(
+    private readonly path: string,
+    private readonly maxBytes = AUDIT_MAX_BYTES,
+    private readonly maxFiles = AUDIT_MAX_FILES,
+  ) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    registerAuditExit(this);
   }
   record(
     threadId: string,
@@ -143,9 +168,9 @@ export class AuditLog {
     args: unknown,
     outcome: string,
   ) {
+    if (this.closed) return;
     // Store hashes rather than source code, command contents, or credentials.
-    appendFileSync(
-      this.path,
+    const line =
       JSON.stringify({
         at: new Date().toISOString(),
         threadId,
@@ -155,9 +180,52 @@ export class AuditLog {
           .update(JSON.stringify(args))
           .digest("hex"),
         outcome,
-      }) + "\n",
-      { mode: 0o600 },
-    );
+      }) + "\n";
+    this.pending.push(line);
+    this.pendingBytes += Buffer.byteLength(line);
+    if (!this.scheduled) {
+      this.scheduled = true;
+      // Flush after the current synchronous tool step so the file is current
+      // before the next awaited boundary without blocking execution.
+      queueMicrotask(() => {
+        this.scheduled = false;
+        this.flush();
+      });
+    }
+  }
+  /** Write buffered lines now; safe to call from process exit handlers. */
+  flush() {
+    if (!this.pending.length) return;
+    const payload = this.pending.join("");
+    this.pending = [];
+    this.pendingBytes = 0;
+    try {
+      this.rotateIfNeeded(Buffer.byteLength(payload));
+      const fd = openSync(this.path, "a", 0o600);
+      try {
+        writeSync(fd, payload);
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      // Logging must never break tool execution or shutdown.
+    }
+  }
+  close() {
+    this.flush();
+    this.closed = true;
+  }
+  private rotateIfNeeded(incoming: number) {
+    if (!existsSync(this.path)) return;
+    const size = statSync(this.path).size;
+    if (size + incoming <= this.maxBytes) return;
+    const rotated = `${this.path}.1`;
+    rmSync(`${this.path}.${this.maxFiles}`, { force: true });
+    for (let index = this.maxFiles - 1; index >= 1; index--) {
+      const from = `${this.path}.${index}`;
+      if (existsSync(from)) renameSync(from, `${this.path}.${index + 1}`);
+    }
+    renameSync(this.path, rotated);
   }
 }
 

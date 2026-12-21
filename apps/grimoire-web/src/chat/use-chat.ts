@@ -138,13 +138,12 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
           throw error;
         }
         // Title generation is metadata work and must not delay the agent response.
+        // The catalog SSE stream publishes the new title, so no full reload is needed.
         void workspaceApi<{ title: string | null }>(
           workspaceId,
           `/pi/threads/${threadId}/title`,
           { method: "POST" },
-        )
-          .then(() => runtimeRef.current?.threads.reload())
-          .catch(() => {});
+        ).catch(() => {});
       },
       listThreads: async (input) => {
         try {
