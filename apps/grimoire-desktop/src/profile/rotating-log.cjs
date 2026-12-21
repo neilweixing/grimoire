@@ -95,9 +95,8 @@ function createRotatingLog(path, options = {}) {
     flush,
     flushSync,
     close() {
-      flush();
-      flushSync();
       closed = true;
+      flushSync();
       process.removeListener("exit", onExit);
     },
   };

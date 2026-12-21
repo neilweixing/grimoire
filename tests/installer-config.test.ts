@@ -80,14 +80,22 @@ it("lists every packaged main-process module in the explicit build whitelist", (
     "src/browser/key-policy.cjs",
     "src/browser/page-scripts.cjs",
     "src/browser/cdp-actions.cjs",
-    "src/profile/agent-auth.ts",
-    "dist/profile/agent-auth.cjs",
     "src/profile/rotating-log.cjs",
     "src/profile/smoke-runner.cjs",
   ]) {
     expect(files.has(module), module).toBe(true);
     expect(existsSync(join(desktopRoot, module)), module).toBe(true);
   }
+  // Compiled desktop modules are produced by `compile` and must stay listed;
+  // the TypeScript source is not packaged because runtime loads the .cjs.
+  expect(files.has("dist/profile/agent-auth.cjs")).toBe(true);
+  expect(files.has("src/profile/agent-auth.ts")).toBe(false);
+  expect(existsSync(join(desktopRoot, "src/profile/agent-auth.ts"))).toBe(true);
+  const compileConfig = readFileSync(
+    join(desktopRoot, "tsup.config.ts"),
+    "utf8",
+  );
+  expect(compileConfig).toContain("src/profile/agent-auth.ts");
   // Development and test-only files stay out of the installer.
   for (const file of files)
     expect(

@@ -37,6 +37,7 @@ execFileSync(process.execPath, [join(desktop, "scripts/icon.mjs")], {
 });
 run(["--filter", "grimoire-web", "build"]);
 run(["--filter", "grimoire-agent", "build"]);
+run(["--filter", "grimoire-desktop", "compile"]);
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 run([

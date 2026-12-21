@@ -237,7 +237,7 @@ async function start() {
               const nextUrl = await startAgent();
               if (quitting) return;
               publishDevState(nextUrl);
-              window?.webContents.reload();
+              if (window && !window.isDestroyed()) window.webContents.reload();
             })
             .catch((error) =>
               console.error(
@@ -546,12 +546,13 @@ async function openWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   const appOrigin = new URL(url).origin;
+  const windowWebContentsId = window.webContents.id;
   window.webContents.session.webRequest.onBeforeSendHeaders(
     (details, callback) => {
       callback(
         injectAgentAuthHeader(details, {
           token: agentAuthToken,
-          windowWebContentsId: window?.webContents.id,
+          windowWebContentsId,
           appOrigin,
         }),
       );
@@ -640,6 +641,7 @@ function fail(error) {
   if (quitting) return;
   quitting = true;
   log(error.stack || String(error));
+  desktopLog.flushSync();
   if (smokeFile)
     writeFileSync(smokeFile, JSON.stringify({ error: String(error) }));
   else if (development) console.error(error);
@@ -673,6 +675,7 @@ app.on("before-quit", (event) => {
       agentWatcher?.close();
       clearTimeout(agentReloadTimer);
       await stopAgent(service);
+      await desktopLog.flush();
       desktopLog.close();
       quitPending = false;
       app.quit();

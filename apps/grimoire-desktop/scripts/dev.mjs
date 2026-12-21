@@ -1,17 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  cpSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  watch,
-} from "node:fs";
+import { cpSync, readdirSync, rmSync, statSync, watch } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
@@ -153,19 +146,36 @@ function collectCjsFiles(directory) {
   return files;
 }
 
+function compileDesktopModules() {
+  const tsup = requireDesktop.resolve("tsup");
+  const cli = join(dirname(tsup), "cli-default.js");
+  execFileSync(
+    process.execPath,
+    [cli, "--config", join(desktop, "tsup.config.ts")],
+    {
+      cwd: desktop,
+      stdio: ["ignore", "inherit", "inherit"],
+    },
+  );
+}
+
 function checkDesktopSyntax() {
-  for (const file of collectCjsFiles(join(desktop, "src"))) {
-    const source = readFileSync(file, "utf8");
+  for (const file of collectCjsFiles(join(desktop, "src")))
     execFileSync(process.execPath, ["--check", file], {
-      input: source,
       stdio: ["ignore", "ignore", "pipe"],
     });
-  }
 }
 
 function pruneDevBuildDirectories() {
   const parent = join(agent, ".desktop-dev");
-  const entries = readdirSync(parent, { withFileTypes: true })
+  let listing;
+  try {
+    listing = readdirSync(parent, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  const entries = listing
     .filter((entry) => entry.isDirectory())
     .map((entry) => {
       const path = join(parent, entry.name);
@@ -261,6 +271,7 @@ try {
   ])
     watchers.push(watch(directory, { recursive: true }, queueBuild));
   await buildAgent();
+  compileDesktopModules();
   const { createServer } = await import(requireWeb.resolve("vite"));
   vite = await createServer({
     root: web,
@@ -281,13 +292,15 @@ try {
   await startElectron(apiPort, webUrl);
   watchers.push(
     watch(join(desktop, "src"), { recursive: true }, (_event, filename) => {
-      if (!filename?.endsWith(".cjs")) return;
+      if (!filename?.endsWith(".cjs") && !filename?.endsWith(".ts")) return;
+      const typescript = filename.endsWith(".ts");
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         restarts = restarts
           .then(async () => {
             if (stopping) return;
             try {
+              if (typescript) compileDesktopModules();
               checkDesktopSyntax();
             } catch (error) {
               console.error(
