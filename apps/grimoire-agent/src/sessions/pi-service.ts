@@ -228,6 +228,12 @@ export class PiService {
       browser: this.options.browser,
     });
   }
+  /** Expose an already-built supervisor without triggering initialization. */
+  async supervisorIfInitialized(): Promise<
+    GrimoireThreadSupervisor | undefined
+  > {
+    return this.initialized ? await this.initialized : undefined;
+  }
   async supervisor(): Promise<GrimoireThreadSupervisor> {
     if (this.closed) throw new PolicyError("The project has been closed.");
     this.initialized ??= this.initialize().catch((error) => {
