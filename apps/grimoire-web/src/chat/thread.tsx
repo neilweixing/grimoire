@@ -1,5 +1,12 @@
 import type { QueueActions } from "./use-queue-actions";
-import { useId, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActionBarPrimitive,
   ComposerPrimitive,
@@ -76,6 +83,8 @@ const assistantParts = {
   Text: Markdown,
   tools: { Fallback: ToolCall },
 };
+
+export const RunContinuationContext = createContext(false);
 
 export function GrimoireMark({ small = false }: { small?: boolean }) {
   return (
@@ -300,6 +309,7 @@ function UserText({ text }: TextMessagePartProps) {
 export function AssistantMessage() {
   const { t } = useI18n();
   const durationMs = useActivityDuration();
+  const inserting = useContext(RunContinuationContext);
   const [disclosures, setDisclosures] = useState<ToolDisclosures>(() => ({
     group: new Set(),
     tool: new Set(),
@@ -307,12 +317,36 @@ export function AssistantMessage() {
   const status = useAuiState((state) => state.message.status);
   const parts = useAuiState((state) => state.message.parts);
   const isLast = useAuiState((state) => state.message.isLast);
-  const running = useAuiState(
-    (state) => state.message.isLast && state.thread.isRunning,
-  );
+  const threadRunning = useAuiState((state) => state.thread.isRunning);
+  const running = isLast && threadRunning;
   const cancelled =
     status?.type === "incomplete" && status.reason === "cancelled";
   const view = splitAssistantActivity(parts, status);
+  // Keep turns that ran during the current active run expanded while queued
+  // or inserted follow-up turns execute, then collapse the whole run together.
+  // Clear insert handoff after external-store updates flush so a replacement
+  // run's isRunning transition never drops the earlier turn mid-handoff.
+  const [insertHandoff, setInsertHandoff] = useState(inserting);
+  if (inserting && !insertHandoff) setInsertHandoff(true);
+  else if (!inserting && threadRunning && insertHandoff)
+    setInsertHandoff(false);
+  useEffect(() => {
+    if (inserting || !insertHandoff || threadRunning) return;
+    const timer = window.setTimeout(() => setInsertHandoff(false), 0);
+    return () => window.clearTimeout(timer);
+  }, [inserting, insertHandoff, threadRunning]);
+  const settledFinal =
+    isLast &&
+    (status?.type === "complete" ||
+      (status?.type === "incomplete" && status.reason === "length"));
+  const runContinuing =
+    inserting || insertHandoff || (threadRunning && !settledFinal);
+  const [heldOpen, setHeldOpen] = useState(view.phase !== "settled");
+  const keepActivityOpen =
+    view.phase === "settled" && heldOpen && runContinuing;
+  if (view.phase !== "settled" && !heldOpen) setHeldOpen(true);
+  else if (view.phase === "settled" && !runContinuing && heldOpen)
+    setHeldOpen(false);
   const copyText = assistantCopyText(parts, status);
   const groups = groupAssistantActivity(parts, view.activity);
   const dataOnly = useAuiState(
@@ -347,7 +381,11 @@ export function AssistantMessage() {
             </div>
           )}
           {groups.length > 0 && (
-            <ToolActivity phase={view.phase} durationMs={durationMs}>
+            <ToolActivity
+              phase={view.phase}
+              keepOpen={keepActivityOpen}
+              durationMs={durationMs}
+            >
               {groups.map((group) =>
                 group.type === "text" ? (
                   <MessagePrimitive.PartByIndex
@@ -531,7 +569,7 @@ export function ChatThread({
     >
       <div
         className={
-          "thread-body flex flex-1 min-h-0 min-w-0 relative [&:has(.conversation-navigation)_.thread-viewport]:pr-[48px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pr-[36px]"
+          "thread-body flex flex-1 min-h-0 min-w-0 relative [&:has(.conversation-navigation)_.thread-viewport]:pl-[52px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pl-[44px]"
         }
       >
         <ThreadPrimitive.Viewport
@@ -550,24 +588,28 @@ export function ChatThread({
               "messages w-full max-w-[740px] mt-0 mr-auto mb-0 ml-auto [@media_(min-width:_1500px)]:max-w-[800px]"
             }
           >
-            <ActivityTimingProvider messages={extras.state.messages}>
-              {history.start > 0 && (
-                <button
-                  type="button"
-                  className="mx-auto mb-4 block rounded-lg px-3 py-2 text-[13px] text-muted hover:bg-nav-hover focus-visible:bg-nav-hover"
-                  onClick={history.loadEarlier}
-                >
-                  {t("earlierTurns")}
-                </button>
-              )}
-              {messages.slice(history.start).map((message, offset) => (
-                <ThreadPrimitive.MessageByIndex
-                  key={message.id}
-                  index={history.start + offset}
-                  components={{ UserMessage, AssistantMessage }}
-                />
-              ))}
-            </ActivityTimingProvider>
+            <RunContinuationContext.Provider
+              value={queueActions.pending === "insert"}
+            >
+              <ActivityTimingProvider messages={extras.state.messages}>
+                {history.start > 0 && (
+                  <button
+                    type="button"
+                    className="mx-auto mb-4 block rounded-lg px-3 py-2 text-[13px] text-muted hover:bg-nav-hover focus-visible:bg-nav-hover"
+                    onClick={history.loadEarlier}
+                  >
+                    {t("earlierTurns")}
+                  </button>
+                )}
+                {messages.slice(history.start).map((message, offset) => (
+                  <ThreadPrimitive.MessageByIndex
+                    key={message.id}
+                    index={history.start + offset}
+                    components={{ UserMessage, AssistantMessage }}
+                  />
+                ))}
+              </ActivityTimingProvider>
+            </RunContinuationContext.Provider>
           </ChatMessages>
           <ThreadPrimitive.ViewportFooter
             className={

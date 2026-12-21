@@ -74,6 +74,7 @@ it.each(["selection", "other", "switched", "deleted"])(
       expect(failure instanceof SkillReferenceError).toBe(selectionError);
       expect(chat!.storageError).toBe(selectionError ? message : "");
       expect(fetch).toHaveBeenCalledOnce();
+      expect(chat!.activityRevision).toBe(0);
       if (selectionError && scenario !== "deleted") {
         expect(getById).toHaveBeenCalledWith("local");
         expect(setText).toHaveBeenCalledWith(
@@ -179,6 +180,7 @@ it("sends without waiting for the title and reloads authoritative titles without
       fetch.mock.calls.some(([input]) => String(input).endsWith("/title")),
     ).toBe(true);
     expect(reload).not.toHaveBeenCalled();
+    expect(chat!.activityRevision).toBe(1);
     await act(async () => releaseTitle());
     // Title updates arrive through the catalog event stream; no full reload.
     await act(async () => {
