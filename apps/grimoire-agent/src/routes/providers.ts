@@ -55,12 +55,27 @@ export function providerRoutes(ctx: AppContext) {
   app.get("/api/providers", (c) => c.json(publicSettings()));
   app.get("/api/providers/catalog", (c) => c.json(providerCatalog()));
   app.post("/api/providers/discover", async (c) => {
+    await settings.refreshCredentials().catch(() => false);
     const body = await c.req.json();
     const input = providerInputSchema.parse({
       ...body.provider,
       name: body.provider?.name || "Provider",
       model: body.provider?.model || "__discovery__",
     });
+    if (
+      typeof body.id === "string" &&
+      settings.credentialsLocked(body.id) &&
+      !input.apiKey
+    )
+      return c.json(
+        {
+          error: errorMessage(
+            c.req.header("accept-language"),
+            "credentialsLocked",
+          ),
+        },
+        423,
+      );
     const provider = {
       ...input,
       id: "preview",
@@ -82,7 +97,22 @@ export function providerRoutes(ctx: AppContext) {
     }
   });
   app.post("/api/providers/probe", async (c) => {
+    await settings.refreshCredentials().catch(() => false);
     const body = await c.req.json();
+    if (
+      typeof body.id === "string" &&
+      settings.credentialsLocked(body.id) &&
+      !body.provider?.apiKey
+    )
+      return c.json(
+        {
+          error: errorMessage(
+            c.req.header("accept-language"),
+            "credentialsLocked",
+          ),
+        },
+        423,
+      );
     const input = providerInputSchema.parse(body.provider);
     if (rejectMissingBaseUrl(input))
       return c.json({ error: "An API URL is required." }, 400);
@@ -112,7 +142,22 @@ export function providerRoutes(ctx: AppContext) {
     }
   });
   app.post("/api/providers/test", async (c) => {
+    await settings.refreshCredentials().catch(() => false);
     const body = await c.req.json();
+    if (
+      typeof body.id === "string" &&
+      settings.credentialsLocked(body.id) &&
+      !body.provider?.apiKey
+    )
+      return c.json(
+        {
+          error: errorMessage(
+            c.req.header("accept-language"),
+            "credentialsLocked",
+          ),
+        },
+        423,
+      );
     const input = providerInputSchema.parse({
       ...body.provider,
       name: body.provider?.name || "Provider",
@@ -145,6 +190,17 @@ export function providerRoutes(ctx: AppContext) {
     }
   });
   app.get("/api/providers/:id/models", async (c) => {
+    await settings.refreshCredentials().catch(() => false);
+    if (settings.credentialsLocked(c.req.param("id")))
+      return c.json(
+        {
+          error: errorMessage(
+            c.req.header("accept-language"),
+            "credentialsLocked",
+          ),
+        },
+        423,
+      );
     const provider = settings.get(c.req.param("id"));
     if (!provider) return missingProvider(c);
     return c.json({
@@ -168,6 +224,7 @@ export function providerRoutes(ctx: AppContext) {
         400,
       );
     settings.selectModel(parsed.data.providerId, parsed.data.model);
+    await settings.flush();
     return c.json(publicSettings());
   });
   app.post("/api/providers", async (c) => {
@@ -180,7 +237,7 @@ export function providerRoutes(ctx: AppContext) {
         ))
     )
       return invalidProvider(c);
-    settings.save(parsed.data);
+    await settings.saveWithSecrets(parsed.data);
     return c.json(publicSettings(), 201);
   });
   app.put("/api/providers/active", async (c) => {
@@ -191,6 +248,7 @@ export function providerRoutes(ctx: AppContext) {
     )
       return missingProvider(c);
     settings.activate(body.id);
+    await settings.flush();
     return c.json(publicSettings());
   });
   app.put("/api/providers/:id", async (c) => {
@@ -205,12 +263,13 @@ export function providerRoutes(ctx: AppContext) {
         ))
     )
       return invalidProvider(c);
-    settings.save(parsed.data, id);
+    await settings.saveWithSecrets(parsed.data, id);
     return c.json(publicSettings());
   });
-  app.delete("/api/providers/:id", (c) => {
+  app.delete("/api/providers/:id", async (c) => {
     if (!settings.has(c.req.param("id"))) return missingProvider(c);
     settings.remove(c.req.param("id"));
+    await settings.flush();
     return c.json(publicSettings());
   });
   return app;

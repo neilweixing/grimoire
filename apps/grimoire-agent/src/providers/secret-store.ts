@@ -1,4 +1,10 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { errorMessageFor } from "@grimoire/core";
 
 export const ENCRYPTED_SECRET_PREFIX = "enc:safeStorage:v1:";
@@ -30,6 +36,22 @@ export function decodeEncryptedSecret(value: string) {
 }
 
 /**
+ * Encrypt a plaintext secret and verify it decrypts back to the original before
+ * any caller writes it to disk. A keychain that encrypts but cannot decrypt
+ * must never replace a readable credential with an undecryptable envelope.
+ */
+export async function encryptVerifiedSecret(
+  cipher: SecretCipher,
+  plain: string,
+): Promise<string> {
+  const encoded = encodeEncryptedSecret(await cipher.encrypt(plain));
+  const decoded = decodeEncryptedSecret(encoded)!;
+  if ((await cipher.decrypt(decoded)) !== plain)
+    throw new Error("Credential encryption self check failed.");
+  return encoded;
+}
+
+/**
  * Encrypt plaintext secrets in a JSON settings file with a backup and
  * in-memory round-trip self check. Any failure leaves the original file intact.
  */
@@ -46,53 +68,67 @@ export async function migrateFileSecrets(options: {
   const { filePath, cipher, read, write, collect } = options;
   const value = read();
   const fields = collect(value);
-  const plain = fields.filter((field) => {
-    const current = field.get();
-    return (
-      typeof current === "string" &&
-      current.length > 0 &&
-      !isEncryptedSecret(current)
-    );
-  });
+  const plain = fields
+    .map((field, index) => ({ field, index }))
+    .filter(({ field }) => {
+      const current = field.get();
+      return (
+        typeof current === "string" &&
+        current.length > 0 &&
+        !isEncryptedSecret(current)
+      );
+    });
   // Never probe the system keychain when there is nothing to migrate: avoids
   // keychain prompts or errors on fresh profiles and OAuth-only profiles.
   if (!plain.length) return { migrated: 0, skipped: false };
   if (!(await cipher.available())) return { migrated: 0, skipped: true };
+  const encrypted: Array<{
+    field: (typeof plain)[number]["field"];
+    index: number;
+    value: string;
+  }> = [];
+  for (const { field, index } of plain) {
+    const original = field.get()!;
+    const result = await encryptVerifiedSecret(cipher, original);
+    encrypted.push({ field, index, value: result });
+  }
+  // Encrypt and self-check every key before touching the file; the temporary
+  // plaintext backup below only covers the atomic swap itself.
   const backup = `${filePath}.pre-encrypt.bak`;
   if (!existsSync(backup)) {
     writeFileSync(backup, readFileSync(filePath), { mode: 0o600 });
     chmodSync(backup, 0o600);
-  }
-  const encrypted: Array<{ field: (typeof plain)[number]; value: string }> = [];
-  for (const field of plain) {
-    const original = field.get()!;
-    const result = encodeEncryptedSecret(await cipher.encrypt(original));
-    const decoded = decodeEncryptedSecret(result)!;
-    if ((await cipher.decrypt(decoded)) !== original)
-      throw new Error("Credential encryption self check failed.");
-    encrypted.push({ field, value: result });
   }
   const previous = encrypted.map(({ field }) => field.get());
   try {
     for (const { field, value: next } of encrypted) field.set(next);
     write(value);
     // Re-read and confirm the stored envelope still decrypts to the original.
+    // Validate by original field position: filtered entries keep their index.
     const reread = collect(read());
-    for (let index = 0; index < encrypted.length; index++) {
-      const entry = reread[plain.indexOf(plain[index]!)];
-      const ciphertext = entry?.get();
+    for (let position = 0; position < encrypted.length; position++) {
+      const { index } = encrypted[position]!;
+      const ciphertext = reread[index]?.get();
       const encoded = ciphertext
         ? decodeEncryptedSecret(ciphertext)
         : undefined;
-      if (!encoded || (await cipher.decrypt(encoded)) !== previous[index]) {
+      if (!encoded || (await cipher.decrypt(encoded)) !== previous[position]) {
         throw new Error("Credential encryption round-trip check failed.");
       }
     }
   } catch (error) {
-    for (let index = 0; index < encrypted.length; index++)
-      encrypted[index]!.field.set(previous[index]);
-    write(value);
+    for (let position = 0; position < encrypted.length; position++)
+      encrypted[position]!.field.set(previous[position]);
+    try {
+      write(value);
+      rmSync(backup, { force: true });
+    } catch {
+      // Keep the backup when restoring the original file also failed.
+    }
     throw error;
   }
+  // The plaintext backup exists only for the duration of the atomic swap.
+  // Remove it after the on-disk round-trip check succeeds.
+  rmSync(backup, { force: true });
   return { migrated: encrypted.length, skipped: false };
 }

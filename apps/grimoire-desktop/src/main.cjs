@@ -171,25 +171,6 @@ async function start() {
       app.exit(1);
     },
   });
-  ipcMain.handle("grimoire:secrets-available", async () => {
-    try {
-      return await safeStorage.isAsyncEncryptionAvailable();
-    } catch {
-      return false;
-    }
-  });
-  ipcMain.handle("grimoire:secrets-encrypt", async (_event, plain) => {
-    if (typeof plain !== "string") throw new Error("Invalid secret.");
-    const encrypted = await safeStorage.encryptStringAsync(plain);
-    return Buffer.from(encrypted).toString("base64");
-  });
-  ipcMain.handle("grimoire:secrets-decrypt", async (_event, ciphertext) => {
-    if (typeof ciphertext !== "string") throw new Error("Invalid secret.");
-    const decrypted = await safeStorage.decryptStringAsync(
-      Buffer.from(ciphertext, "base64"),
-    );
-    return decrypted.result;
-  });
   attachUpdateBridge(
     ipcMain,
     desktopUpdater,

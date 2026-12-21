@@ -7,6 +7,7 @@ import {
   toPiMessages,
 } from "../providers/agent.js";
 import { errorMessage } from "../shared/errors.js";
+import { CredentialsLockedError } from "../providers/secret-store.js";
 import { RunMetricsCollector } from "../sessions/metrics.js";
 import type { AppContext } from "./shared.js";
 
@@ -18,6 +19,7 @@ export function legacyChatRoutes(ctx: AppContext) {
   const { settings } = ctx;
   const app = new Hono();
   app.post("/api/chat", async (c) => {
+    await settings.refreshCredentials().catch(() => false);
     const parsed = chatRequestSchema.safeParse(await c.req.json());
     if (!parsed.success)
       return c.json(
@@ -31,6 +33,8 @@ export function legacyChatRoutes(ctx: AppContext) {
       );
     let agent;
     const provider = settings.active();
+    if (provider && settings.credentialsLocked(provider.id))
+      throw new CredentialsLockedError(c.req.header("accept-language"));
     const metrics = new RunMetricsCollector(
       provider?.model ?? "grimoire-demo",
       provider?.id ?? "demo",

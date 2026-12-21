@@ -11,6 +11,7 @@ import { errorMessage } from "./shared/errors.js";
 import { type PiServiceOptions } from "./sessions/pi-service.js";
 import { WorkspaceRegistry } from "./workspaces/workspaces.js";
 import { PolicyError } from "./execution/policy-error.js";
+import { CredentialsLockedError } from "./providers/secret-store.js";
 import { nativeFolderPicker } from "./workspaces/native-folder-picker.js";
 import { providerRoutes } from "./routes/providers.js";
 import { workspaceRoutes } from "./routes/workspaces.js";
@@ -116,15 +117,28 @@ export function createApp(
     await next();
   });
   app.use("/api/*", async (c, next) => {
-    if (!authToken || c.req.path === "/api/health") {
+    if (c.req.path === "/api/health") {
       await next();
       return;
     }
-    if (!tokenMatches(authToken, c.req.header("x-grimoire-token")))
+    if (authToken && !tokenMatches(authToken, c.req.header("x-grimoire-token")))
       return c.json({ error: "Unauthorized." }, 401);
+    // Never block unrelated API requests on the system keychain; credential
+    // endpoints await refresh themselves and locked state retries in background.
+    settings.requestCredentialRefresh();
     await next();
   });
   app.onError((error, c) => {
+    if (error instanceof CredentialsLockedError)
+      return c.json(
+        {
+          error: errorMessage(
+            c.req.header("accept-language"),
+            "credentialsLocked",
+          ),
+        },
+        423,
+      );
     if (error instanceof PolicyError)
       return c.json({ error: error.message }, 403);
     if (error instanceof z.ZodError)
@@ -169,6 +183,8 @@ export function createApp(
           },
     dispose: async () => {
       await registry?.dispose();
+      await settings.flush().catch(() => undefined);
+      settings.dispose();
       await settings.auth.dispose();
     },
   });
