@@ -90,6 +90,8 @@ export type PiServiceOptions = {
   integrationsUpdating?: () => boolean;
   /** Called after a session file or catalog-visible metadata changes. */
   onCatalogChanged?: () => void;
+  /** Called when a live thread status changes without a data change. */
+  onCatalogStateChanged?: () => void;
 };
 
 const skillSignature = (skills: readonly Skill[]) =>
@@ -604,6 +606,7 @@ export class PiService {
         this.policy.setMode(id, mode, mode === "full");
       },
       () => this.options.onCatalogChanged?.(),
+      () => this.options.onCatalogStateChanged?.(),
     );
     return supervisor;
   }

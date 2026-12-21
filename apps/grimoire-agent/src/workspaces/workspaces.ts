@@ -32,6 +32,7 @@ import { PolicyError } from "../execution/policy-error.js";
 import { SettingsStore } from "../providers/settings.js";
 import { IntegrationStore } from "../integrations/integrations.js";
 import { WorkspaceCatalogReader } from "./catalog-reader.js";
+import { CatalogHub } from "./catalog-hub.js";
 
 /** Each service rescans the shared skill roots itself and all services share one plugin store, so identical issues would otherwise repeat per opened workspace. */
 function dedupeIssues(issues: IntegrationSnapshot["diagnostics"]) {
@@ -48,6 +49,7 @@ function dedupeIssues(issues: IntegrationSnapshot["diagnostics"]) {
 export class WorkspaceRegistry {
   readonly integrations: IntegrationStore;
   readonly catalog: WorkspaceCatalogReader;
+  readonly hub: CatalogHub;
   private updatingIntegrations = false;
   private entries: Workspace[];
   private readonly services = new Map<string, PiService>();
@@ -78,6 +80,7 @@ export class WorkspaceRegistry {
         workspaceDataDir: join(this.dataDir, "workspaces", id),
       };
     });
+    this.hub = new CatalogHub(() => this.catalogSnapshot());
     try {
       this.entries = z
         .array(workspaceSchema)
@@ -211,6 +214,7 @@ export class WorkspaceRegistry {
     const next = [...this.entries, entry];
     this.persist(next);
     this.catalog.invalidate(entry.id);
+    this.hub.notify(entry.id);
     return entry;
   }
   rename(id: string, name: string) {
@@ -222,6 +226,7 @@ export class WorkspaceRegistry {
       this.entries.map((entry) => (entry.id === id ? updated : entry)),
     );
     this.catalog.invalidate(id);
+    this.hub.notify(id);
     return updated;
   }
   async remove(id: string) {
@@ -267,6 +272,7 @@ export class WorkspaceRegistry {
       });
       this.persist(this.entries.filter((entry) => entry.id !== id));
       this.catalog.invalidate(id);
+      this.hub.notify(id);
     } finally {
       this.removing.delete(id);
     }
@@ -297,7 +303,14 @@ export class WorkspaceRegistry {
         globalAgentsFile:
           this.options.globalAgentsFile ?? join(this.dataDir, "AGENTS.md"),
         dataDir: join(this.dataDir, "workspaces", id),
-        onCatalogChanged: () => this.catalog.invalidate(id),
+        onCatalogChanged: () => {
+          this.catalog.invalidate(id);
+          this.hub.notify(id);
+        },
+        onCatalogStateChanged: () => {
+          this.catalog.invalidate(id);
+          this.hub.notify(id);
+        },
       });
       this.services.set(id, service);
     }

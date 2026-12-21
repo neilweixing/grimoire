@@ -71,6 +71,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     ) => void,
     private readonly onCreateThread?: (id: string) => void,
     private readonly onCatalogChanged?: () => void,
+    private readonly onCatalogStateChanged?: () => void,
   ) {
     super(hostOptions);
   }
@@ -399,6 +400,8 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           event.type === "agent_settled"
         )
           host.retryPending = false;
+        if (event.type === "agent_start" || event.type === "agent_end")
+          this.onCatalogStateChanged?.();
         if (event.type === "queue_update")
           this.sources.acceptQueued(threadId, event);
         if (event.type === "tool_execution_start")

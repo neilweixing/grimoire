@@ -2,27 +2,11 @@ import {
   SessionManager,
   type SessionInfo,
 } from "@earendil-works/pi-coding-agent";
-import type { PiThreadMetadata } from "@assistant-ui/react-pi";
+import type { CatalogThread, CatalogWorkspace } from "@grimoire/core";
 import { readdir } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
-export type CatalogThread = PiThreadMetadata & {
-  id: string;
-  workspaceId: string;
-  title: string;
-  status: PiThreadMetadata["status"];
-  archived: boolean;
-  createdAt: string;
-  updatedAt: string;
-  messageCount: number;
-  sessionFile: string;
-};
-
-export type CatalogWorkspace = {
-  id: string;
-  path: string;
-  threads: CatalogThread[];
-};
+export type { CatalogThread, CatalogWorkspace };
 
 export type CatalogSnapshot = {
   workspaces: CatalogWorkspace[];
