@@ -1,104 +1,103 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePiRuntimeExtras } from "@assistant-ui/react-pi";
 import {
-  summarizeConversation,
   threadMetricsResponseSchema,
-  type ChatMessage,
   type ThreadMetricsResponse,
 } from "@grimoire/core";
 import { useWorkspace } from "../../workspaces/context";
 import { workspaceApi } from "../../workspaces/api";
 
-export function usePiMetrics() {
+const REFRESH_DELAY_MS = 75;
+const RETRY_DELAYS_MS = [500, 1500];
+
+export type PiMetrics = {
+  totalTokens: number | null;
+  latestCacheHitRate: number | null;
+  contextUsedPercent: number | null;
+};
+
+export function usePiMetrics(): PiMetrics {
   const { metadata, status, state } = usePiRuntimeExtras();
-  const workspace = useWorkspace();
-  const key = `${workspace.id}:${metadata.id}`;
-  const providerId = metadata.config?.provider;
-  const modelId = metadata.config?.modelId;
+  const { id: workspaceId } = useWorkspace();
+  const { id, config } = metadata;
+  const providerId = config?.provider;
+  const modelId = config?.modelId;
+  const key = `${workspaceId}:${id}`;
   const [saved, setSaved] = useState<{
     key: string;
     value: ThreadMetricsResponse;
-    failed: boolean;
   }>();
+  // Start-to-finish streaming updates replace one message in place; only its
+  // completion changes the settled length. Tool results and compaction count too.
+  const settledLength =
+    state.messages.length - (state.streamingMessageIndex === undefined ? 0 : 1);
+  const compacting = state.compaction.active;
+  const requestRefresh = useRef<() => void>(null);
+
   useEffect(() => {
-    if (!metadata.id || metadata.id.startsWith("__")) return;
+    if (!id || id.startsWith("__")) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
+    let inFlight = false;
+    let queued = false;
+    const refresh = async (attempt = 0) => {
+      inFlight = true;
+      let retryDelay: number | undefined;
       try {
-        const value = threadMetricsResponseSchema.parse(
-          await workspaceApi(
-            workspace.id,
-            `/pi/threads/${metadata.id}/metrics`,
-            { signal: controller.signal },
-          ),
+        const raw = await workspaceApi(
+          workspaceId,
+          `/pi/threads/${id}/metrics`,
+          {
+            signal: controller.signal,
+          },
         );
-        if (!controller.signal.aborted) setSaved({ key, value, failed: false });
-      } catch {
         if (!controller.signal.aborted)
-          setSaved((previous) =>
-            previous?.key === key ? { ...previous, failed: true } : previous,
-          );
+          setSaved({ key, value: threadMetricsResponseSchema.parse(raw) });
+      } catch {
+        retryDelay = RETRY_DELAYS_MS[attempt];
       } finally {
-        // A slow request owns its polling slot; earlier responses cannot arrive
-        // after a newer poll and replace its values.
-        if (!controller.signal.aborted && status === "running")
-          timer = setTimeout(() => void poll(), 1000);
+        inFlight = false;
+        if (!controller.signal.aborted && queued) {
+          queued = false;
+          schedule();
+        } else if (!controller.signal.aborted && retryDelay !== undefined) {
+          timer = setTimeout(() => void refresh(attempt + 1), retryDelay);
+        }
       }
     };
-    void poll();
+    const schedule = () => {
+      // Only a session switch cancels an active request. Changes during it
+      // coalesce into one follow-up instead of discarding a useful response.
+      if (inFlight) {
+        queued = true;
+      } else {
+        clearTimeout(timer);
+        timer = setTimeout(() => void refresh(), REFRESH_DELAY_MS);
+      }
+    };
+    requestRefresh.current = schedule;
+    window.addEventListener("online", schedule);
+    window.addEventListener("focus", schedule);
     return () => {
+      requestRefresh.current = null;
+      window.removeEventListener("online", schedule);
+      window.removeEventListener("focus", schedule);
       controller.abort();
       clearTimeout(timer);
     };
-  }, [metadata.id, status, workspace.id, key, providerId, modelId]);
-  const current = saved?.key === key ? saved : undefined;
-  const runs = current?.value.runs ?? [];
-  const nativeCalls = state.messages.filter(
-    (message) => message.role === "assistant",
-  ).length;
-  const recordedCalls = runs.reduce(
-    (sum, run) => sum + (run.completedCalls ?? run.modelCalls),
-    0,
-  );
-  const messages: ChatMessage[] = state.messages
-    .filter((message) => message.role === "user")
-    .map((_, index) => ({
-      id: `user-${index}`,
-      role: "user",
-      status: "complete",
-      content: [],
-    }));
-  for (const [index, metrics] of runs.entries())
-    messages.push({
-      id: `run-${index}`,
-      role: "assistant",
-      status: "complete",
-      content: [],
-      metrics,
-    });
-  const result = summarizeConversation(messages, {
-    historyComplete: !current?.failed && nativeCalls === recordedCalls,
-  });
-  const selected = current?.value.model;
-  const last = runs.at(-1);
+  }, [workspaceId, id, key]);
+
+  useEffect(() => {
+    requestRefresh.current?.();
+  }, [key, status, settledLength, compacting, providerId, modelId]);
+
+  const value = saved?.key === key ? saved.value : undefined;
+  const selected = value?.model;
   const sameModel =
-    !current?.failed &&
-    selected?.providerId === providerId &&
-    selected?.modelId === modelId;
-  const contextWindow = sameModel ? (selected?.contextWindow ?? null) : null;
-  const contextInputTokens =
-    sameModel && last?.providerId === providerId && last?.model === modelId
-      ? result.contextInputTokens
-      : null;
+    selected?.providerId === providerId && selected?.modelId === modelId;
   return {
-    ...result,
-    tokensPerSecond: current?.failed ? null : result.tokensPerSecond,
-    contextWindow,
-    contextInputTokens,
-    contextUsedPercent:
-      contextInputTokens !== null && contextWindow
-        ? (contextInputTokens / contextWindow) * 100
-        : null,
+    totalTokens: value?.totalTokens ?? null,
+    latestCacheHitRate: value?.latestCacheHitRate ?? null,
+    contextUsedPercent: sameModel ? (value?.contextUsedPercent ?? null) : null,
   };
 }

@@ -1,9 +1,8 @@
-import { CircleGauge, Database, Gauge, GitBranch } from "lucide-react";
-import { summarizeConversation } from "@grimoire/core";
+import { ChartPie, Database, GitBranch } from "lucide-react";
+import type { PiMetrics } from "./pi-metrics";
 import { useI18n } from "../../i18n/i18n";
 import { Tooltip } from "../../shared/ui/tooltip";
 
-export type ConversationMetrics = ReturnType<typeof summarizeConversation>;
 const tokens = (value: number) =>
   value >= 1_000_000
     ? `${(value / 1_000_000).toFixed(1)}M`
@@ -15,21 +14,28 @@ export function MetricsBar({
   metrics,
   branch = null,
 }: {
-  metrics: ConversationMetrics;
+  metrics: PiMetrics;
   branch?: string | null;
 }) {
   const { t, locale } = useI18n();
   const number = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en-US", {
     maximumFractionDigits: 1,
   });
-  const total =
+  const tokenLabel =
     metrics.totalTokens === null
+      ? "— tok"
+      : `${tokens(metrics.totalTokens)} tok`;
+  const cache =
+    metrics.latestCacheHitRate === null
       ? "—"
-      : `${metrics.usageComplete ? "" : "≥"}${tokens(metrics.totalTokens)}`;
-  const speedLabel = `${metrics.tokensPerSecond === null ? "—" : number.format(metrics.tokensPerSecond)} tok/s`;
-  const tokenLabel = `${total} tok`;
-  const cacheLabel = `${t("cacheHit")} ${metrics.cacheHitRate === null ? "-" : `${number.format(metrics.cacheHitRate * 100)}%${metrics.cacheComplete ? "" : ` (${t("metricsPartial")})`}`}`;
-  const contextLabel = `${t("context")} ${metrics.contextUsedPercent === null ? "—" : `${number.format(metrics.contextUsedPercent)}%`}`;
+      : `${number.format(metrics.latestCacheHitRate * 100)}%`;
+  const cacheLabel = `${t("cacheHit")} ${cache}`;
+  const usageLabel = `${tokenLabel} · ${t("latestCacheHit")} ${cache}`;
+  const context =
+    metrics.contextUsedPercent === null
+      ? "—"
+      : `${number.format(metrics.contextUsedPercent)}%`;
+  const contextLabel = `${t("context")} ${context}`;
   const branchLabel = `${t("gitBranch")}: ${branch || "-"}`;
   return (
     <div
@@ -38,33 +44,14 @@ export function MetricsBar({
       }
       aria-label={t("runMetrics")}
     >
-      <Tooltip content={speedLabel}>
+      <Tooltip content={usageLabel}>
         <span
           className={
             "metric-group inline-flex items-center gap-[5px] whitespace-nowrap [&_>_svg]:shrink-0 [@container_chat-pane_(max-width:_640px)]:justify-center [@container_chat-pane_(max-width:_640px)]:w-[32px] [@container_chat-pane_(max-width:_640px)]:h-[32px] [@container_chat-pane_(max-width:_640px)]:rounded-[6px] [@container_chat-pane_(max-width:_640px)]:[&:hover]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:hover]:text-text [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:text-text"
           }
           tabIndex={0}
           role="group"
-          aria-label={speedLabel}
-        >
-          <Gauge size={14} aria-hidden="true" />
-          <span
-            className={
-              "metric-details whitespace-nowrap [@container_chat-pane_(max-width:_640px)]:hidden"
-            }
-          >
-            {speedLabel}
-          </span>
-        </span>
-      </Tooltip>
-      <Tooltip content={`${tokenLabel} · ${cacheLabel}`}>
-        <span
-          className={
-            "metric-group inline-flex items-center gap-[5px] whitespace-nowrap [&_>_svg]:shrink-0 [@container_chat-pane_(max-width:_640px)]:justify-center [@container_chat-pane_(max-width:_640px)]:w-[32px] [@container_chat-pane_(max-width:_640px)]:h-[32px] [@container_chat-pane_(max-width:_640px)]:rounded-[6px] [@container_chat-pane_(max-width:_640px)]:[&:hover]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:hover]:text-text [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:bg-accent-soft [@container_chat-pane_(max-width:_640px)]:[&:focus-visible]:text-text"
-          }
-          tabIndex={0}
-          role="group"
-          aria-label={`${tokenLabel} · ${cacheLabel}`}
+          aria-label={usageLabel}
         >
           <Database size={14} aria-hidden="true" />
           <span
@@ -92,13 +79,13 @@ export function MetricsBar({
           role="group"
           aria-label={contextLabel}
         >
-          <CircleGauge size={14} aria-hidden="true" />
+          <ChartPie size={14} aria-hidden="true" />
           <span
             className={
               "metric-details whitespace-nowrap [@container_chat-pane_(max-width:_640px)]:hidden"
             }
           >
-            {contextLabel}
+            {context}
           </span>
         </span>
       </Tooltip>
