@@ -438,6 +438,14 @@ it("uses native tools, persists sessions, and records real usage after one-time 
   expect(request).toMatchObject({ kind: "confirm" });
   expect(JSON.stringify(request)).toContain("Approved code");
   const routes = piRoutes(() => service);
+  const waitingMetrics = threadMetricsResponseSchema.parse(
+    await (await routes.request(`/threads/${id}/metrics`)).json(),
+  );
+  expect(waitingMetrics).toMatchObject({
+    totalTokens: 110,
+    contextUsedPercent: expect.any(Number),
+  });
+  expect(waitingMetrics.contextUsedPercent).toBeGreaterThan(0);
   const other = await supervisor.createThread();
   const answer = (thread: string) =>
     routes.request(`/threads/${thread}/host-ui`, {
@@ -477,9 +485,9 @@ it("uses native tools, persists sessions, and records real usage after one-time 
   const metricsResponse = threadMetricsResponseSchema.parse(
     await (await routes.request(`/threads/${id}/metrics`)).json(),
   );
-  expect(metricsResponse.runs[0]).toMatchObject({
-    completedCalls: 2,
-    cacheUsage: { calls: 2, readTokens: 40 },
+  expect(metricsResponse).toMatchObject({
+    totalTokens: 220,
+    latestCacheHitRate: 0.2,
   });
   expect(metricsResponse.model).toEqual({
     providerId: "fixture",
@@ -504,6 +512,16 @@ it("uses native tools, persists sessions, and records real usage after one-time 
     (await reopened.listThreads()).some((thread) => thread.id === id),
   ).toBe(true);
   expect((await reopened.getThread(id)).messages.length).toBeGreaterThan(2);
+  const coldRoutes = piRoutes(() => service);
+  const readThread = vi.spyOn(reopened, "getThread");
+  try {
+    expect(
+      await (await coldRoutes.request(`/threads/${id}/metrics`)).json(),
+    ).toEqual(metricsResponse);
+    expect(readThread).toHaveBeenCalledTimes(1);
+  } finally {
+    readThread.mockRestore();
+  }
 }, 15000);
 it("denies writes in read-only mode without asking for approval", async () => {
   const supervisor = await service.supervisor();
