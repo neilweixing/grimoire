@@ -69,6 +69,44 @@ const topbar = (title?: string) => (
   />
 );
 
+it("keeps the project name in the open overview in sync without moving focus", async () => {
+  const render = (projectName?: string) => (
+    <BrowserTopbar
+      open={false}
+      projectName={projectName}
+      title="Current task"
+      onToggle={() => {}}
+      onToggleChanges={() => {}}
+    />
+  );
+  await act(async () => root.render(render("grimoire")));
+  const trigger =
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!;
+  await act(async () =>
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    ),
+  );
+  const review = container.querySelector(".overview-review-item");
+  const project = () => container.querySelector(".overview-project span");
+  expect(project()?.textContent).toBe("grimoire");
+  expect(document.activeElement).toBe(review);
+  expect(container.querySelector(".overview-project button")).toBeNull();
+
+  for (const name of ["另一个项目", "datapilot-studio-cloud-workspace"]) {
+    await act(async () => root.render(render(name)));
+    expect(project()?.textContent).toBe(name);
+    expect(project()?.getAttribute("title")).toBe(name);
+    expect(document.activeElement).toBe(review);
+    expect(container.querySelector(".session-title")?.textContent).toBe(
+      "Current task",
+    );
+  }
+  await act(async () => root.render(render()));
+  expect(container.querySelector(".overview-project")).toBeNull();
+  expect(container.querySelector(".overview-menu")).not.toBeNull();
+});
+
 it("shows the current session title in the leading topbar area", async () => {
   await act(async () => root.render(topbar("Investigate build failure")));
   const label = container.querySelector(".session-title");
