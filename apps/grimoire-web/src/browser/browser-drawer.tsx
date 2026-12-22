@@ -57,6 +57,7 @@ export type ChangesSummary = {
 };
 
 export function BrowserTopbar({
+  projectName,
   open,
   onToggle,
   changesSummary,
@@ -70,6 +71,7 @@ export function BrowserTopbar({
   isRunning = false,
   title,
 }: {
+  projectName?: string;
   open: boolean;
   onToggle(): void;
   changesSummary?: ChangesSummary;
@@ -115,6 +117,7 @@ export function BrowserTopbar({
       <div className="flex items-center gap-[6px] shrink-0 [-webkit-app-region:no-drag]">
         {onToggleChanges && (
           <OverviewPanel
+            projectName={projectName}
             sessionId={sessionId}
             open={overviewOpen ?? localOverviewOpen}
             onOpenChange={onOverviewOpenChange ?? setLocalOverviewOpen}

@@ -584,6 +584,7 @@ function WorkspaceApp({
           }
         >
           <BrowserTopbar
+            projectName={workspace.name}
             onExpandSidebar={
               !sidebarOpen ? () => setSidebarOpen(true) : undefined
             }

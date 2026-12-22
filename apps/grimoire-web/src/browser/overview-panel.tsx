@@ -5,12 +5,13 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { FileDiff, FileText } from "lucide-react";
+import { FileDiff, FileText, Folder } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 import { menuItemClassName, menuSurfaceClassName } from "../shared/ui/menu";
 import type { ChangesSummary } from "./browser-drawer";
 
 export function OverviewPanel({
+  projectName,
   sessionId,
   open,
   onOpenChange,
@@ -20,6 +21,7 @@ export function OverviewPanel({
   onHeightChange,
   onReview,
 }: {
+  projectName?: string;
   sessionId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -138,6 +140,18 @@ export function OverviewPanel({
           <div className="shrink-0 px-[10px] py-[6px] text-[12px] leading-[18px] font-medium text-muted">
             {t("workspaceOverview")}
           </div>
+          {projectName && (
+            <div className="overview-project flex items-center gap-[8px] shrink-0 min-w-0 px-[12px] py-[8px] text-[13px] leading-[20px] text-ink">
+              <Folder
+                size={16}
+                className="shrink-0 text-muted"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 truncate" title={projectName}>
+                {projectName}
+              </span>
+            </div>
+          )}
           <button
             ref={review}
             type="button"
