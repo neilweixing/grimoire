@@ -40,7 +40,14 @@ Check occupied ports before starting services. Do not stop another project's ser
 - Define cross-process request/response shapes in `@grimoire/core`; validate untrusted input at the server boundary.
 - Keep changes focused. Preserve unrelated working-tree changes, provider configuration, and existing conversation data.
 - Keep upstream dependencies unmodified by default. Prefer public APIs, application-owned adapters, and official upstream fixes over local patches. Do not edit `node_modules` or introduce or expand dependency patches as a routine workaround. If public APIs cannot meet a requirement, explain the limitation and evaluate upstream fixes or supported alternatives before considering a patch. Retain existing patches until their replacement has been verified.
-- Update the relevant README section when changing documented setup, configuration, or behavior. Do not edit generated build output.
+- Do not edit generated build output.
+
+## Documentation scope
+
+- Keep `README.md` a concise, stable product introduction: what Grimoire is, its core capabilities, downloads, quick start, essential data/privacy information, and links to detailed documentation.
+- Do not append README content for routine feature additions, bug fixes, UI adjustments, implementation details, or each completed task. It is not a changelog or an exhaustive behavior specification.
+- Update the README only when its product-level information becomes inaccurate or the user explicitly requests a change. Prefer replacing or shortening existing text over adding paragraphs.
+- Put necessary setup, configuration, architecture, and operational details in the relevant document under `docs/`; keep UI conventions in the UI Skill and its design-system reference. Record version-specific changes in release notes rather than the README.
 
 ## Commit message conventions
 
