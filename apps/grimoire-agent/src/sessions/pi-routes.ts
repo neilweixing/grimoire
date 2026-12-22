@@ -1,4 +1,4 @@
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { streamSSE } from "hono/streaming";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -10,13 +10,18 @@ import {
   findUserQuestion,
   userAnswerSchema,
 } from "@grimoire/core";
-import type { PiHostUiResponse } from "@assistant-ui/react-pi";
+import type {
+  PiHostUiResponse,
+  PiThreadMetadata,
+} from "@assistant-ui/react-pi";
 import { chatHistory } from "./chat-history.js";
 import { PiService } from "./pi-service.js";
 import { PolicyError, SkillSelectionError } from "../execution/policy-error.js";
 import { CredentialsLockedError } from "../providers/secret-store.js";
 import { errorMessage } from "../shared/errors.js";
 import type { CatalogThread } from "../workspaces/catalog-reader.js";
+
+type ThreadEnv = { Variables: { checkedThreadMetadata: PiThreadMetadata } };
 
 const identifier = z.string().uuid();
 const inputSchema = z
@@ -42,7 +47,7 @@ export function piRoutes(
   const workspaceId = (c: Context) =>
     c.req.header("x-grimoire-workspace") || "default";
   const service = (c: Context) => resolveService(workspaceId(c));
-  const app = new Hono();
+  const app = new Hono<ThreadEnv>();
   app.onError((error, c) => {
     if (error instanceof CredentialsLockedError)
       return c.json(
@@ -68,12 +73,13 @@ export function piRoutes(
       500,
     );
   });
-  const checkThread = async (c: Context, next: () => Promise<void>) => {
+  const checkThread: MiddlewareHandler<ThreadEnv> = async (c, next) => {
     const id = identifier.parse(c.req.param("id"));
     const current = service(c);
     const snapshot = await (await current.supervisor()).getThread(id);
     if (snapshot.metadata.workspacePath !== current.workspace)
       throw new PolicyError("This chat belongs to a different workspace.");
+    c.set("checkedThreadMetadata", snapshot.metadata);
     await next();
   };
   app.use("/threads/:id/*", checkThread);
@@ -278,13 +284,19 @@ export function piRoutes(
     await service(c).refreshCredentials();
     const current = service(c);
     const id = c.req.param("id");
-    const snapshot = await (await current.supervisor()).getThread(id);
+    const metadata = c.get("checkedThreadMetadata");
+    const model = current.metricsModel(
+      metadata.config?.provider,
+      metadata.config?.modelId,
+    );
     return c.json({
-      runs: current.getMetrics(id),
-      model: current.metricsModel(
-        snapshot.metadata.config?.provider,
-        snapshot.metadata.config?.modelId,
-      ),
+      ...current.sessionUsage(id, metadata.sessionFile),
+      contextUsedPercent:
+        model.contextWindow &&
+        metadata.contextUsage?.contextWindow === model.contextWindow
+          ? metadata.contextUsage.percent
+          : null,
+      model,
     });
   });
   app.get("/threads/:id/todos", async (c) =>

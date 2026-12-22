@@ -13,6 +13,7 @@ import { defaultPiDataDir } from "../runtime-paths.js";
 import {
   DefaultResourceLoader,
   ModelRuntime,
+  SessionManager,
   SettingsManager,
   createMcpExtension,
   createCodemodeExtension,
@@ -50,6 +51,7 @@ import {
 } from "../execution/sandbox.js";
 import type { BrowserBridge } from "../browser/browser-tools.js";
 import { RunMetricsCollector } from "./metrics.js";
+import { summarizeSessionUsage } from "./session-usage.js";
 import { SkillCatalog } from "../integrations/skill-catalog.js";
 import { IntegrationStore } from "../integrations/integrations.js";
 import { AttachmentStore } from "../attachments/attachments.js";
@@ -128,6 +130,10 @@ export class PiService {
 
   private readonly catalogs = new Map<string, Set<string>>();
   private readonly collectors = new Map<string, RunMetricsCollector>();
+  private readonly sessionManagers = new Map<
+    string,
+    ExtensionContext["sessionManager"]
+  >();
   private readonly metadata: SessionMetadataStore;
   private readonly todoStore = new TodoStore();
   private readonly imports = new Map<string, Promise<string>>();
@@ -420,6 +426,13 @@ export class PiService {
           }),
         };
       });
+      pi.on("session_start", (_event, ctx) => {
+        if (isCurrent())
+          this.sessionManagers.set(
+            ctx.sessionManager.getSessionId(),
+            ctx.sessionManager,
+          );
+      });
       pi.on("agent_start", (_event, ctx) => {
         if (!isCurrent()) return;
         const id = ctx.sessionManager.getSessionId();
@@ -604,6 +617,7 @@ export class PiService {
         this.sessionIntegrations.detach(id);
         this.inputSources.detach(id);
         this.collectors.delete(id);
+        this.sessionManagers.delete(id);
       },
       (id) => {
         const mode = this.defaultPermissionMode();
@@ -700,6 +714,16 @@ export class PiService {
     const saved = this.metadata.runs(id);
     const running = this.collectors.get(id);
     return running ? [...saved, running.snapshot()] : saved;
+  }
+  sessionUsage(id: string, sessionFile?: string) {
+    const manager = this.sessionManagers.get(id);
+    const entries =
+      manager && manager.getSessionFile() === sessionFile
+        ? manager.getEntries()
+        : sessionFile
+          ? SessionManager.open(sessionFile).getEntries()
+          : [];
+    return summarizeSessionUsage(entries);
   }
   metricsModel(providerId?: string, modelId?: string) {
     return {

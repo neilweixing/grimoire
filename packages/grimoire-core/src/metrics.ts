@@ -30,7 +30,9 @@ export const runMetricsSchema = z.object({
 export type RunMetrics = z.infer<typeof runMetricsSchema>;
 
 export const threadMetricsResponseSchema = z.object({
-  runs: z.array(runMetricsSchema),
+  totalTokens: metricCount.nullable(),
+  latestCacheHitRate: z.number().min(0).max(1).nullable(),
+  contextUsedPercent: metricCount.nullable(),
   model: z
     .object({
       providerId: z.string().nullable(),
