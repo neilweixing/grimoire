@@ -207,10 +207,7 @@ export function WorkspacePicker({
   };
   return (
     <>
-      <section
-        className={"project-section mt-[23px]"}
-        aria-label={t("projects")}
-      >
+      <section className={"project-section"} aria-label={t("projects")}>
         <SidebarSectionHeader
           section="projects"
           collapsed={collapsed}
@@ -234,9 +231,7 @@ export function WorkspacePicker({
         </SidebarSectionHeader>
         <nav
           id="sidebar-projects-list"
-          className={
-            "project-list [&[hidden]]:hidden flex flex-col gap-[3px] max-h-[42vh] overflow-y-auto"
-          }
+          className={"project-list [&[hidden]]:hidden flex flex-col gap-[3px]"}
           hidden={collapsed}
           aria-label={t("selectWorkspace")}
         >

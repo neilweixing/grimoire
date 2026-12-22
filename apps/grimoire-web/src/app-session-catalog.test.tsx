@@ -123,6 +123,39 @@ afterEach(async () => {
   Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
 });
 
+it("groups projects above recent chats while leaving sidebar actions outside the shared scroll region", async () => {
+  await render();
+  await emitCatalog([
+    streamThread("one", "one-chat", "One history"),
+    streamThread("two", "two-chat", "Two history"),
+  ]);
+  const region = container.querySelector(".sidebar-scroll")!;
+  expect(container.querySelectorAll(".sidebar-scroll")).toHaveLength(1);
+  const projects = region.querySelector("#sidebar-projects-list")!;
+  const recent = region.querySelector("#sidebar-recent-list")!;
+  expect(
+    projects.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  for (const selector of [
+    ".brand",
+    ".new-chat-button",
+    ".plugins-button",
+    ".settings-footer",
+  ]) {
+    expect(container.querySelector(selector)).not.toBeNull();
+    expect(region.contains(container.querySelector(selector))).toBe(false);
+  }
+  const projectToggle = region.querySelector<HTMLButtonElement>(
+    '[aria-controls="sidebar-projects-list"]',
+  )!;
+  await act(async () => projectToggle.click());
+  expect(projects.hasAttribute("hidden")).toBe(true);
+  expect(recentTitles()).toEqual(["One history", "Two history"]);
+  expect(container.querySelector(".sidebar-scroll")).toBe(region);
+  await act(async () => projectToggle.click());
+  expect(projects.hasAttribute("hidden")).toBe(false);
+});
+
 it("orders recent chats by latest activity and keeps order stable on selection or title changes", async () => {
   fixture.conversations = [
     { id: "one-chat", remoteId: "one-chat", title: "One history" },
