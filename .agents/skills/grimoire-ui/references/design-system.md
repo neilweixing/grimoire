@@ -123,6 +123,10 @@ Left-align labels, inputs, headings, and lists to the same content edge. In sett
 
 Use `min-width: 0` in shrinking flex/grid content. Sidebar names and trigger values truncate with an ellipsis; preserve access to the full value when useful. Avoid clipping essential form errors or confirmation consequences. Drawer resizing must leave enough room for the composer controls and metrics; clamp width instead of hiding those controls.
 
+### Sidebar scrolling
+
+Keep New chat and Plugins fixed above a single `flex-1 min-h-0 overflow-y-auto` navigation region, separated by 23px of spacing. Projects come first, followed by Recent. Remove independent height caps and scrolling from both lists so headings and rows move together. Settings stays outside the region at the bottom. Use the same structure for expanded navigation, the temporary preview, and the empty-project state; preserve section collapse controls, project expansion, and shared scrollbar styling.
+
 ### Sidebar edge reveal
 
 Collapsing hides all navigation and releases its layout width. Keep the top-left Expand button visible, clear of native macOS window controls. Hover the leftmost 8px for 150ms to reveal the complete sidebar without moving keyboard focus or resizing the conversation. Reuse the permanent sidebar's width, full-height layout, `--sidebar` background, header, Recent, Projects, Settings, and selection hierarchy. Place it flush with the viewport's top and left edges; omit outer margins, border, rounded frame, and shadow. Preserve native title-bar dragging and traffic-light clearance.

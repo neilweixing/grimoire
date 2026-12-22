@@ -512,65 +512,65 @@ function WorkspaceApp({
             <Puzzle size={16} />
             {t("plugins")}
           </button>
-          <WorkspacePicker
-            workspaces={workspaces}
-            onSelect={onSelect}
-            onAdded={onAdded}
-            chats={allChats}
-            currentChatId={chat.currentRemoteId}
-            onOpenChat={onOpenChat}
-            onDeleteChat={requestDeleteChat}
-            onNewChat={onNewChat}
-            onRenamed={onRenamed}
-            onDeleted={onDeleted}
-          />
-          <SidebarSectionHeader
-            section="recent"
-            collapsed={recentCollapsed}
-            onToggle={toggleRecent}
-          />
-          {catalogError && (
-            <p
-              className={
-                "sidebar-load-error text-muted text-[10px] mt-0 mr-[10px] mb-[8px] ml-[10px]"
-              }
-              role="status"
-            >
-              {t("projectChatsLoadFailed")}
-            </p>
-          )}
-          <nav
-            id="sidebar-recent-list"
-            className={
-              "chat-list flex-1 overflow-y-auto min-h-0 [&[hidden]]:hidden"
-            }
-            hidden={recentCollapsed}
-            aria-label={t("chats")}
-          >
-            {recent.map((conversation) => (
-              <div
-                key={conversation.id}
-                className="chat-item group/chat-row flex rounded-[6px] mt-[1px] mr-0 mb-[1px] ml-0 text-ink hover:bg-nav-hover [&:has(:focus-visible)]:bg-nav-hover"
+          <div className="sidebar-scroll flex-1 min-h-0 overflow-y-auto mt-[23px]">
+            <WorkspacePicker
+              workspaces={workspaces}
+              onSelect={onSelect}
+              onAdded={onAdded}
+              chats={allChats}
+              currentChatId={chat.currentRemoteId}
+              onOpenChat={onOpenChat}
+              onDeleteChat={requestDeleteChat}
+              onNewChat={onNewChat}
+              onRenamed={onRenamed}
+              onDeleted={onDeleted}
+            />
+            <SidebarSectionHeader
+              section="recent"
+              collapsed={recentCollapsed}
+              onToggle={toggleRecent}
+            />
+            {catalogError && (
+              <p
+                className={
+                  "sidebar-load-error text-muted text-[10px] mt-0 mr-[10px] mb-[8px] ml-[10px]"
+                }
+                role="status"
               >
-                <button
-                  className={
-                    "chat-select flex items-center gap-[9px] flex-1 min-w-0 pt-[6px] pr-[10px] pb-[6px] pl-[10px] bg-transparent text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_svg]:shrink-0 [&_span]:whitespace-nowrap [&_span]:overflow-hidden [&_span]:text-ellipsis"
-                  }
-                  onClick={() =>
-                    onOpenChat(conversation.workspaceId, conversation.id)
-                  }
+                {t("projectChatsLoadFailed")}
+              </p>
+            )}
+            <nav
+              id="sidebar-recent-list"
+              className={"chat-list [&[hidden]]:hidden"}
+              hidden={recentCollapsed}
+              aria-label={t("chats")}
+            >
+              {recent.map((conversation) => (
+                <div
+                  key={conversation.id}
+                  className="chat-item group/chat-row flex rounded-[6px] mt-[1px] mr-0 mb-[1px] ml-0 text-ink hover:bg-nav-hover [&:has(:focus-visible)]:bg-nav-hover"
                 >
-                  <span>{conversation.title || t("newChat")}</span>
-                </button>
-                <ChatRowAction
-                  running={conversation.running}
-                  completed={conversation.completed}
-                  title={conversation.title || t("newChat")}
-                  onDelete={() => requestDeleteChat(conversation)}
-                />
-              </div>
-            ))}
-          </nav>
+                  <button
+                    className={
+                      "chat-select flex items-center gap-[9px] flex-1 min-w-0 pt-[6px] pr-[10px] pb-[6px] pl-[10px] bg-transparent text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_svg]:shrink-0 [&_span]:whitespace-nowrap [&_span]:overflow-hidden [&_span]:text-ellipsis"
+                    }
+                    onClick={() =>
+                      onOpenChat(conversation.workspaceId, conversation.id)
+                    }
+                  >
+                    <span>{conversation.title || t("newChat")}</span>
+                  </button>
+                  <ChatRowAction
+                    running={conversation.running}
+                    completed={conversation.completed}
+                    title={conversation.title || t("newChat")}
+                    onDelete={() => requestDeleteChat(conversation)}
+                  />
+                </div>
+              ))}
+            </nav>
+          </div>
           <SettingsFooter
             onSettings={() => {
               setSettingsSection("general");
@@ -863,24 +863,26 @@ function EmptyProjects({
           <Puzzle size={16} />
           {t("plugins")}
         </button>
-        <WorkspacePicker
-          workspaces={[]}
-          chats={[]}
-          currentChatId=""
-          onSelect={() => {}}
-          onOpenChat={() => {}}
-          onDeleteChat={() => {}}
-          onNewChat={add}
-          onRenamed={() => {}}
-          onDeleted={() => {}}
-          onAdded={onAdded}
-          openSignal={openSignal}
-        />
-        <SidebarSectionHeader
-          section="recent"
-          collapsed={recentCollapsed}
-          onToggle={toggleRecent}
-        />
+        <div className="sidebar-scroll flex-1 min-h-0 overflow-y-auto mt-[23px]">
+          <WorkspacePicker
+            workspaces={[]}
+            chats={[]}
+            currentChatId=""
+            onSelect={() => {}}
+            onOpenChat={() => {}}
+            onDeleteChat={() => {}}
+            onNewChat={add}
+            onRenamed={() => {}}
+            onDeleted={() => {}}
+            onAdded={onAdded}
+            openSignal={openSignal}
+          />
+          <SidebarSectionHeader
+            section="recent"
+            collapsed={recentCollapsed}
+            onToggle={toggleRecent}
+          />
+        </div>
         <SettingsFooter
           onSettings={() => {
             setSettingsOpen(true);
