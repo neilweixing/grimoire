@@ -654,7 +654,7 @@ function WorkspaceApp({
             </div>
           )}
           <div
-            className={`workspace-chat-content flex flex-1 min-w-0 min-h-0 transition-[padding-top] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${overviewHeight !== null ? "[&_.thread-body]:pr-[276px] [@container_main-pane_(max-width:_635px)]:[&_.thread-body]:pr-0 [@container_main-pane_(max-width:_635px)]:pt-[var(--overview-space)]" : ""}`}
+            className={`workspace-chat-content flex flex-1 min-w-0 min-h-0 transition-[padding] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${overviewHeight !== null ? "pr-[276px] [@container_main-pane_(max-width:_635px)]:pr-0 [@container_main-pane_(max-width:_635px)]:pt-[var(--overview-space)]" : ""}`}
             style={
               overviewHeight === null
                 ? undefined
