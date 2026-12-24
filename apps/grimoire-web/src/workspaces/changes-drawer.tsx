@@ -20,6 +20,7 @@ import { useI18n } from "../i18n/i18n";
 import { writeClipboardText } from "../desktop/clipboard";
 import { parseDiffRows } from "../chat/diff-rows";
 import { DiffSideBySide, DiffUnified } from "../chat/diff-code-block";
+import { Select } from "../shared/ui/select";
 import { useWorkspaceGitDiff } from "./git-changes";
 
 type DiffLayout = "unified" | "split";
@@ -72,6 +73,8 @@ export function ChangesPanel({
   active,
   workspaceId,
   status,
+  selectedFolder,
+  onSelectFolder,
   loading,
   error,
   revision,
@@ -81,6 +84,8 @@ export function ChangesPanel({
   active: boolean;
   workspaceId: string;
   status: WorkspaceGitStatus | null;
+  selectedFolder?: string | null;
+  onSelectFolder?: (folder: string) => void;
   loading: boolean;
   error: boolean;
   revision: number;
@@ -98,15 +103,41 @@ export function ChangesPanel({
       return "unified";
     }
   });
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<{
+    folder: string | null;
+    path: string;
+  } | null>(null);
+  const [internalFolder, setInternalFolder] = useState<string | null>(null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
 
+  const effectiveSelectedFolder =
+    onSelectFolder !== undefined
+      ? selectedFolder
+      : (internalFolder ?? selectedFolder);
+  const folders = status?.folders ?? [];
+  const hasMultipleFolders = folders.length > 1;
+  const activeFolderStatus = useMemo(() => {
+    if (!folders.length) return status;
+    return (
+      folders.find((entry) => entry.folder === effectiveSelectedFolder) ??
+      folders.find((entry) => entry.isRepo) ??
+      folders[0]!
+    );
+  }, [folders, effectiveSelectedFolder, status]);
+  const activeFolderPath =
+    hasMultipleFolders && activeFolderStatus && "folder" in activeFolderStatus
+      ? activeFolderStatus.folder
+      : null;
+
+  const selectedPath =
+    selectedFile?.folder === activeFolderPath ? selectedFile.path : null;
+
   const filteredFiles = useMemo(() => {
-    const files = status?.files ?? [];
+    const files = activeFolderStatus?.files ?? [];
     if (scope === "staged") return files.filter((file) => file.staged);
     if (scope === "unstaged") return files.filter((file) => file.unstaged);
     return files;
-  }, [status?.files, scope]);
+  }, [activeFolderStatus?.files, scope]);
 
   const activeFile: WorkspaceGitFile | null = useMemo(() => {
     if (!filteredFiles.length) return null;
@@ -121,10 +152,33 @@ export function ChangesPanel({
     active && activeFile ? activeFile.path : null,
     scope,
     revision,
+    activeFolderPath,
   );
   const parsedDiff = useMemo(
     () => (diffState.diff?.patch ? parseDiffRows(diffState.diff.patch) : null),
     [diffState.diff?.patch],
+  );
+
+  const folderSelector = hasMultipleFolders && (
+    <div className="flex items-center gap-[8px] px-[12px] py-[6px] border-b border-border bg-sidebar/30">
+      <Select
+        value={activeFolderPath ?? ""}
+        label={t("projectFolders")}
+        className="w-full min-w-0"
+        options={folders.map((entry) => ({
+          value: entry.folder,
+          label: entry.name,
+          description: entry.isRepo
+            ? (entry.branch ?? undefined)
+            : t("changesNotGitTitle"),
+        }))}
+        onChange={(nextFolder) => {
+          setSelectedFile(null);
+          if (onSelectFolder) onSelectFolder(nextFolder);
+          else setInternalFolder(nextFolder);
+        }}
+      />
+    </div>
   );
 
   useEffect(() => {
@@ -194,54 +248,61 @@ export function ChangesPanel({
     );
   }
 
-  if (status && !status.isRepo) {
+  if (activeFolderStatus && !activeFolderStatus.isRepo) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-[8px] p-[24px] text-center">
-        <GitBranch size={24} className="text-muted" />
-        <p className="m-0 text-[14px] leading-[20px] font-medium text-ink">
-          {t("changesNotGitTitle")}
-        </p>
-        <p className="m-0 max-w-[280px] text-[12px] leading-[18px] text-text">
-          {t("changesNotGitDescription")}
-        </p>
+      <div className="flex-1 min-h-0 flex flex-col">
+        {folderSelector}
+        <div className="flex-1 flex flex-col items-center justify-center gap-[8px] p-[24px] text-center">
+          <GitBranch size={24} className="text-muted" />
+          <p className="m-0 text-[14px] leading-[20px] font-medium text-ink">
+            {t("changesNotGitTitle")}
+          </p>
+          <p className="m-0 max-w-[280px] text-[12px] leading-[18px] text-text">
+            {t("changesNotGitDescription")}
+          </p>
+        </div>
       </div>
     );
   }
 
-  if (status && status.files.length === 0) {
+  if (activeFolderStatus && activeFolderStatus.files.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-[8px] p-[24px] text-center">
-        <Check size={24} className="text-muted" />
-        <p className="m-0 text-[14px] leading-[20px] font-medium text-ink">
-          {t("changesCleanTitle")}
-        </p>
-        <p className="m-0 max-w-[280px] text-[12px] leading-[18px] text-text">
-          {status.branch
-            ? t("changesCleanBranch", { branch: status.branch })
-            : t("changesCleanDescription")}
-        </p>
-        <button
-          type="button"
-          className="mt-[4px] inline-flex items-center justify-center gap-[6px] min-h-[30px] px-[10px] rounded-[8px] border border-border bg-transparent text-[12px] leading-[18px] text-text hover:bg-nav-hover hover:text-ink"
-          onClick={onRefresh}
-          disabled={loading}
-        >
-          <RotateCw
-            size={13}
-            className={
-              loading
-                ? "animate-[grimoire-spin_1.2s_linear_infinite] motion-reduce:animate-none"
-                : undefined
-            }
-          />
-          {t("changesRefresh")}
-        </button>
+      <div className="flex-1 min-h-0 flex flex-col">
+        {folderSelector}
+        <div className="flex-1 flex flex-col items-center justify-center gap-[8px] p-[24px] text-center">
+          <Check size={24} className="text-muted" />
+          <p className="m-0 text-[14px] leading-[20px] font-medium text-ink">
+            {t("changesCleanTitle")}
+          </p>
+          <p className="m-0 max-w-[280px] text-[12px] leading-[18px] text-text">
+            {activeFolderStatus.branch
+              ? t("changesCleanBranch", { branch: activeFolderStatus.branch })
+              : t("changesCleanDescription")}
+          </p>
+          <button
+            type="button"
+            className="mt-[4px] inline-flex items-center justify-center gap-[6px] min-h-[30px] px-[10px] rounded-[8px] border border-border bg-transparent text-[12px] leading-[18px] text-text hover:bg-nav-hover hover:text-ink"
+            onClick={onRefresh}
+            disabled={loading}
+          >
+            <RotateCw
+              size={13}
+              className={
+                loading
+                  ? "animate-[grimoire-spin_1.2s_linear_infinite] motion-reduce:animate-none"
+                  : undefined
+              }
+            />
+            {t("changesRefresh")}
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
+      {folderSelector}
       <div className="flex items-center justify-between gap-[8px] min-h-[44px] px-[12px] py-[6px] border-b border-border">
         <div
           className="inline-flex items-center gap-[4px]"
@@ -272,23 +333,23 @@ export function ChangesPanel({
           ))}
         </div>
         <div className="flex items-center gap-[6px] min-w-0">
-          {status && status.summary.additions > 0 && (
+          {activeFolderStatus && activeFolderStatus.summary.additions > 0 && (
             <span className="font-mono text-[12px] leading-[18px] [color:var(--diff-added-text)]">
-              +{status.summary.additions}
+              +{activeFolderStatus.summary.additions}
             </span>
           )}
-          {status && status.summary.deletions > 0 && (
+          {activeFolderStatus && activeFolderStatus.summary.deletions > 0 && (
             <span className="font-mono text-[12px] leading-[18px] [color:var(--diff-removed-text)]">
-              −{status.summary.deletions}
+              −{activeFolderStatus.summary.deletions}
             </span>
           )}
-          {status?.branch && (
+          {activeFolderStatus?.branch && (
             <span
               className="inline-flex items-center gap-[4px] min-w-0 max-w-[110px] text-[12px] leading-[18px] text-muted"
-              title={status.branch}
+              title={activeFolderStatus.branch}
             >
               <GitBranch size={12} className="shrink-0" />
-              <span className="truncate">{status.branch}</span>
+              <span className="truncate">{activeFolderStatus.branch}</span>
             </span>
           )}
           <button
@@ -351,7 +412,10 @@ export function ChangesPanel({
             event.key === "ArrowDown"
               ? Math.min(filteredFiles.length - 1, currentIndex + 1)
               : Math.max(0, currentIndex - 1);
-          setSelectedPath(filteredFiles[nextIndex]!.path);
+          setSelectedFile({
+            folder: activeFolderPath,
+            path: filteredFiles[nextIndex]!.path,
+          });
         }}
       >
         {filteredFiles.length === 0 ? (
@@ -374,7 +438,12 @@ export function ChangesPanel({
                     ? "bg-chat-selected text-ink font-medium"
                     : "text-ink hover:bg-nav-hover"
                 }`}
-                onClick={() => setSelectedPath(file.path)}
+                onClick={() =>
+                  setSelectedFile({
+                    folder: activeFolderPath,
+                    path: file.path,
+                  })
+                }
               >
                 <span
                   className={`w-[14px] shrink-0 font-mono text-[12px] leading-[18px] font-semibold text-center ${badge.className}`}
@@ -409,11 +478,11 @@ export function ChangesPanel({
             );
           })
         )}
-        {status?.truncated && (
+        {activeFolderStatus?.truncated && (
           <p className="m-0 px-[8px] pt-[6px] pb-[4px] text-[12px] leading-[18px] text-muted">
             {t("changesTruncatedNotice", {
-              shown: status.files.length,
-              total: status.summary.files,
+              shown: activeFolderStatus.files.length,
+              total: activeFolderStatus.summary.files,
             })}
           </p>
         )}
