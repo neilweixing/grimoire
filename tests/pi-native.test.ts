@@ -1158,6 +1158,10 @@ it("rejects approval and retains no write, then switches per-thread model and th
   expect(
     (await supervisor.getThread(thread.metadata.id)).metadata.config?.modelId,
   ).toBe("another-model");
+  expect(
+    (await supervisor.getThread(thread.metadata.id)).metadata.config
+      ?.thinkingLevel,
+  ).toBe("high");
   expect(service.thinkingLevels("fixture", "another-model")).toContain("high");
   const configured = await supervisor.getThread(thread.metadata.id);
   expect(configured.metadata.config?.modelId).toBe("another-model");
@@ -1216,7 +1220,7 @@ it("persists Pi's Max level when configured and keeps it out of unsupported mode
   expect(
     (await supervisor.getThread(thread.metadata.id)).metadata.config
       ?.thinkingLevel,
-  ).toBe("off");
+  ).toBe("high");
   await expect(service.setThinking(thread.metadata.id, "max")).rejects.toThrow(
     "not supported",
   );

@@ -5,7 +5,11 @@ import type {
   PiThreadMetadata,
   PiThreadSnapshot,
 } from "@assistant-ui/react-pi";
-import type { QueueInsertResult, ThinkingLevel } from "@grimoire/core";
+import {
+  thinkingLevelSchema,
+  type QueueInsertResult,
+  type ThinkingLevel,
+} from "@grimoire/core";
 import type { InputSources } from "./input-sources.js";
 import type { CompactionOutcome } from "../integrations/session-integrations.js";
 import { scopeModelRuntime } from "./scoped-model-runtime.js";
@@ -1005,6 +1009,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     host: ThreadHost,
     eager: boolean,
     pending?: ThreadHost["pendingSend"],
+    thinkingLevel?: ThinkingLevel,
   ) {
     await this.resetNative(threadId, host, true, pending);
     const ready = eager
@@ -1022,6 +1027,15 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       this.attach(threadId, host, subscription, true);
     try {
       await ready;
+      // Pi skips session thinking recovery when no messages have been sent yet.
+      if (eager && thinkingLevel && thinkingLevel !== "off") {
+        const current = await host.native.getThread(threadId);
+        if (
+          current.messages.length === 0 &&
+          current.metadata.config?.thinkingLevel !== thinkingLevel
+        )
+          await this.applyThinkingLevel(host, threadId, thinkingLevel);
+      }
       this.observeTools(threadId, host);
     } catch (error) {
       // A failed subscribe is not retried by Pi. Discard any partial bindings
@@ -1142,7 +1156,16 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           host.sequence,
           host.offset + (snapshot.seq ?? 0),
         );
-        await this.replaceNative(threadId, host, true);
+        const previousThinking = thinkingLevelSchema.safeParse(
+          snapshot.metadata.config?.thinkingLevel,
+        );
+        await this.replaceNative(
+          threadId,
+          host,
+          true,
+          undefined,
+          previousThinking.success ? previousThinking.data : undefined,
+        );
       });
       try {
         await host.integrationReload;
@@ -1276,16 +1299,23 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       await this.enqueueReload(host, apply);
     });
   }
+  private async applyThinkingLevel(
+    host: ThreadHost,
+    threadId: string,
+    level: ThinkingLevel,
+  ) {
+    const native = host.native;
+    if (level !== "max") return native.setThinkingLevel(threadId, level);
+    await native.sendMessage(threadId, {
+      content: "/" + this.controlCommand + " thinking max",
+    });
+    const snapshot = await native.getThread(threadId);
+    if (snapshot.lastError) throw new Error(snapshot.lastError);
+  }
   override async setThinkingLevel(threadId: string, level: ThinkingLevel) {
     return this.withHostLease(threadId, async (host) => {
       while (host.reloading) await host.reloading;
-      const native = host.native;
-      if (level !== "max") return native.setThinkingLevel(threadId, level);
-      await native.sendMessage(threadId, {
-        content: "/" + this.controlCommand + " thinking max",
-      });
-      const snapshot = await native.getThread(threadId);
-      if (snapshot.lastError) throw new Error(snapshot.lastError);
+      return this.applyThinkingLevel(host, threadId, level);
     });
   }
   override async renameThread(threadId: string, title: string) {
@@ -1359,6 +1389,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       const pending = host.pendingSend;
       this.invalidateQueue(host);
       pending?.controller.abort();
+      host.manualCompaction?.abort();
       if (host.reloading) await host.reloading.catch(() => {});
       if (host.queueAction) await host.queueAction.catch(() => {});
       this.checkpointAndDetach(id);
