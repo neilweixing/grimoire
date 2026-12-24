@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WorkspaceGitStatus } from "@grimoire/core";
 import { ChangesPanel } from "./changes-drawer";
+import { useWorkspaceGitStatus } from "./git-changes";
 import {
   BrowserDrawer,
   BrowserTopbar,
@@ -81,6 +82,7 @@ const sampleStatus: WorkspaceGitStatus = {
       binary: true,
     },
   ],
+  folders: [],
 };
 
 it("renders changed files, loads diffs, switches between unified and split views, and fills composer on Ask Agent", async () => {
@@ -160,6 +162,7 @@ it("shows clean workspace and non-Git empty states", async () => {
           truncated: false,
           summary: { files: 0, additions: 0, deletions: 0 },
           files: [],
+          folders: [],
         }}
         loading={false}
         error={false}
@@ -182,6 +185,7 @@ it("shows clean workspace and non-Git empty states", async () => {
           truncated: false,
           summary: { files: 0, additions: 0, deletions: 0 },
           files: [],
+          folders: [],
         }}
         loading={false}
         error={false}
@@ -430,4 +434,249 @@ it("keeps address input intact on same-URL state updates and does not close draw
   } finally {
     delete (window as any).grimoireDesktop;
   }
+});
+
+it("passes the selected folder when loading diffs in a multi-folder project", async () => {
+  mocks.api.mockResolvedValue({
+    path: "index.ts",
+    status: "modified",
+    scope: "all",
+    patch: "--- a/index.ts\n+++ b/index.ts\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+    binary: false,
+    tooLarge: false,
+    truncated: false,
+  });
+  const multiStatus: WorkspaceGitStatus = {
+    isRepo: true,
+    branch: "main",
+    truncated: false,
+    summary: { files: 2, additions: 4, deletions: 2 },
+    files: [],
+    folders: [
+      {
+        folder: "/work/web",
+        name: "web",
+        isRepo: true,
+        branch: "main",
+        truncated: false,
+        summary: { files: 1, additions: 2, deletions: 1 },
+        files: [
+          {
+            path: "index.ts",
+            status: "modified",
+            staged: false,
+            unstaged: true,
+            additions: 2,
+            deletions: 1,
+            binary: false,
+          },
+        ],
+      },
+      {
+        folder: "/work/api",
+        name: "api",
+        isRepo: true,
+        branch: "feat/v2",
+        truncated: false,
+        summary: { files: 1, additions: 2, deletions: 1 },
+        files: [
+          {
+            path: "server.ts",
+            status: "modified",
+            staged: false,
+            unstaged: true,
+            additions: 2,
+            deletions: 1,
+            binary: false,
+          },
+        ],
+      },
+    ],
+  };
+
+  await act(async () => {
+    root!.render(
+      <ChangesPanel
+        active
+        workspaceId="default"
+        status={multiStatus}
+        selectedFolder="/work/api"
+        loading={false}
+        error={false}
+        revision={1}
+        onRefresh={() => {}}
+      />,
+    );
+  });
+
+  expect(container.textContent).toContain("server.ts");
+  expect(container.textContent).toContain("feat/v2");
+  expect(mocks.api).toHaveBeenCalledWith(
+    expect.stringContaining("folder=%2Fwork%2Fapi"),
+    expect.anything(),
+  );
+
+  // Switching selectedFolder externally resets selectedPath even with same-named files
+  const sameNameStatus: WorkspaceGitStatus = {
+    ...multiStatus,
+    folders: [
+      {
+        ...multiStatus.folders[0]!,
+        files: [
+          {
+            path: "a.ts",
+            status: "modified",
+            staged: false,
+            unstaged: true,
+            additions: 1,
+            deletions: 0,
+            binary: false,
+          },
+          {
+            path: "shared.ts",
+            status: "modified",
+            staged: false,
+            unstaged: true,
+            additions: 1,
+            deletions: 0,
+            binary: false,
+          },
+        ],
+      },
+      {
+        ...multiStatus.folders[1]!,
+        files: [
+          {
+            path: "first.ts",
+            status: "modified",
+            staged: false,
+            unstaged: true,
+            additions: 1,
+            deletions: 0,
+            binary: false,
+          },
+          {
+            path: "shared.ts",
+            status: "modified",
+            staged: false,
+            unstaged: true,
+            additions: 1,
+            deletions: 0,
+            binary: false,
+          },
+        ],
+      },
+    ],
+  };
+
+  await act(async () => {
+    root!.render(
+      <ChangesPanel
+        active
+        workspaceId="default"
+        status={sameNameStatus}
+        selectedFolder="/work/web"
+        loading={false}
+        error={false}
+        revision={1}
+        onRefresh={() => {}}
+      />,
+    );
+  });
+  const options =
+    container.querySelectorAll<HTMLButtonElement>("[role='option']");
+  await act(async () => options[1]!.click());
+  expect(options[1]!.getAttribute("aria-selected")).toBe("true");
+
+  await act(async () => {
+    root!.render(
+      <ChangesPanel
+        active
+        workspaceId="default"
+        status={sameNameStatus}
+        selectedFolder="/work/api"
+        loading={false}
+        error={false}
+        revision={1}
+        onRefresh={() => {}}
+      />,
+    );
+  });
+  const nextOptions =
+    container.querySelectorAll<HTMLButtonElement>("[role='option']");
+  expect(nextOptions[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(nextOptions[1]!.getAttribute("aria-selected")).toBe("false");
+});
+
+it("refreshes workspace git status when foldersKey changes for the same workspace", async () => {
+  mocks.api
+    .mockResolvedValueOnce({
+      isRepo: true,
+      branch: "main",
+      truncated: false,
+      summary: { files: 0, additions: 0, deletions: 0 },
+      files: [],
+      folders: [
+        {
+          folder: "/work/web",
+          name: "web",
+          isRepo: true,
+          branch: "main",
+          truncated: false,
+          summary: { files: 0, additions: 0, deletions: 0 },
+          files: [],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({
+      isRepo: true,
+      branch: "main",
+      truncated: false,
+      summary: { files: 1, additions: 2, deletions: 0 },
+      files: [],
+      folders: [
+        {
+          folder: "/work/web",
+          name: "web",
+          isRepo: true,
+          branch: "main",
+          truncated: false,
+          summary: { files: 0, additions: 0, deletions: 0 },
+          files: [],
+        },
+        {
+          folder: "/work/api",
+          name: "api",
+          isRepo: true,
+          branch: "feat/new",
+          truncated: false,
+          summary: { files: 1, additions: 2, deletions: 0 },
+          files: [],
+        },
+      ],
+    });
+
+  function Harness({ foldersKey }: { foldersKey: string }) {
+    const git = useWorkspaceGitStatus("ws-1", {
+      active: false,
+      refreshSignal: 0,
+      foldersKey,
+    });
+    return (
+      <div data-count={git.status?.folders.length ?? 0}>
+        {git.status?.folders.map((f) => f.name).join(",")}
+      </div>
+    );
+  }
+
+  await act(async () => {
+    root!.render(<Harness foldersKey="/work/web" />);
+  });
+  expect(container.textContent).toBe("web");
+
+  await act(async () => {
+    root!.render(<Harness foldersKey={"/work/web\0/work/api"} />);
+  });
+  expect(container.textContent).toBe("web,api");
+  expect(mocks.api).toHaveBeenCalledTimes(2);
 });

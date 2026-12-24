@@ -10,7 +10,7 @@ import { api } from "../shared/api/api";
 
 export function useWorkspaceGitStatus(
   workspaceId: string,
-  options: { active: boolean; refreshSignal: number },
+  options: { active: boolean; refreshSignal: number; foldersKey?: string },
 ) {
   const [state, setState] = useState<{
     workspaceId: string;
@@ -87,6 +87,13 @@ export function useWorkspaceGitStatus(
     if (options.refreshSignal > 0) void load();
   }, [options.refreshSignal, load]);
 
+  const prevFoldersKey = useRef(options.foldersKey);
+  useEffect(() => {
+    if (prevFoldersKey.current === options.foldersKey) return;
+    prevFoldersKey.current = options.foldersKey;
+    void load();
+  }, [options.foldersKey, load]);
+
   return {
     status: state.workspaceId === workspaceId ? state.status : null,
     loading: state.workspaceId === workspaceId ? state.loading : true,
@@ -101,6 +108,7 @@ export function useWorkspaceGitDiff(
   filePath: string | null,
   scope: WorkspaceGitDiffScope,
   revision: number,
+  folder?: string | null,
 ) {
   const [state, setState] = useState<{
     key: string;
@@ -113,7 +121,9 @@ export function useWorkspaceGitDiff(
     loading: false,
     error: false,
   });
-  const key = filePath ? `${workspaceId}:${filePath}:${scope}` : "";
+  const key = filePath
+    ? `${workspaceId}:${folder ?? ""}:${filePath}:${scope}`
+    : "";
 
   useEffect(() => {
     if (!filePath) return;
@@ -125,6 +135,7 @@ export function useWorkspaceGitDiff(
       error: false,
     }));
     const query = new URLSearchParams({ path: filePath, scope });
+    if (folder) query.set("folder", folder);
     void api(
       `/pi/workspaces/${encodeURIComponent(workspaceId)}/git/diff?${query.toString()}`,
       { signal: controller.signal },
@@ -139,7 +150,7 @@ export function useWorkspaceGitDiff(
         setState({ key, diff: null, loading: false, error: true });
       });
     return () => controller.abort();
-  }, [workspaceId, filePath, scope, revision, key]);
+  }, [workspaceId, folder, filePath, scope, revision, key]);
 
   if (!filePath) return { diff: null, loading: false, error: false };
   return {
