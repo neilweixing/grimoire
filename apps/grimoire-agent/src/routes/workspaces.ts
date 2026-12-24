@@ -23,14 +23,20 @@ export function workspaceRoutes(
     c.json(await workspaces().gitStatus(c.req.param("id"))),
   );
   app.get("/api/pi/workspaces/:id/git/diff", async (c) => {
-    const { path, scope } = z
+    const { path, scope, folder } = z
       .object({
         path: z.string().min(1).max(4096),
         scope: workspaceGitDiffScopeSchema.optional(),
+        folder: z.string().min(1).max(4096).optional(),
       })
       .parse(c.req.query());
     return c.json(
-      await workspaces().gitDiff(c.req.param("id"), path, scope ?? "all"),
+      await workspaces().gitDiff(
+        c.req.param("id"),
+        path,
+        scope ?? "all",
+        folder,
+      ),
     );
   });
   app.post("/api/pi/folders/select", async (c) => {
