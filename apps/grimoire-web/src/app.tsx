@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
 } from "react";
 import { useScrollbarActivity } from "./shared/ui/use-scrollbar-activity";
@@ -15,6 +16,7 @@ import { Settings } from "./settings/settings";
 import { SettingsFooter } from "./desktop/desktop-updates";
 import { Plugins } from "./integrations/plugins";
 import { ChatThread, GrimoireMark } from "./chat/thread";
+import { usePiMetrics } from "./chat/metrics/pi-metrics";
 import { useGrimoireChat } from "./chat/use-chat";
 import { ChatRowAction } from "./workspaces/chat-row-action";
 import {
@@ -432,6 +434,9 @@ function WorkspaceApp({
     chat.currentRemoteId,
   );
   const changesActive = drawer.open && drawer.activeTabId === "changes";
+  const [selectedChangesFolder, setSelectedChangesFolder] = useState<
+    string | null
+  >(null);
   const [changesRefreshSignal, setChangesRefreshSignal] = useState(0);
   const wasRunning = useRef(chat.isRunning);
   useEffect(() => {
@@ -440,10 +445,16 @@ function WorkspaceApp({
     }
     wasRunning.current = chat.isRunning;
   }, [chat.isRunning]);
+  const foldersKey = [workspace.path, ...workspace.additionalPaths].join("\0");
   const gitChanges = useWorkspaceGitStatus(workspace.id, {
     active: changesActive,
     refreshSignal: changesRefreshSignal,
+    foldersKey,
   });
+  const handleOpenChanges = (folder?: string) => {
+    if (folder) setSelectedChangesFolder(folder);
+    drawer.showChanges();
+  };
   const [deletingChat, setDeletingChat] = useState<WorkspaceChat>();
   const requestDeleteChat = (conversation: WorkspaceChat) => {
     setDeleteError("");
@@ -583,7 +594,7 @@ function WorkspaceApp({
             "main-panel relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-l-[var(--content-radius)] [container-name:main-pane] [container-type:inline-size] [box-shadow:inset_1px_0_0_var(--border)] [background:var(--content-background)]"
           }
         >
-          <BrowserTopbar
+          <WorkspaceOverviewTopbar
             projectName={workspace.name}
             onExpandSidebar={
               !sidebarOpen ? () => setSidebarOpen(true) : undefined
@@ -600,7 +611,8 @@ function WorkspaceApp({
                   }
                 : undefined
             }
-            onToggleChanges={drawer.showChanges}
+            changesFolders={gitChanges.status?.folders}
+            onToggleChanges={handleOpenChanges}
             onOverviewOpen={() => void gitChanges.refresh()}
             onOverviewHeightChange={setOverviewHeight}
             overviewOpen={overviewOpen}
@@ -639,7 +651,7 @@ function WorkspaceApp({
             </div>
           )}
           <div
-            className={`workspace-chat-content flex flex-1 min-w-0 min-h-0 ${overviewHeight !== null ? "pr-[276px] [@container_main-pane_(max-width:_635px)]:pr-0 [@container_main-pane_(max-width:_635px)]:pt-[var(--overview-space)]" : ""}`}
+            className={`workspace-chat-content flex flex-1 min-w-0 min-h-0 transition-[padding-top] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${overviewHeight !== null ? "[&_.thread-body]:pr-[276px] [@container_main-pane_(max-width:_635px)]:[&_.thread-body]:pr-0 [@container_main-pane_(max-width:_635px)]:pt-[var(--overview-space)]" : ""}`}
             style={
               overviewHeight === null
                 ? undefined
@@ -685,6 +697,8 @@ function WorkspaceApp({
               active={changesActive}
               workspaceId={workspace.id}
               status={gitChanges.status}
+              selectedFolder={selectedChangesFolder}
+              onSelectFolder={setSelectedChangesFolder}
               loading={gitChanges.loading}
               error={gitChanges.error}
               revision={gitChanges.revision}
@@ -755,6 +769,13 @@ function WorkspaceApp({
       />
     </AssistantRuntimeProvider>
   );
+}
+
+function WorkspaceOverviewTopbar(
+  props: Omit<ComponentProps<typeof BrowserTopbar>, "metrics">,
+) {
+  const metrics = usePiMetrics();
+  return <BrowserTopbar {...props} metrics={metrics} />;
 }
 
 function SidebarTitlebar() {
