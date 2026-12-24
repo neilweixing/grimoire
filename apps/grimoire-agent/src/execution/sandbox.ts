@@ -7,7 +7,7 @@ import {
   realpath,
   writeFile,
 } from "node:fs/promises";
-import { realpathSync, mkdirSync, mkdtempSync } from "node:fs";
+import { realpathSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -77,6 +77,7 @@ export class NativeSandboxExecutor implements SandboxExecutor {
   readonly kind: string;
   readonly dependencyErrors: string[];
   private runtimeDir?: string;
+  private fallbackRuntimeDir?: string;
   constructor(
     root: string,
     private readonly unrestricted = false,
@@ -85,13 +86,13 @@ export class NativeSandboxExecutor implements SandboxExecutor {
     private readonly accessScope: SandboxAccess = {},
     private readonly hostEnvironment: () => Promise<NodeJS.ProcessEnv> = async () =>
       process.env,
+    private readonly additionalRoots: () => string[] = () => [],
   ) {
     mkdirSync(root, { recursive: true, mode: 0o700 });
     this.root = realpathSync(root);
     if (runtimeDir) {
       const candidate = resolve(runtimeDir);
-      const local = relative(this.root, candidate);
-      if (local === ".." || local.startsWith(`..${sep}`) || isAbsolute(local))
+      if (!this.roots().some((projectRoot) => inside(projectRoot, candidate)))
         this.runtimeDir = candidate;
     }
     this.kind = unrestricted ? "host" : "native";
@@ -102,21 +103,42 @@ export class NativeSandboxExecutor implements SandboxExecutor {
   shellAvailable() {
     return this.unrestricted || this.dependencyErrors.length === 0;
   }
+  private availableAdditionalRoots(): string[] {
+    const seen = new Set<string>([this.root]);
+    const result: string[] = [];
+    for (const candidate of this.additionalRoots()) {
+      try {
+        const canonical = realpathSync(candidate);
+        if (seen.has(canonical) || !statSync(canonical).isDirectory()) continue;
+        seen.add(canonical);
+        result.push(canonical);
+      } catch {
+        // Missing or moved additional folders must not block the project.
+      }
+    }
+    return result;
+  }
+  private roots(): string[] {
+    return [this.root, ...this.availableAdditionalRoots()];
+  }
   withAccess(access: SandboxAccess): SandboxExecutor {
-    return new NativeSandboxExecutor(
+    const next = new NativeSandboxExecutor(
       this.root,
       this.unrestricted,
       this.readOnlyPaths,
       this.runtimeDir,
       access,
       this.hostEnvironment,
+      this.additionalRoots,
     );
+    next.fallbackRuntimeDir = this.fallbackRuntimeDir;
+    return next;
   }
   async checkPath(path: string): Promise<string> {
     const absolute = await canonicalPath(this.root, path);
     if (
       !this.unrestricted &&
-      !inside(this.root, absolute) &&
+      !this.roots().some((root) => inside(root, absolute)) &&
       !this.accessScope.writePaths?.some((entry) => inside(entry, absolute))
     )
       throw new PermissionDeniedError(
@@ -184,12 +206,42 @@ export class NativeSandboxExecutor implements SandboxExecutor {
     return readdir(await this.checkPath(path));
   }
   private shellDirectories() {
-    // Development data can live inside the project; use an external temp directory then.
-    this.runtimeDir ??= mkdtempSync(join(tmpdir(), "grimoire-shell-"));
-    mkdirSync(this.runtimeDir, { recursive: true, mode: 0o700 });
-    const root = realpathSync(this.runtimeDir);
-    const local = relative(this.root, root);
-    if (local !== ".." && !local.startsWith(`..${sep}`) && !isAbsolute(local))
+    // Development data or newly added folders can enclose runtimeDir; fall back
+    // to an external temp directory while keeping the original path intact.
+    const projectRoots = this.roots();
+    const isOutsideAll = (dir: string) => {
+      const canonical = realpathSync(dir);
+      return projectRoots.every(
+        (projectRoot) => !inside(projectRoot, canonical),
+      );
+    };
+    let selectedDir: string | undefined;
+    if (this.runtimeDir) {
+      mkdirSync(this.runtimeDir, { recursive: true, mode: 0o700 });
+      if (isOutsideAll(this.runtimeDir)) selectedDir = this.runtimeDir;
+    }
+    if (!selectedDir) {
+      if (
+        !this.fallbackRuntimeDir ||
+        !isOutsideAll(
+          (() => {
+            mkdirSync(this.fallbackRuntimeDir, {
+              recursive: true,
+              mode: 0o700,
+            });
+            return this.fallbackRuntimeDir;
+          })(),
+        )
+      ) {
+        this.fallbackRuntimeDir = mkdtempSync(
+          join(tmpdir(), "grimoire-shell-"),
+        );
+      }
+      selectedDir = this.fallbackRuntimeDir;
+    }
+    mkdirSync(selectedDir, { recursive: true, mode: 0o700 });
+    const root = realpathSync(selectedDir);
+    if (projectRoots.some((projectRoot) => inside(projectRoot, root)))
       throw new PolicyError("Shell runtime must be outside the workspace.");
     const home = join(root, "home");
     const temporary = join(root, "tmp");
@@ -208,6 +260,7 @@ export class NativeSandboxExecutor implements SandboxExecutor {
     return { root, home, temporary };
   }
   private config(runtimeRoot: string): SandboxRuntimeConfig {
+    const projectRoots = this.roots();
     return {
       network: {
         allowedDomains: this.accessScope.readOnly
@@ -222,8 +275,12 @@ export class NativeSandboxExecutor implements SandboxExecutor {
         allowRead: [],
         allowWrite: this.accessScope.readOnly
           ? [runtimeRoot]
-          : [this.root, runtimeRoot, ...(this.accessScope.writePaths ?? [])],
-        denyWrite: this.accessScope.readOnly ? [this.root] : [],
+          : [
+              ...projectRoots,
+              runtimeRoot,
+              ...(this.accessScope.writePaths ?? []),
+            ],
+        denyWrite: this.accessScope.readOnly ? projectRoots : [],
       },
     };
   }

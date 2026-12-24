@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { loadSystemPrompt } from "../apps/grimoire-agent/src/prompts/index";
+import {
+  formatProjectFoldersPrompt,
+  loadSystemPrompt,
+} from "../apps/grimoire-agent/src/prompts/index";
 import { agentPrompt } from "../apps/grimoire-agent/src/prompts/agent";
 import { demoPrompt } from "../apps/grimoire-agent/src/prompts/demo";
 import { responseStylePrompt } from "../apps/grimoire-agent/src/prompts/response-style";
@@ -66,5 +69,13 @@ describe("system prompt scenes", () => {
     for (const unrelated of [agentPrompt, demoPrompt, responseStylePrompt])
       expect(prompt).not.toContain(unrelated);
     expect(prompt).not.toContain("Respond in");
+  });
+
+  it("formats additional project folders without altering single-folder prompts", () => {
+    expect(formatProjectFoldersPrompt("/primary", [])).toBe("");
+    const text = formatProjectFoldersPrompt("/primary", ["/backend", "/docs"]);
+    expect(text).toContain("Primary (default working directory): /primary");
+    expect(text).toContain("Additional: /backend");
+    expect(text).toContain("Additional: /docs");
   });
 });

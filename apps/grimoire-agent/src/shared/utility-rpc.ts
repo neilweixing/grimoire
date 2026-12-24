@@ -106,9 +106,17 @@ export class UtilityRpcClient {
       // shape; the first matching pending kind owns the response.
       this.settle("browser-data-clear", message.id, message.error, undefined);
       this.settle("browser-request", message.id, message.error, message.result);
-    } else if (message.type === "folder-result")
-      this.settle("select-folder", message.id, undefined, message.path);
-    else if (message.type === "secrets-result")
+    } else if (message.type === "folder-result") {
+      if (
+        !this.settle(
+          "select-folders",
+          message.id,
+          undefined,
+          message.paths ?? (message.path ? [message.path] : []),
+        )
+      )
+        this.settle("select-folder", message.id, undefined, message.path);
+    } else if (message.type === "secrets-result")
       this.settle("secrets", message.id, message.error, message.value);
     this.onMessage?.(message as MainToUtilityMessage);
     for (const subscriber of [...this.subscribers]) void subscriber(message);

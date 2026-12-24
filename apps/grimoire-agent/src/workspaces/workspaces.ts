@@ -105,6 +105,7 @@ export class WorkspaceRegistry {
               id: "default",
               name: basename(root) || "Grimoire",
               path: realpathSync(root),
+              additionalPaths: [],
             },
           ]
         : [];
@@ -114,7 +115,10 @@ export class WorkspaceRegistry {
     }
   }
   list() {
-    return this.entries.map((entry) => ({ ...entry }));
+    return this.entries.map((entry) => ({
+      ...entry,
+      additionalPaths: [...entry.additionalPaths],
+    }));
   }
   /** Read-only runtime counters for diagnostics and performance baselines. */
   async metrics() {
@@ -167,7 +171,7 @@ export class WorkspaceRegistry {
     this.store.write(entries);
     this.entries = entries;
   }
-  add(path: string, name?: string): Workspace {
+  private validateFolder(path: string): string {
     if (!isAbsolute(path))
       throw new PolicyError("Enter an absolute folder path.");
     let canonical: string;
@@ -176,12 +180,6 @@ export class WorkspaceRegistry {
       if (!statSync(canonical).isDirectory()) throw new Error();
     } catch {
       throw new PolicyError("The folder does not exist or is unavailable.");
-    }
-    const existing = this.entries.find((entry) => entry.path === canonical);
-    if (existing) {
-      if (this.removing.has(existing.id))
-        throw new PolicyError("Project deletion is in progress.");
-      return existing;
     }
     const statePath = relative(realpathSync(this.dataDir), canonical);
     const integrationPath = relative(
@@ -214,9 +212,33 @@ export class WorkspaceRegistry {
       throw new PolicyError(
         "Agent state directories cannot be project folders.",
       );
+    return canonical;
+  }
+  private normalizeAdditionalPaths(
+    primary: string,
+    additionalPaths: readonly string[] = [],
+  ): string[] {
+    const seen = new Set<string>([primary]);
+    const result: string[] = [];
+    for (const candidate of additionalPaths) {
+      const canonical = this.validateFolder(candidate);
+      if (seen.has(canonical)) continue;
+      seen.add(canonical);
+      result.push(canonical);
+    }
+    return result;
+  }
+  add(
+    path: string,
+    name?: string,
+    additionalPaths?: readonly string[],
+  ): Workspace {
+    const canonical = this.validateFolder(path);
+    const extras = this.normalizeAdditionalPaths(canonical, additionalPaths);
     const entry = workspaceSchema.parse({
       id: randomUUID(),
       path: canonical,
+      additionalPaths: extras,
       name: name?.trim() || basename(canonical) || "Workspace",
     });
     const next = [...this.entries, entry];
@@ -225,17 +247,40 @@ export class WorkspaceRegistry {
     this.hub.notify(entry.id);
     return entry;
   }
-  rename(id: string, name: string) {
-    const entry = this.entries.find((entry) => entry.id === id);
+  update(
+    id: string,
+    input: { name?: string; additionalPaths?: readonly string[] },
+  ): Workspace {
+    const entry = this.entries.find((candidate) => candidate.id === id);
     if (!entry || this.removing.has(id))
       throw new PolicyError("Workspace not found or unavailable.");
-    const updated = workspaceSchema.parse({ ...entry, name: name.trim() });
+    const nextName = input.name !== undefined ? input.name.trim() : entry.name;
+    const nextAdditional =
+      input.additionalPaths !== undefined
+        ? this.normalizeAdditionalPaths(entry.path, input.additionalPaths)
+        : entry.additionalPaths;
+    const additionalChanged =
+      JSON.stringify(entry.additionalPaths) !== JSON.stringify(nextAdditional);
+    const updated = workspaceSchema.parse({
+      ...entry,
+      name: nextName,
+      additionalPaths: nextAdditional,
+    });
     this.persist(
-      this.entries.map((entry) => (entry.id === id ? updated : entry)),
+      this.entries.map((candidate) =>
+        candidate.id === id ? updated : candidate,
+      ),
     );
     this.catalog.invalidate(id);
     this.hub.notify(id);
+    if (additionalChanged) {
+      const service = this.services.get(id);
+      if (service) void service.reloadProjectResources().catch(() => undefined);
+    }
     return updated;
+  }
+  rename(id: string, name: string) {
+    return this.update(id, { name });
   }
   async remove(id: string) {
     if (!this.entries.some((entry) => entry.id === id) || this.removing.has(id))
@@ -266,12 +311,17 @@ export class WorkspaceRegistry {
               ),
           ])
         ).flat();
-        await this.options.clearBrowserData({
-          workspace: entry.path,
-          ...(sessions.length
-            ? { threadIds: sessions.map((session) => session.id) }
-            : {}),
-        });
+        const sharedPrimary = this.entries.some(
+          (candidate) => candidate.id !== id && candidate.path === entry.path,
+        );
+        if (!sharedPrimary || sessions.length) {
+          await this.options.clearBrowserData({
+            workspace: entry.path,
+            ...(sharedPrimary || sessions.length
+              ? { threadIds: sessions.map((session) => session.id) }
+              : {}),
+          });
+        }
       }
       // Remove application-owned state only. The registered source folder is retained.
       rmSync(join(this.dataDir, "workspaces", id), {
@@ -307,6 +357,9 @@ export class WorkspaceRegistry {
         integrations: this.integrations,
         integrationsUpdating: () => this.updatingIntegrations,
         workspace: entry.path,
+        additionalPaths: () =>
+          this.entries.find((candidate) => candidate.id === id)
+            ?.additionalPaths ?? [],
         executor: id === "default" ? this.options.executor : undefined,
         globalAgentsFile:
           this.options.globalAgentsFile ?? join(this.dataDir, "AGENTS.md"),

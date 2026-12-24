@@ -590,31 +590,43 @@ async function openWindow() {
   window.show();
 }
 
-async function selectFolder({ id, initialPath, locale }) {
+async function selectFolder({ id, initialPath, locale, multiple }) {
   if (folderOpen)
-    return service?.postMessage({ type: "folder-result", id, path: null });
+    return service?.postMessage({
+      type: "folder-result",
+      id,
+      path: null,
+      paths: [],
+    });
   folderOpen = true;
   try {
     const result = await dialog.showOpenDialog(window, {
       title: locale?.startsWith("zh")
-        ? "选择项目文件夹"
-        : "Choose a project folder",
+        ? multiple
+          ? "选择项目文件夹（可多选）"
+          : "选择项目文件夹"
+        : multiple
+          ? "Choose project folders"
+          : "Choose a project folder",
       defaultPath:
         typeof initialPath === "string" &&
         isAbsolute(initialPath) &&
         existsSync(initialPath)
           ? initialPath
           : app.getPath("home"),
-      properties: ["openDirectory"],
+      properties: multiple
+        ? ["openDirectory", "multiSelections"]
+        : ["openDirectory"],
     });
     service?.postMessage({
       type: "folder-result",
       id,
       path: result.canceled ? null : (result.filePaths[0] ?? null),
+      paths: result.canceled ? [] : result.filePaths,
     });
   } catch (error) {
     log(String(error));
-    service?.postMessage({ type: "folder-result", id, path: null });
+    service?.postMessage({ type: "folder-result", id, path: null, paths: [] });
   } finally {
     folderOpen = false;
   }
