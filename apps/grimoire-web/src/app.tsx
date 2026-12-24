@@ -445,7 +445,10 @@ function WorkspaceApp({
     }
     wasRunning.current = chat.isRunning;
   }, [chat.isRunning]);
-  const foldersKey = [workspace.path, ...workspace.additionalPaths].join("\0");
+  const foldersKey = [
+    workspace.path,
+    ...(workspace.additionalPaths ?? []),
+  ].join("\0");
   const gitChanges = useWorkspaceGitStatus(workspace.id, {
     active: changesActive,
     refreshSignal: changesRefreshSignal,
