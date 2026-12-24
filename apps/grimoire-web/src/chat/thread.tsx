@@ -4,6 +4,7 @@ import {
   useContext,
   useId,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -54,6 +55,7 @@ import { useThreadTodos } from "./todo/use-thread-todos";
 import { useWorkspaceGitBranch } from "../workspaces/git-branch";
 import { ActivityTimingProvider, useActivityDuration } from "./activity-timing";
 import { useWorkspace } from "../workspaces/context";
+import { useManualCompaction } from "./use-manual-compaction";
 import { workspaceApi } from "../workspaces/api";
 import {
   ComposerQueue,
@@ -63,6 +65,10 @@ import { ComposerActions } from "./composer/composer-actions";
 import { ComposerFiles } from "./composer/composer-attachments";
 import { ComposerSkillsProvider } from "./composer/composer-skills";
 import { ComposerSkillInput } from "./composer/composer-skill-input";
+import {
+  ContextMeterIcon,
+  type ComposerCommand,
+} from "./composer/composer-command-popover";
 import { useChatHistory } from "./use-chat-history";
 import { ConversationNavigation } from "./conversation-navigation";
 import {
@@ -560,7 +566,59 @@ export function ChatThread({
     providerId === "demo" ||
     !settings.providers.some((provider) => provider.id === providerId);
   const unavailable = extras.readiness && extras.readiness.state !== "ready";
-  const sendDisabled = modelPending || Boolean(unavailable) || needsProvider;
+  const threadId = extras.metadata.id;
+  const {
+    status: commandStatus,
+    compacting,
+    start,
+    stop,
+  } = useManualCompaction(
+    workspace.id,
+    threadId,
+    extras.compaction.active && extras.compaction.reason === "manual",
+  );
+  const stopping = commandStatus?.state === "stopping";
+  const sendDisabled =
+    modelPending || Boolean(unavailable) || needsProvider || compacting;
+  const compactUnavailable =
+    compacting || extras.compaction.active
+      ? t("compacting")
+      : extras.status === "running" ||
+          extras.retry.active ||
+          extras.queue.steering.length ||
+          extras.queue.followUp.length ||
+          queueActions.pending ||
+          modelPending
+        ? t("compactBusy")
+        : unavailable
+          ? t("readinessUnavailable")
+          : !threadId || threadId.startsWith("__") || !messages.length
+            ? t("compactNoHistory")
+            : undefined;
+  const { contextUsedPercent } = metrics;
+  const commands = useMemo<readonly ComposerCommand[]>(
+    () => [
+      {
+        id: "compact",
+        keywords: ["compress", "compact context", "压缩上下文"],
+        label: t("compactCommand"),
+        description:
+          contextUsedPercent === null
+            ? t("compactDescription")
+            : t("compactDescriptionUsed", {
+                percent: Math.round(contextUsedPercent),
+              }),
+        icon: <ContextMeterIcon percent={contextUsedPercent} />,
+        unavailable: compactUnavailable,
+      },
+    ],
+    [t, contextUsedPercent, compactUnavailable],
+  );
+  const executeCommand = (id: string) => {
+    if (id !== "compact" || compactUnavailable) return;
+    start();
+  };
+  const stopCompaction = compacting ? { run: stop, stopping } : undefined;
   return (
     <ThreadPrimitive.Root
       className={
@@ -647,6 +705,31 @@ export function ChatThread({
             {t("readinessUnavailable")}
           </p>
         )}
+        {(compacting ||
+          commandStatus?.state === "error" ||
+          commandStatus?.state === "stopped" ||
+          (commandStatus?.state === "done" && extras.status !== "running")) && (
+          <p
+            className="mb-2 text-[12px] leading-[18px] text-muted"
+            role={
+              commandStatus?.stopFailed || commandStatus?.state === "error"
+                ? "alert"
+                : "status"
+            }
+          >
+            {commandStatus?.stopFailed
+              ? t("stopCompactionFailed")
+              : stopping
+                ? t("stoppingCompaction")
+                : commandStatus?.state === "error"
+                  ? (commandStatus.message ?? t("compactionFailed"))
+                  : compacting
+                    ? t("compacting")
+                    : commandStatus?.state === "stopped"
+                      ? t("compactionStopped")
+                      : t("compacted")}
+          </p>
+        )}
         <ComposerSkillsProvider>
           <ComposerPrimitive.TriggerPopoverRoot>
             <ComposerPrimitive.Root
@@ -669,6 +752,8 @@ export function ChatThread({
               <ComposerSkillInput
                 disabled={needsProvider}
                 placeholder={t(needsProvider ? "selectModel" : "placeholder")}
+                commands={commands}
+                onCommand={executeCommand}
               />
               <div
                 className={
@@ -709,7 +794,10 @@ export function ChatThread({
                     }}
                     pending={modelPending}
                   />
-                  <ComposerSendControls disabled={sendDisabled} />
+                  <ComposerSendControls
+                    disabled={sendDisabled}
+                    stopCompaction={stopCompaction}
+                  />
                 </div>
               </div>
             </ComposerPrimitive.Root>

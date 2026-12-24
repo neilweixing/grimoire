@@ -670,6 +670,17 @@ export class PiService {
     this.syncProviders();
     await supervisor.setModel(threadId, { provider: providerId, modelId });
   }
+  async compactThread(threadId: string) {
+    const supervisor = await this.supervisor();
+    return supervisor.compactThread(
+      threadId,
+      async (signal) => {
+        await this.refreshCredentials();
+        if (!signal.aborted) this.syncProviders();
+      },
+      () => this.sessionIntegrations.runtime(threadId)?.compact,
+    );
+  }
   async setThinking(threadId: string, level: ThinkingLevel) {
     const supervisor = await this.supervisor();
     const snapshot = await supervisor.getThread(threadId);

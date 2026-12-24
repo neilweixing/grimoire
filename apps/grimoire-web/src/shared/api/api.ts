@@ -1,3 +1,12 @@
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     cache: "no-store",
@@ -16,11 +25,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       body && typeof body === "object" && "error" in body
         ? (body as { error?: unknown }).error
         : undefined;
-    throw new Error(
+    const detail =
       typeof message === "string" && message
         ? message
-        : `Request failed (${response.status})`,
-    );
+        : `Request failed (${response.status})`;
+    if (
+      body &&
+      typeof body === "object" &&
+      "code" in body &&
+      typeof body.code === "string"
+    )
+      throw new ApiError(detail, body.code);
+    throw new Error(detail);
   }
   return body as T;
 }

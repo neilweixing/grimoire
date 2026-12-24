@@ -187,6 +187,10 @@ selection uses `--nav-selected`; chat selection uses the lighter neutral
 ## Native task execution and todo tracking
 
 Grimoire uses Pi's native agent loop, automatic retry, and context compaction.
+Type `/` in an empty composer to find chat commands by their English or Chinese names.
+A slash inserted into existing text stays part of the draft.
+Select **Compact** to summarize older model context in an idle chat without
+sending a chat message, removing chat history, or discarding attachments.
 It does not schedule hidden continuation messages or impose separate run-count or
 no-progress limits. Pi decides whether a model failure is retryable and applies
 its own retry budget and backoff. When Pi settles, live clients receive the final

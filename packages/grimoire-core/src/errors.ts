@@ -51,6 +51,18 @@ export const errorCodes = {
     "The request was interrupted. Please try again.",
   ],
   agentFailed: ["Agent 运行失败", "The Agent run failed."],
+  compactionBusy: [
+    "请等待当前任务和排队消息处理完毕，再压缩上下文。",
+    "Wait for the current task and queued messages before compacting context.",
+  ],
+  compactionEmpty: [
+    "当前没有可压缩的上下文。",
+    "There is no context to compact yet.",
+  ],
+  compactionFailed: [
+    "无法压缩上下文，请稍后重试。",
+    "Could not compact context. Please try again.",
+  ],
 } as const;
 
 export type ErrorCode = keyof typeof errorCodes;

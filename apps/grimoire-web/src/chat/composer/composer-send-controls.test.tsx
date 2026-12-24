@@ -17,14 +17,17 @@ it("switches one composer action between cancel and send without losing the draf
   document.body.append(container);
   const root = createRoot(container);
   const cancel = vi.fn(async () => {});
+  const stopCompaction = vi.fn();
   const enqueue = vi.fn();
   let runtime!: ReturnType<typeof useExternalStoreRuntime>;
   function Fixture({
     running,
     disabled,
+    compacting,
   }: {
     running: boolean;
     disabled: boolean;
+    compacting: boolean;
   }) {
     const messages = useMemo<ThreadMessage[]>(() => [], []);
     runtime = useExternalStoreRuntime({
@@ -52,15 +55,24 @@ it("switches one composer action between cancel and send without losing the draf
                 runtime.thread.composer.send({ steer: false });
             }}
           >
-            <ComposerSendControls disabled={disabled} />
+            <ComposerSendControls
+              disabled={disabled}
+              stopCompaction={compacting ? { run: stopCompaction } : undefined}
+            />
           </ComposerPrimitive.Root>
         </AssistantRuntimeProvider>
       </I18nProvider>
     );
   }
-  const render = (running = true, disabled = false) =>
+  const render = (running = true, disabled = false, compacting = false) =>
     act(async () =>
-      root.render(<Fixture running={running} disabled={disabled} />),
+      root.render(
+        <Fixture
+          running={running}
+          disabled={disabled}
+          compacting={compacting}
+        />,
+      ),
     );
   const button = () => container.querySelector<HTMLButtonElement>("button")!;
   try {
@@ -75,6 +87,31 @@ it("switches one composer action between cancel and send without losing the draf
     await render(true, true);
     expect(button().disabled).toBe(true);
     expect(runtime.thread.composer.getState().text).toBe("Correction");
+    await render(false, true, true);
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+    expect(button().querySelector(".lucide-square")).not.toBeNull();
+    expect(button().disabled).toBe(false);
+    await act(async () => button().click());
+    expect(stopCompaction).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(runtime.thread.composer.getState().text).toBe("Correction");
+    await act(async () => {
+      runtime.thread.composer.setText("");
+      await runtime.thread.composer.addAttachment({
+        type: "file",
+        name: "draft.txt",
+        content: [{ type: "text", text: "draft body" }],
+      });
+    });
+    expect(button().querySelector(".lucide-square")).not.toBeNull();
+    await act(async () => button().click());
+    expect(stopCompaction).toHaveBeenCalledTimes(2);
+    const [attachment] = runtime.thread.composer.getState().attachments;
+    expect(attachment?.name).toBe("draft.txt");
+    await act(async () => {
+      await runtime.thread.composer.getAttachmentByIndex(0).remove();
+      runtime.thread.composer.setText("Correction");
+    });
     await render();
     await act(async () => button().click());
     expect(enqueue).toHaveBeenCalledOnce();
