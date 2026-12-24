@@ -10,6 +10,9 @@ import { TODO_TOOL_NAME, thinkingLevelSchema } from "@grimoire/core";
 import { AuditLog, PermissionPolicy } from "../execution/permissions.js";
 import type { IntegrationStore } from "./integrations.js";
 
+export type CompactionOutcome =
+  "compacted" | "busy" | "empty" | "cancelled" | "failed";
+
 /** Per-project extension sessions, diagnostics, and deferred reloads. */
 export class SessionIntegrations {
   readonly controlCommand = `grimoire-session-${randomUUID()}`;
@@ -21,6 +24,7 @@ export class SessionIntegrations {
       model: () => ExtensionContext["model"];
       skills: () => string;
       agents: () => string;
+      compact: () => Promise<CompactionOutcome>;
       checkpoint: () => void;
     }
   >();
@@ -75,6 +79,26 @@ export class SessionIntegrations {
         model: () => ctx.model,
         skills: getSkills,
         agents: getAgents,
+        compact: () => {
+          if (!isCurrent()) return Promise.resolve("cancelled");
+          if (!ctx.isIdle() || ctx.hasPendingMessages())
+            return Promise.resolve("busy");
+          return new Promise((resolve) =>
+            ctx.compact({
+              onComplete: () => resolve("compacted"),
+              onError: ({ message }) => {
+                if (
+                  message === "Already compacted" ||
+                  message === "Nothing to compact (session too small)"
+                )
+                  resolve("empty");
+                else if (message === "Compaction cancelled")
+                  resolve("cancelled");
+                else resolve("failed");
+              },
+            }),
+          );
+        },
         checkpoint: () => {
           // Pi defers files for empty chats. Preserve their native entries before
           // replacing an idle host so its original session ID can be reopened.

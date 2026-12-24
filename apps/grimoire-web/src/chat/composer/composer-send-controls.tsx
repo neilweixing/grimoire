@@ -6,7 +6,13 @@ import type { QueueActions, QueueControls } from "../use-queue-actions";
 import { textOf } from "../pi-client";
 import { isPiSteerQueueItemId } from "@assistant-ui/react-pi";
 
-export function ComposerSendControls({ disabled }: { disabled: boolean }) {
+export function ComposerSendControls({
+  disabled,
+  stopCompaction,
+}: {
+  disabled: boolean;
+  stopCompaction?: { run: () => void; stopping?: boolean } | undefined;
+}) {
   const { t } = useI18n();
   const running = useAuiState((state) => state.thread.isRunning);
   const canSend = useAuiState((state) => state.composer.canSend);
@@ -15,11 +21,13 @@ export function ComposerSendControls({ disabled }: { disabled: boolean }) {
       Boolean(state.composer.text.trim()) ||
       state.composer.attachments.length > 0,
   );
+  const Stop = stopCompaction ? "button" : ComposerPrimitive.Cancel;
+  const stopLabel = t(stopCompaction ? "stopCompaction" : "stop");
   return (
     <div
       className={"composer-send-actions flex items-center shrink-0 gap-[8px]"}
     >
-      {(!running || hasDraft) && (
+      {!stopCompaction && (!running || hasDraft) && (
         <button
           type="submit"
           className={
@@ -32,16 +40,19 @@ export function ComposerSendControls({ disabled }: { disabled: boolean }) {
           <ArrowUp size={20} />
         </button>
       )}
-      {running && !hasDraft && (
-        <ComposerPrimitive.Cancel
+      {(stopCompaction || (running && !hasDraft)) && (
+        <Stop
+          type="button"
+          onClick={stopCompaction?.run}
+          disabled={stopCompaction?.stopping}
           className={
             "send-button grid [place-items:center] w-[31px] h-[31px] rounded-[50%] [&:disabled]:[background:var(--theme-disabled,_#e9dfd5)] [&:disabled]:[color:var(--theme-muted,_#ac9d8f)] [&:disabled]:opacity-[1] composer-stop-button bg-accent-soft text-accent"
           }
-          aria-label={t("stop")}
-          title={t("stop")}
+          aria-label={stopLabel}
+          title={stopLabel}
         >
           <Square size={10} fill="currentColor" strokeWidth={0} />
-        </ComposerPrimitive.Cancel>
+        </Stop>
       )}
     </div>
   );

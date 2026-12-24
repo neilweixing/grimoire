@@ -273,6 +273,320 @@ it("continues after a retry omission without compacting measured history", async
   expect(JSON.stringify(snapshot.messages)).toContain("Continue after timeout");
 });
 
+it("compacts explicitly without adding a chat message or removing visible history", async () => {
+  configure({ compaction: { keepRecentTokens: 128 } });
+  const beforeCompact = vi.fn();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  service.extensionFactories.push((pi) => {
+    pi.on("session_before_compact", async (event) => {
+      beforeCompact(event.reason);
+      await gate;
+      return {
+        compaction: {
+          summary: "Fixture session summary",
+          firstKeptEntryId: event.preparation.firstKeptEntryId,
+          tokensBefore: event.preparation.tokensBefore,
+        },
+      };
+    });
+  });
+  const { host, id, session, events, calls } = await fixture(["done", "done"]);
+  const routes = piRoutes(() => service);
+  const compact = () =>
+    routes.request(`/threads/${id}/compact`, { method: "POST" });
+  expect((await compact()).status).toBe(422);
+  const first = "Earlier context ".repeat(150);
+  await host.sendMessage(id, { content: first });
+  await settled(host, id, events);
+  events.length = 0;
+  await host.sendMessage(id, { content: "Most recent question ".repeat(50) });
+  await settled(host, id, events);
+  const original = await (await routes.request(`/threads/${id}`)).json();
+  const count = session.sessionManager.buildSessionContext().messages.length;
+  const pending = compact();
+  try {
+    await vi.waitFor(() =>
+      expect(beforeCompact).toHaveBeenCalledWith("manual"),
+    );
+    expect((await compact()).status).toBe(409);
+  } finally {
+    release();
+  }
+  expect((await pending).status).toBe(204);
+  expect(calls).toHaveLength(2);
+  expect(session.sessionManager.buildSessionContext().messages).toContainEqual(
+    expect.objectContaining({
+      role: "compactionSummary",
+      summary: "Fixture session summary",
+    }),
+  );
+  expect(
+    session.sessionManager.buildSessionContext().messages.length,
+  ).toBeLessThan(count);
+  const snapshot = await (await routes.request(`/threads/${id}`)).json();
+  expect(
+    snapshot.messages.filter((item: { role: string }) => item.role === "user"),
+  ).toEqual(
+    original.messages.filter((item: { role: string }) => item.role === "user"),
+  );
+});
+
+it.each(["before", "after"])(
+  "settles a reconnected controller when Stop arrives %s the summary is saved",
+  async (phase) => {
+    configure({ compaction: { keepRecentTokens: 128 } });
+    const entered = vi.fn();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    service.extensionFactories.push((pi) => {
+      pi.on("session_before_compact", async ({ preparation, signal }) => {
+        if (phase === "before") {
+          entered();
+          await gate;
+          if (signal.aborted) return { cancel: true };
+        }
+        return {
+          compaction: {
+            summary: "Saved summary",
+            firstKeptEntryId: preparation.firstKeptEntryId,
+            tokensBefore: preparation.tokensBefore,
+          },
+        };
+      });
+      pi.on("session_compact", async () => {
+        entered();
+        await gate;
+      });
+    });
+    const { host, id, events } = await fixture(["done", "done"]);
+    for (const content of ["Earlier ".repeat(150), "Later ".repeat(150)]) {
+      events.length = 0;
+      await host.sendMessage(id, { content });
+      await settled(host, id, events);
+    }
+    const routes = piRoutes(() => service);
+    const pending = routes.request(`/threads/${id}/compact`, {
+      method: "POST",
+    });
+    const controller = new PiThreadController(host, id);
+    let disconnect: (() => void) | undefined;
+    try {
+      await vi.waitFor(() => expect(entered).toHaveBeenCalled());
+      await controller.load();
+      disconnect = controller.connect();
+      expect(controller.getState().runStatus).toBe("running");
+      const stop = await routes.request(`/threads/${id}/compact/cancel`, {
+        method: "POST",
+      });
+      expect(stop.status).toBe(204);
+      release();
+      const response = await pending;
+      expect(response.status).toBe(phase === "before" ? 409 : 204);
+      await vi.waitFor(() =>
+        expect(controller.getState().runStatus).toBe("idle"),
+      );
+      expect(controller.getState().compaction.active).toBe(false);
+      if (phase === "before")
+        expect(await response.json()).toMatchObject({ code: "aborted" });
+    } finally {
+      release();
+      disconnect?.();
+      controller.dispose();
+      await pending;
+    }
+  },
+);
+
+it("cancels manual compaction during credential refresh before Pi starts", async () => {
+  const { id, session, events } = await fixture([]);
+  const routes = piRoutes(() => service);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const refresh = vi
+    .spyOn(service, "refreshCredentials")
+    .mockReturnValueOnce(gate);
+  const abort = vi.spyOn(session, "abort");
+  const pending = routes.request(`/threads/${id}/compact`, { method: "POST" });
+  try {
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    const stopped = await routes.request(`/threads/${id}/compact/cancel`, {
+      method: "POST",
+    });
+    expect(stopped.status).toBe(204);
+    // Stop releases the chat even while the shared credential refresh is blocked.
+    expect((await pending).status).toBe(409);
+  } finally {
+    release();
+  }
+  expect(abort).not.toHaveBeenCalled();
+  expect(events.some((event) => event.type === "compaction_start")).toBe(false);
+});
+
+it("stops only manual compaction without touching a queued message", async () => {
+  configure({ compaction: { keepRecentTokens: 128 } });
+  const entered = vi.fn();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  service.extensionFactories.push((pi) => {
+    pi.on("session_before_compact", async (event) => {
+      entered();
+      await gate;
+      if (event.signal.aborted) return { cancel: true };
+      return {
+        compaction: {
+          summary: "Should not be appended",
+          firstKeptEntryId: event.preparation.firstKeptEntryId,
+          tokensBefore: event.preparation.tokensBefore,
+        },
+      };
+    });
+  });
+  const { host, id, session, events, calls } = await fixture(["done", "done"]);
+  const routes = piRoutes(() => service);
+  await host.sendMessage(id, { content: "Earlier context ".repeat(150) });
+  await settled(host, id, events);
+  events.length = 0;
+  await host.sendMessage(id, { content: "Most recent question ".repeat(50) });
+  await settled(host, id, events);
+  const before = session.sessionManager.getBranch().length;
+  const pending = routes.request(`/threads/${id}/compact`, { method: "POST" });
+  try {
+    await vi.waitFor(() => expect(entered).toHaveBeenCalled());
+    const stopped = await routes.request(`/threads/${id}/compact/cancel`, {
+      method: "POST",
+    });
+    expect(stopped.status).toBe(204);
+  } finally {
+    release();
+  }
+  expect((await pending).status).toBe(409);
+  expect(session.sessionManager.getBranch()).toHaveLength(before);
+  expect(calls).toHaveLength(2);
+  const after = await routes.request(`/threads/${id}/queue/clear`, {
+    method: "POST",
+  });
+  expect(await after.json()).toEqual({ steering: [], followUp: [] });
+});
+
+it("rejects compaction while input is starting without cancelling it", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const starting = vi.fn();
+  service.extensionFactories.push((pi) => {
+    pi.on("before_agent_start", async () => {
+      starting();
+      await gate;
+    });
+  });
+  const { host, id, events, calls } = await fixture(["done"]);
+  const pending = host.sendMessage(id, { content: "Keep this request" });
+  try {
+    await vi.waitFor(() => expect(starting).toHaveBeenCalled());
+    expect(
+      (
+        await piRoutes(() => service).request(`/threads/${id}/compact`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(409);
+  } finally {
+    release();
+  }
+  await pending;
+  await settled(host, id, events);
+  expect(calls).toHaveLength(1);
+});
+
+async function withPendingModelSelection(
+  { host, id, session }: Awaited<ReturnType<typeof fixture>>,
+  action: (release: () => void) => Promise<void>,
+) {
+  let release!: () => void;
+  const auth = new Promise<string>((resolve) => {
+    release = () => resolve("fixture-auth");
+  });
+  const checkAuth = vi
+    .spyOn((service as any).modelRuntime, "checkAuth")
+    .mockReturnValueOnce(auth);
+  const { provider, id: modelId } = session.model;
+  const switching = host.setModel(id, { provider, modelId });
+  try {
+    await vi.waitFor(() => expect(checkAuth).toHaveBeenCalledWith(provider));
+    await action(release);
+  } finally {
+    release();
+    await switching;
+  }
+}
+
+it("rejects manual compaction while a model selection awaits authentication", async () => {
+  const chat = await fixture([]);
+  await withPendingModelSelection(chat, async () => {
+    const response = await piRoutes(() => service).request(
+      `/threads/${chat.id}/compact`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(409);
+    expect(chat.events.some((event) => event.type === "compaction_start")).toBe(
+      false,
+    );
+  });
+});
+
+it("cancels manual compaction while waiting for a cold session subscription", async () => {
+  const { host, id } = await fixture([]);
+  const entry = (host as any).hosts.get(id);
+  const unsubscribed = vi.fn();
+  const subscribe = vi
+    .spyOn(entry.native, "subscribe")
+    .mockImplementation(() => unsubscribed);
+  try {
+    const result = host.compactThread(
+      id,
+      async () => {},
+      () => undefined,
+    );
+    await vi.waitFor(() =>
+      expect(subscribe).toHaveBeenCalledWith(id, expect.any(Function)),
+    );
+    await host.cancelCompaction(id);
+    expect(await result).toBe("cancelled");
+    expect(unsubscribed).toHaveBeenCalledTimes(1);
+  } finally {
+    subscribe.mockRestore();
+  }
+});
+
+it("reloads integrations once after a pending model selection", async () => {
+  const chat = await fixture([]);
+  const started = vi.fn();
+  service.extensionFactories.push((pi) => {
+    pi.on("session_start", () => {
+      started();
+    });
+  });
+  await withPendingModelSelection(chat, async (release) => {
+    const reloads = [
+      chat.host.reloadThread(chat.id),
+      chat.host.reloadThread(chat.id),
+    ];
+    release();
+    await Promise.all(reloads);
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+});
+
 it("runs native threshold compaction without scheduling another task turn", async () => {
   configure({ compaction: { keepRecentTokens: 128 } });
   let compacted = 0;

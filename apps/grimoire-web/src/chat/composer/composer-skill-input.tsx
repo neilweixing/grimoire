@@ -17,6 +17,14 @@ import { parseSkillReference } from "@grimoire/core";
 import { useI18n } from "../../i18n/i18n";
 import { useComposerSkills } from "./composer-skills";
 import {
+  ComposerCommandPopover,
+  type ComposerCommand,
+} from "./composer-command-popover";
+import {
+  triggerPopupClass,
+  useComposerTriggerPopup,
+} from "./use-composer-trigger-popup";
+import {
   SKILL_TRIGGER,
   createSkillTriggerMatcher,
   skillCompletionAdapter,
@@ -33,59 +41,11 @@ function SkillSuggestions({
   const { t } = useI18n();
   const scope = unstable_useTriggerPopoverScopeContext();
   const { skills, pending, error, reload } = useComposerSkills();
-  const { open, close, highlightedItemId } = scope;
+  const { open } = scope;
   useEffect(() => {
     if (open) void reload();
   }, [open, reload]);
-  useLayoutEffect(() => {
-    const element = popup;
-    if (!open || !element) return;
-    const place = () => {
-      const anchor = input.current?.getBoundingClientRect();
-      if (!anchor) return;
-      const width = Math.min(360, window.innerWidth - 24);
-      const above = anchor.top - 20;
-      const below = window.innerHeight - anchor.bottom - 20;
-      const upwards = above >= below;
-      Object.assign(element.style, {
-        width: `${width}px`,
-        maxHeight: `${Math.max(60, Math.min(320, upwards ? above : below))}px`,
-        left: `${Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12))}px`,
-        top: upwards ? "auto" : `${anchor.bottom + 8}px`,
-        bottom: upwards ? `${window.innerHeight - anchor.top + 8}px` : "auto",
-      });
-    };
-    element.showPopover();
-    place();
-    const scroll = (event: Event) => {
-      if (!element.contains(event.target as Node)) place();
-    };
-    window.addEventListener("resize", place);
-    document.addEventListener("scroll", scroll, true);
-    const dismiss = (event: PointerEvent | FocusEvent) => {
-      if (
-        event.target !== input.current &&
-        !element.contains(event.target as Node)
-      )
-        close();
-    };
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("focusin", dismiss);
-    return () => {
-      if (element.isConnected && element.matches(":popover-open"))
-        element.hidePopover();
-      window.removeEventListener("resize", place);
-      document.removeEventListener("scroll", scroll, true);
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("focusin", dismiss);
-    };
-  }, [open, input, popup, close]);
-  useEffect(() => {
-    if (open && highlightedItemId)
-      document
-        .getElementById(highlightedItemId)
-        ?.scrollIntoView({ block: "nearest" });
-  }, [open, highlightedItemId]);
+  useComposerTriggerPopup(input, popup);
   if (!open) return null;
   if (pending || error)
     return (
@@ -153,9 +113,13 @@ function SkillSuggestions({
 export function ComposerSkillInput({
   disabled,
   placeholder,
+  commands,
+  onCommand,
 }: {
   disabled: boolean;
   placeholder: string;
+  commands?: readonly ComposerCommand[];
+  onCommand?: (id: string) => void;
 }) {
   const { t } = useI18n();
   const { skills, pending } = useComposerSkills();
@@ -318,9 +282,7 @@ export function ComposerSkillInput({
         isLoading={pending}
         ref={setPopup}
         popover="manual"
-        className={
-          "skill-autocomplete fixed [inset:auto] z-[100] mt-0 mr-0 mb-0 ml-0 pt-[5px] pr-[5px] pb-[5px] pl-[5px] overflow-y-auto [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface text-text [box-shadow:var(--menu-shadow)] text-[14px] leading-[20px]"
-        }
+        className={`skill-autocomplete ${triggerPopupClass}`}
         aria-label={t("useSkill")}
       >
         <ComposerPrimitive.TriggerPopover.Directive
@@ -339,6 +301,14 @@ export function ComposerSkillInput({
         />
         <SkillSuggestions input={input} popup={popup} />
       </ComposerPrimitive.TriggerPopover>
+      {!disabled && !reference && commands && onCommand && (
+        <ComposerCommandPopover
+          input={input}
+          commands={commands}
+          onExecute={onCommand}
+          composing={composing}
+        />
+      )}
     </div>
   );
 }

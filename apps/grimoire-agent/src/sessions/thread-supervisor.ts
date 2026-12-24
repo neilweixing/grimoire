@@ -7,6 +7,7 @@ import type {
 } from "@assistant-ui/react-pi";
 import type { QueueInsertResult, ThinkingLevel } from "@grimoire/core";
 import type { InputSources } from "./input-sources.js";
+import type { CompactionOutcome } from "../integrations/session-integrations.js";
 import { scopeModelRuntime } from "./scoped-model-runtime.js";
 import { existsSync } from "node:fs";
 import {
@@ -49,6 +50,8 @@ type ThreadHost = {
   sequence: number;
   subscriptions: Set<Subscription>;
   reloading?: Promise<void>;
+  integrationReload?: Promise<void>;
+  manualCompaction?: AbortController;
   retiringNative?: PiThreadSupervisor;
   takingBack?: Promise<MessageQueue>;
   recoveredQueue?: MessageQueue;
@@ -947,12 +950,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       this.markIdle(attached);
     };
   }
-  private reload(
-    host: ThreadHost,
-    action: () => Promise<void>,
-    afterPending = false,
-  ) {
-    if (host.reloading && !afterPending) return host.reloading;
+  private enqueueReload(host: ThreadHost, action: () => Promise<void>) {
     const task = (host.reloading?.catch(() => {}) ?? Promise.resolve())
       .then(action)
       .finally(() => {
@@ -1033,9 +1031,104 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       throw error;
     }
   }
+  async compactThread(
+    threadId: string,
+    refreshCredentials: (signal: AbortSignal) => Promise<void>,
+    runtimeAction: () => (() => Promise<CompactionOutcome>) | undefined,
+  ): Promise<CompactionOutcome> {
+    return this.withHostLease(threadId, async (host) => {
+      if (
+        this.archivedThreads.has(threadId) ||
+        host.reloading ||
+        host.queueAction ||
+        host.takingBack ||
+        host.recoveredQueue ||
+        host.retryPending ||
+        host.settling
+      )
+        return "busy";
+      const revision = host.queueRevision;
+      const native = host.native;
+      let result: CompactionOutcome = "cancelled";
+      const compaction = new AbortController();
+      const { signal } = compaction;
+      host.manualCompaction = compaction;
+      try {
+        // Use the host's exclusive configuration slot so new input and model
+        // changes cannot race Pi's native compact(), which starts with abort().
+        await this.enqueueReload(host, async () => {
+          const valid = () =>
+            !this.disposed &&
+            !signal.aborted &&
+            native === host.native &&
+            revision === host.queueRevision &&
+            !this.archivedThreads.has(threadId);
+          if (!valid()) return;
+          // Credential refresh is shared. Stop only this chat's wait for it.
+          const cancelled = new Promise<void>((resolve) => {
+            signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+          await Promise.race([refreshCredentials(signal), cancelled]);
+          if (!valid()) return;
+          if (!runtimeAction()) {
+            let unsubscribe: (() => void) | undefined;
+            const ready = new Promise<void>((resolve) => {
+              unsubscribe = native.subscribe(threadId, (event) => {
+                if (event.type !== "snapshot" && event.type !== "error") return;
+                unsubscribe?.();
+                resolve();
+              });
+            });
+            await Promise.race([ready, cancelled]);
+            unsubscribe?.();
+          }
+          if (!valid()) return;
+          // Only abort Pi once this request owns the native compaction.
+          const onAbort = () => {
+            void native.cancelRun(threadId).catch(() => {});
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          try {
+            result = await (runtimeAction()?.() ?? "failed");
+          } finally {
+            signal.removeEventListener("abort", onAbort);
+          }
+          // A subscriber joining mid-compaction sees "running" in its snapshot.
+          // Pi's compaction_end clears the compaction flag but not that status.
+          if (result === "busy" || !host.subscriptions.size || this.disposed)
+            return;
+          const current = await native
+            .getThread(threadId)
+            .catch(() => undefined);
+          if (!current || native !== host.native) return;
+          const snapshot = this.snapshot(threadId, host, current);
+          for (const subscription of host.subscriptions) {
+            try {
+              subscription.listener({
+                type: "snapshot",
+                threadId,
+                seq: snapshot.seq ?? host.sequence,
+                snapshot,
+              });
+            } catch {
+              // A disconnected consumer must not change the compaction result.
+            }
+          }
+        });
+        return result;
+      } finally {
+        host.manualCompaction = undefined;
+      }
+    });
+  }
+  async cancelCompaction(threadId: string) {
+    this.hosts.get(threadId)?.manualCompaction?.abort();
+  }
   async reloadThread(threadId: string): Promise<void> {
-    return this.withHostLease(threadId, (host) =>
-      this.reload(host, async () => {
+    return this.withHostLease(threadId, async (host) => {
+      // Only integration reloads can satisfy another integration reload.
+      if (host.integrationReload) return host.integrationReload;
+      host.integrationReload = this.enqueueReload(host, async () => {
         if (host.pendingSend)
           throw new Error(
             "Stop the pending input before reloading integrations.",
@@ -1050,8 +1143,13 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
           host.offset + (snapshot.seq ?? 0),
         );
         await this.replaceNative(threadId, host, true);
-      }),
-    );
+      });
+      try {
+        await host.integrationReload;
+      } finally {
+        host.integrationReload = undefined;
+      }
+    });
   }
   override async cancelRun(threadId: string) {
     const existing = this.hosts.get(threadId);
@@ -1068,7 +1166,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       const pending = host.pendingSend;
       if (pending && !host.reloading) {
         if (pending.prepared()) host.retiringNative = pending.native;
-        const retiring = this.reload(host, async () => {
+        const retiring = this.enqueueReload(host, async () => {
           const cancelling = pending.native.cancelRun(threadId);
           if (pending.prepared()) void cancelling.catch(() => {});
           else await cancelling;
@@ -1138,15 +1236,11 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       waiting.some((entry) => entry.controller === pending.controller)
     ) {
       host.retiringNative = native;
-      retirement = this.reload(
-        host,
-        async () => {
-          await takingBack;
-          if (host.native === native)
-            await this.replaceNative(threadId, host, true, pending);
-        },
-        true,
-      );
+      retirement = this.enqueueReload(host, async () => {
+        await takingBack;
+        if (host.native === native)
+          await this.replaceNative(threadId, host, true, pending);
+      });
     }
     const [original] = await Promise.all([
       takingBack.then((cleared) => {
@@ -1165,7 +1259,12 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     valid?: () => boolean,
   ) {
     return this.withHostLease(threadId, async (host) => {
-      while (host.reloading) await host.reloading;
+      // Let a starting send release its slot first; Stop must still be able to
+      // retire that native host if its input or authentication hook stalls.
+      while (host.reloading || (host.pendingSend && host.queueAction)) {
+        if (host.reloading) await host.reloading;
+        else await host.queueAction?.catch(() => {});
+      }
       const apply = async () => {
         if (valid && !valid()) return;
         await host.native.getThread(threadId);
@@ -1174,8 +1273,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
       };
       // Native model changes can await auth and then mutate the session. Unlike a
       // read-only scan, an already-started change must finish before fresh input.
-      if (valid) await this.reload(host, apply);
-      else await apply();
+      await this.enqueueReload(host, apply);
     });
   }
   override async setThinkingLevel(threadId: string, level: ThinkingLevel) {

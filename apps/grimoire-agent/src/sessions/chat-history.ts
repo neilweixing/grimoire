@@ -4,7 +4,11 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 // Expand only the transport snapshot. Pi keeps its compacted model context.
 export function chatHistory(snapshot: PiThreadSnapshot): PiThreadSnapshot {
   const { sessionFile, id } = snapshot.metadata;
-  const summary = snapshot.messages[0];
+  // Pi can put a system checkpoint before the compaction summary.
+  const summaryIndex = snapshot.messages.findIndex(
+    (message) => message.role !== "system",
+  );
+  const summary = snapshot.messages[summaryIndex];
   if (!sessionFile || summary?.role !== "compactionSummary") return snapshot;
 
   const session = SessionManager.open(sessionFile);
@@ -36,8 +40,9 @@ export function chatHistory(snapshot: PiThreadSnapshot): PiThreadSnapshot {
   return {
     ...snapshot,
     messages: [
+      ...snapshot.messages.slice(0, summaryIndex),
       ...(earlier as unknown as PiThreadSnapshot["messages"]),
-      ...snapshot.messages.slice(1),
+      ...snapshot.messages.slice(summaryIndex + 1),
     ],
   };
 }

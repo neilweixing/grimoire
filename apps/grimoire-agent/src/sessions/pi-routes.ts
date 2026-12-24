@@ -224,6 +224,30 @@ export function piRoutes(
     });
     return c.body(null, 204);
   });
+  app.post("/threads/:id/compact", async (c) => {
+    const current = service(c);
+    const result = await current.compactThread(c.req.param("id"));
+    const locale = c.req.header("accept-language");
+    switch (result) {
+      case "compacted":
+        return c.body(null, 204);
+      case "busy":
+        return c.json({ error: errorMessage(locale, "compactionBusy") }, 409);
+      case "empty":
+        return c.json({ error: errorMessage(locale, "compactionEmpty") }, 422);
+      case "cancelled":
+        return c.json(
+          { code: "aborted", error: errorMessage(locale, "aborted") },
+          409,
+        );
+      case "failed":
+        return c.json({ error: errorMessage(locale, "compactionFailed") }, 502);
+    }
+  });
+  app.post("/threads/:id/compact/cancel", async (c) => {
+    await (await service(c).supervisor()).cancelCompaction(c.req.param("id"));
+    return c.body(null, 204);
+  });
   app.post("/threads/:id/cancel", async (c) => {
     await (await service(c).supervisor()).cancelRun(c.req.param("id"));
     return c.body(null, 204);
