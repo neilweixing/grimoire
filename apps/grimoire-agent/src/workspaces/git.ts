@@ -9,6 +9,7 @@ import type {
   WorkspaceGitDiffScope,
   WorkspaceGitFile,
   WorkspaceGitFileStatus,
+  WorkspaceGitFolderStatus,
   WorkspaceGitStatus,
 } from "@grimoire/core";
 import { canonicalPath } from "../execution/sandbox.js";
@@ -60,7 +61,55 @@ function emptyStatus(): WorkspaceGitStatus {
     truncated: false,
     summary: { files: 0, additions: 0, deletions: 0 },
     files: [],
+    folders: [],
   };
+}
+
+function folderBasename(folderPath: string): string {
+  const normalized = folderPath.replace(/[\\/]+$/, "");
+  if (!normalized) return folderPath;
+  const parts = normalized.split(/[\\/]/);
+  return parts.at(-1) || folderPath;
+}
+
+function folderDisplayNames(paths: readonly string[]): Map<string, string> {
+  const splitParts = (folderPath: string) =>
+    folderPath
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/]/)
+      .filter(Boolean);
+  const entries = paths.map((folderPath) => ({
+    folderPath,
+    parts: splitParts(folderPath),
+    depth: 1,
+  }));
+  const labelOf = (entry: (typeof entries)[number]) =>
+    entry.parts.length
+      ? entry.parts.slice(-entry.depth).join("/")
+      : entry.folderPath;
+
+  while (true) {
+    const groups = new Map<string, (typeof entries)[number][]>();
+    for (const entry of entries) {
+      const label = labelOf(entry);
+      const list = groups.get(label);
+      if (list) list.push(entry);
+      else groups.set(label, [entry]);
+    }
+    let expanded = false;
+    for (const list of groups.values()) {
+      if (list.length <= 1) continue;
+      for (const entry of list) {
+        if (entry.depth < entry.parts.length) {
+          entry.depth += 1;
+          expanded = true;
+        }
+      }
+    }
+    if (!expanded) break;
+  }
+
+  return new Map(entries.map((entry) => [entry.folderPath, labelOf(entry)]));
 }
 
 function isInside(root: string, target: string): boolean {
@@ -470,6 +519,49 @@ export async function readWorkspaceGitStatus(
       deletions: totalDeletions,
     },
     files,
+    folders: [],
+  };
+}
+
+export async function readWorkspaceMultiGitStatus(
+  folderPaths: readonly string[],
+): Promise<WorkspaceGitStatus> {
+  if (!folderPaths.length) return emptyStatus();
+  const labels = folderDisplayNames(folderPaths);
+  const statuses = await Promise.all(
+    folderPaths.map((folderPath) => readWorkspaceGitStatus(folderPath)),
+  );
+  const folders: WorkspaceGitFolderStatus[] = folderPaths.map(
+    (folderPath, index) => {
+      const status = statuses[index]!;
+      return {
+        folder: folderPath,
+        name: labels.get(folderPath) ?? folderBasename(folderPath),
+        isRepo: status.isRepo,
+        branch: status.branch,
+        truncated: status.truncated,
+        summary: status.summary,
+        files: status.files,
+      };
+    },
+  );
+  const primary = statuses[0]!;
+  // Top-level branch/files remain scoped to the primary folder for single-folder
+  // callers, while summary aggregates across all entries in folders.
+  return {
+    isRepo: folders.some((entry) => entry.isRepo),
+    branch: primary.branch,
+    truncated: folders.some((entry) => entry.truncated),
+    summary: folders.reduce(
+      (acc, entry) => ({
+        files: acc.files + entry.summary.files,
+        additions: acc.additions + entry.summary.additions,
+        deletions: acc.deletions + entry.summary.deletions,
+      }),
+      { files: 0, additions: 0, deletions: 0 },
+    ),
+    files: primary.files,
+    folders,
   };
 }
 

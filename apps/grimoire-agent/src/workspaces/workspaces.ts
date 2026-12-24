@@ -10,7 +10,7 @@ import {
 import {
   readWorkspaceGitBranch,
   readWorkspaceGitDiff,
-  readWorkspaceGitStatus,
+  readWorkspaceMultiGitStatus,
 } from "./git.js";
 import {
   mkdirSync,
@@ -158,14 +158,24 @@ export class WorkspaceRegistry {
     return readWorkspaceGitBranch(this.workspaceEntry(id).path);
   }
   async gitStatus(id: string): Promise<WorkspaceGitStatus> {
-    return readWorkspaceGitStatus(this.workspaceEntry(id).path);
+    const entry = this.workspaceEntry(id);
+    return readWorkspaceMultiGitStatus([entry.path, ...entry.additionalPaths]);
   }
   async gitDiff(
     id: string,
     path: string,
     scope: WorkspaceGitDiffScope = "all",
+    folder?: string,
   ): Promise<WorkspaceGitDiff> {
-    return readWorkspaceGitDiff(this.workspaceEntry(id).path, path, scope);
+    const entry = this.workspaceEntry(id);
+    const allowedFolders = [entry.path, ...entry.additionalPaths];
+    const targetFolder = folder
+      ? allowedFolders.find((candidate) => candidate === folder)
+      : entry.path;
+    if (!targetFolder) {
+      throw new PolicyError("Folder does not belong to this workspace.");
+    }
+    return readWorkspaceGitDiff(targetFolder, path, scope);
   }
   private persist(entries: Workspace[]) {
     this.store.write(entries);

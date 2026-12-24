@@ -60,6 +60,15 @@ describe("workspace Git status and diff APIs", () => {
         truncated: false,
         summary: { files: 0, additions: 0, deletions: 0 },
         files: [],
+        folders: [
+          expect.objectContaining({
+            name: "project",
+            isRepo: false,
+            branch: null,
+            summary: { files: 0, additions: 0, deletions: 0 },
+            files: [],
+          }),
+        ],
       });
     } finally {
       await app.dispose();
@@ -272,6 +281,118 @@ describe("workspace Git status and diff APIs", () => {
         "/api/pi/workspaces/unknown/git/status",
       );
       expect(unknownWs.status).toBe(403);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("aggregates git status and routes diffs per folder for multi-folder projects", async () => {
+    const webDir = join(directory, "web-repo");
+    const apiDir = join(directory, "api-repo");
+    const notesDir = join(directory, "notes-dir");
+    mkdirSync(webDir, { recursive: true });
+    mkdirSync(apiDir, { recursive: true });
+    mkdirSync(notesDir, { recursive: true });
+
+    git(webDir, "init", "-q", "-b", "main");
+    writeFileSync(join(webDir, "index.ts"), "export const v = 1;\n");
+    commitAll(webDir, "init web");
+    writeFileSync(join(webDir, "index.ts"), "export const v = 2;\n");
+
+    git(apiDir, "init", "-q", "-b", "feat/multi");
+    writeFileSync(join(apiDir, "server.ts"), "export const port = 3000;\n");
+    commitAll(apiDir, "init api");
+    writeFileSync(
+      join(apiDir, "server.ts"),
+      "export const port = 4000;\nexport const host = 'localhost';\n",
+    );
+
+    const app = createTestApp();
+    try {
+      const createRes = await app.request("/api/pi/workspaces", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "bundle",
+          path: webDir,
+          additionalPaths: [apiDir, notesDir],
+        }),
+      });
+      expect(createRes.status).toBe(201);
+      const workspace = (await createRes.json()) as {
+        id: string;
+        path: string;
+        additionalPaths: string[];
+      };
+
+      const statusRes = await app.request(
+        `/api/pi/workspaces/${workspace.id}/git/status`,
+      );
+      expect(statusRes.status).toBe(200);
+      const status = workspaceGitStatusSchema.parse(await statusRes.json());
+      expect(status.isRepo).toBe(true);
+      expect(status.summary).toEqual({
+        files: 2,
+        additions: 3,
+        deletions: 2,
+      });
+      expect(status.folders).toHaveLength(3);
+      expect(status.folders[0]).toMatchObject({
+        name: "web-repo",
+        isRepo: true,
+        branch: "main",
+        summary: { files: 1, additions: 1, deletions: 1 },
+      });
+      expect(status.folders[1]).toMatchObject({
+        name: "api-repo",
+        isRepo: true,
+        branch: "feat/multi",
+        summary: { files: 1, additions: 2, deletions: 1 },
+      });
+      expect(status.folders[2]).toMatchObject({
+        name: "notes-dir",
+        isRepo: false,
+        branch: null,
+        summary: { files: 0, additions: 0, deletions: 0 },
+      });
+
+      const apiDiffRes = await app.request(
+        `/api/pi/workspaces/${workspace.id}/git/diff?path=server.ts&folder=${encodeURIComponent(workspace.additionalPaths[0]!)}`,
+      );
+      expect(apiDiffRes.status).toBe(200);
+      const apiDiff = workspaceGitDiffSchema.parse(await apiDiffRes.json());
+      expect(apiDiff.patch).toContain("+export const port = 4000;");
+
+      const outsideRes = await app.request(
+        `/api/pi/workspaces/${workspace.id}/git/diff?path=server.ts&folder=${encodeURIComponent(directory)}`,
+      );
+      expect(outsideRes.status).toBe(403);
+
+      // Multi-level parent disambiguation when basename and parent match
+      const deepA = join(directory, "alpha", "src", "app");
+      const deepB = join(directory, "beta", "src", "app");
+      mkdirSync(deepA, { recursive: true });
+      mkdirSync(deepB, { recursive: true });
+      const deepCreate = await app.request("/api/pi/workspaces", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "deep-bundle",
+          path: deepA,
+          additionalPaths: [deepB],
+        }),
+      });
+      expect(deepCreate.status).toBe(201);
+      const deepWorkspace = (await deepCreate.json()) as { id: string };
+      const deepStatus = workspaceGitStatusSchema.parse(
+        await (
+          await app.request(`/api/pi/workspaces/${deepWorkspace.id}/git/status`)
+        ).json(),
+      );
+      expect(deepStatus.folders.map((entry) => entry.name)).toEqual([
+        "alpha/src/app",
+        "beta/src/app",
+      ]);
     } finally {
       await app.dispose();
     }

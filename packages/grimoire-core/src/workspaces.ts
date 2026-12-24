@@ -42,6 +42,23 @@ export const workspaceGitFileSchema = z.object({
 });
 export type WorkspaceGitFile = z.infer<typeof workspaceGitFileSchema>;
 
+export const workspaceGitFolderStatusSchema = z.object({
+  folder: z.string().min(1),
+  name: z.string().min(1),
+  isRepo: z.boolean(),
+  branch: z.string().nullable(),
+  truncated: z.boolean(),
+  summary: z.object({
+    files: z.number().int().nonnegative(),
+    additions: z.number().int().nonnegative(),
+    deletions: z.number().int().nonnegative(),
+  }),
+  files: z.array(workspaceGitFileSchema),
+});
+export type WorkspaceGitFolderStatus = z.infer<
+  typeof workspaceGitFolderStatusSchema
+>;
+
 export const workspaceGitStatusSchema = z.object({
   isRepo: z.boolean(),
   branch: z.string().nullable(),
@@ -52,6 +69,7 @@ export const workspaceGitStatusSchema = z.object({
     deletions: z.number().int().nonnegative(),
   }),
   files: z.array(workspaceGitFileSchema),
+  folders: z.array(workspaceGitFolderStatusSchema).default([]),
 });
 export type WorkspaceGitStatus = z.infer<typeof workspaceGitStatusSchema>;
 
