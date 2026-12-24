@@ -249,3 +249,14 @@
     transform: none;
   }
 }
+
+@keyframes grimoire-marquee {
+  0%,
+  6% {
+    transform: translateX(0);
+  }
+  94%,
+  100% {
+    transform: translateX(var(--marquee-offset, 0px));
+  }
+}

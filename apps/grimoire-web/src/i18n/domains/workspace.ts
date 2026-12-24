@@ -20,6 +20,7 @@ export const workspaceEn = {
   changesCleanBranch: "Working tree matches {branch}.",
   changesCleanDescription: "Working tree is clean.",
   changesNotGitTitle: "Not a Git repository",
+  changesNotGitBadge: "Not Git",
   changesNotGitDescription:
     "Initialize Git in this project folder to review file changes here.",
   changesLoadFailed: "Unable to load workspace changes.",
@@ -109,6 +110,7 @@ export const workspaceZh = {
   changesCleanBranch: "当前分支 {branch} 与 HEAD 一致。",
   changesCleanDescription: "当前工作树是干净的。",
   changesNotGitTitle: "当前目录不是 Git 仓库",
+  changesNotGitBadge: "非 Git",
   changesNotGitDescription: "在项目目录中初始化 Git 后，可在此审查文件变更。",
   changesLoadFailed: "无法加载工作区变更。",
   changesDiffLoadFailed: "无法加载该文件的差异内容。",

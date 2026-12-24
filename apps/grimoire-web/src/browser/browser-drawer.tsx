@@ -2,6 +2,7 @@ import type {
   BrowserLayout,
   BrowserState,
   BrowserCommand,
+  WorkspaceGitFolderStatus,
 } from "@grimoire/core";
 import {
   useCallback,
@@ -31,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
+import type { PiMetrics } from "../chat/metrics/pi-metrics";
 import { OverviewPanel } from "./overview-panel";
 import { normalizeBrowserUrl } from "./browser-url";
 
@@ -61,6 +63,8 @@ export function BrowserTopbar({
   open,
   onToggle,
   changesSummary,
+  changesFolders,
+  metrics,
   onToggleChanges,
   onOverviewOpen,
   onOverviewHeightChange,
@@ -76,7 +80,9 @@ export function BrowserTopbar({
   open: boolean;
   onToggle(): void;
   changesSummary?: ChangesSummary;
-  onToggleChanges?: () => void;
+  changesFolders?: readonly WorkspaceGitFolderStatus[];
+  metrics?: PiMetrics;
+  onToggleChanges?: (folder?: string) => void;
   onOverviewOpen?: () => void;
   onOverviewHeightChange?: (height: number | null) => void;
   overviewOpen?: boolean;
@@ -125,6 +131,8 @@ export function BrowserTopbar({
             onOpenChange={onOverviewOpenChange ?? setLocalOverviewOpen}
             isRunning={isRunning}
             changesSummary={changesSummary}
+            changesFolders={changesFolders}
+            metrics={metrics}
             onOpen={onOverviewOpen}
             onHeightChange={onOverviewHeightChange}
             onReview={onToggleChanges}

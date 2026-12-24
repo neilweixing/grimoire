@@ -44,7 +44,6 @@ import {
   type ThinkingLevel,
 } from "@grimoire/core";
 import { useI18n } from "../i18n/i18n";
-import { MetricsBar } from "./metrics/metrics-bar";
 import { ModelPicker } from "../providers/model-picker";
 import {
   ExecutionControls,
@@ -53,7 +52,6 @@ import {
 import { usePiMetrics } from "./metrics/pi-metrics";
 import { TodoPanel } from "./todo/todo-panel";
 import { useThreadTodos } from "./todo/use-thread-todos";
-import { useWorkspaceGitBranch } from "../workspaces/git-branch";
 import { ActivityTimingProvider, useActivityDuration } from "./activity-timing";
 import { useWorkspace } from "../workspaces/context";
 import { useManualCompaction } from "./use-manual-compaction";
@@ -517,7 +515,6 @@ export function ChatThread({
   const history = useChatHistory(viewport, extras.state.threadId, messages);
   const metrics = usePiMetrics();
   const todos = useThreadTodos();
-  const branch = useWorkspaceGitBranch();
   const config = extras.metadata.config;
   const providerId = config?.provider ?? settings.activeProviderId;
   const modelId =
@@ -649,7 +646,7 @@ export function ChatThread({
       <div
         key={extras.state.threadId}
         className={
-          "thread-body flex flex-1 min-h-0 min-w-0 relative [&:has(.conversation-navigation)_.thread-viewport]:pl-[52px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pl-[44px]"
+          "thread-body flex flex-1 min-h-0 min-w-0 relative transition-[padding-right] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none [&:has(.conversation-navigation)_.thread-viewport]:pl-[52px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pl-[44px]"
         }
       >
         <ThreadPrimitive.Viewport
@@ -826,7 +823,6 @@ export function ChatThread({
             </ComposerPrimitive.Root>
           </ComposerPrimitive.TriggerPopoverRoot>
         </ComposerSkillsProvider>
-        <MetricsBar metrics={metrics} branch={branch} />
       </div>
     </ThreadPrimitive.Root>
   );

@@ -28,12 +28,24 @@ export type ComposerCommand = {
   unavailable?: string;
 };
 
-export function ContextMeterIcon({ percent }: { percent: number | null }) {
+export function ContextMeterIcon({
+  percent,
+  size = 18,
+}: {
+  percent: number | null;
+  size?: number;
+}) {
   const value = Math.min(100, Math.max(0, percent ?? 0));
+  const toneClass =
+    value >= 85
+      ? "[color:var(--diff-removed-text)]"
+      : value >= 65
+        ? "[color:var(--theme-warning,_#b5812d)]"
+        : "[color:var(--diff-added-text)]";
   return (
     <svg
-      width="18"
-      height="18"
+      width={size}
+      height={size}
       viewBox="0 0 18 18"
       fill="none"
       aria-hidden="true"
@@ -45,7 +57,7 @@ export function ContextMeterIcon({ percent }: { percent: number | null }) {
         r="6.25"
         stroke="currentColor"
         strokeWidth="2.5"
-        opacity=".4"
+        opacity=".3"
       />
       {value > 0 && (
         <circle
@@ -58,7 +70,7 @@ export function ContextMeterIcon({ percent }: { percent: number | null }) {
           strokeLinecap="round"
           strokeDasharray={`${value} 100`}
           transform="rotate(-90 9 9)"
-          className="text-ink"
+          className={`transition-[stroke-dasharray,color] duration-300 motion-reduce:transition-none ${toneClass}`}
         />
       )}
     </svg>

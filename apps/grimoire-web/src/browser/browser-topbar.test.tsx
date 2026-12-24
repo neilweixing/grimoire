@@ -270,3 +270,228 @@ it("closes only through the overview button while keeping focus changes, Escape 
   expect(container.querySelector(".overview-menu")).toBeNull();
   expect(onHeightChange).toHaveBeenLastCalledWith(null);
 });
+
+it("renders multi-folder Git rows with fixed diff counts, marquee on overflow hover, and folder review selection", async () => {
+  const onReview = vi.fn();
+  await act(async () =>
+    root.render(
+      <BrowserTopbar
+        open={false}
+        projectName="workspace-bundle"
+        changesFolders={[
+          {
+            folder: "/work/cervo-aws-skills",
+            name: "cervo-aws-skills",
+            isRepo: true,
+            branch: "codex/ingestion-single-table-fastpath-skill",
+            truncated: false,
+            summary: { files: 3, additions: 7560, deletions: 673 },
+            files: [],
+          },
+          {
+            folder: "/work/daro-web",
+            name: "daro-web",
+            isRepo: true,
+            branch: "main",
+            truncated: false,
+            summary: { files: 0, additions: 0, deletions: 0 },
+            files: [],
+          },
+          {
+            folder: "/work/notes",
+            name: "notes",
+            isRepo: false,
+            branch: null,
+            truncated: false,
+            summary: { files: 0, additions: 0, deletions: 0 },
+            files: [],
+          },
+        ]}
+        onToggle={() => {}}
+        onToggleChanges={onReview}
+      />,
+    ),
+  );
+  const trigger =
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!;
+  await act(async () =>
+    trigger.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 1 }),
+    ),
+  );
+
+  const rows = container.querySelectorAll(".overview-folder-item");
+  expect(rows).toHaveLength(3);
+  expect(rows[0]!.textContent).toContain("cervo-aws-skills");
+  expect(rows[0]!.textContent).toContain(
+    "codex/ingestion-single-table-fastpath-skill",
+  );
+  expect(rows[0]!.textContent).toContain("+7560");
+  expect(rows[0]!.textContent).toContain("−673");
+
+  // Clean Git repo omits diff counts
+  expect(rows[1]!.textContent).toContain("daro-web · main");
+  expect(rows[1]!.textContent).not.toContain("+");
+  expect(rows[1]!.textContent).not.toContain("无变更");
+
+  // Non-Git folder renders as clickable button with concise badge
+  expect(rows[2]!.tagName).toBe("BUTTON");
+  expect(rows[2]!.textContent).toContain("notes");
+  expect(rows[2]!.textContent).toContain("非 Git");
+
+  // Marquee activates on focus/hover only when overflowing
+  const outer = rows[0]!.querySelector<HTMLElement>("[title]")!;
+  const inner = outer.firstElementChild as HTMLElement;
+  const clientWidthSpy = vi
+    .spyOn(HTMLElement.prototype, "clientWidth", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.textContent?.includes("cervo-aws-skills") ? 120 : 160;
+    });
+  const scrollWidthSpy = vi
+    .spyOn(Element.prototype, "scrollWidth", "get")
+    .mockImplementation(function (this: Element) {
+      return this.textContent?.includes("cervo-aws-skills") ? 320 : 100;
+    });
+
+  await act(async () => {
+    rows[0]!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  });
+  expect(outer.dataset.marquee).toBe("true");
+  expect(inner.style.getPropertyValue("--marquee-offset")).toBe("-200px");
+
+  await act(async () => {
+    rows[0]!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  expect(outer.dataset.marquee).toBeUndefined();
+
+  // Short text that fits does not start marquee animation
+  const shortOuter = rows[1]!.querySelector<HTMLElement>("[title]")!;
+  await act(async () => {
+    rows[1]!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  });
+  expect(shortOuter.dataset.marquee).toBeUndefined();
+
+  clientWidthSpy.mockRestore();
+  scrollWidthSpy.mockRestore();
+
+  await act(async () => (rows[0] as HTMLButtonElement).click());
+  expect(onReview).toHaveBeenCalledWith("/work/cervo-aws-skills");
+});
+
+it("renders compact icon-based usage metrics and real context progress bar inside the overview group", async () => {
+  await act(async () =>
+    root.render(
+      <BrowserTopbar
+        open={false}
+        projectName="data-pilot"
+        metrics={{
+          totalTokens: 9_500_000,
+          latestCacheHitRate: 0.918,
+          contextUsedPercent: 34.5,
+        }}
+        onToggle={() => {}}
+        onToggleChanges={() => {}}
+      />,
+    ),
+  );
+  const trigger =
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!;
+  await act(async () =>
+    trigger.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 1 }),
+    ),
+  );
+
+  const metrics = container.querySelector(".overview-metrics")!;
+  expect(metrics).not.toBeNull();
+  expect(metrics.textContent).toContain("9.5M");
+  expect(metrics.textContent).toContain("91.8%");
+  expect(metrics.textContent).toContain("34.5%");
+
+  const progress = metrics.querySelector<HTMLElement>('[role="progressbar"]')!;
+  expect(progress.getAttribute("aria-valuenow")).toBe("34.5");
+  expect(
+    progress
+      .querySelector("circle[stroke-dasharray]")
+      ?.getAttribute("stroke-dasharray"),
+  ).toBe("34.5 100");
+
+  // Unknown metrics render placeholders with empty ring
+  await act(async () =>
+    root.render(
+      <BrowserTopbar
+        open={false}
+        projectName="data-pilot"
+        metrics={{
+          totalTokens: null,
+          latestCacheHitRate: null,
+          contextUsedPercent: null,
+        }}
+        onToggle={() => {}}
+        onToggleChanges={() => {}}
+      />,
+    ),
+  );
+  expect(metrics.textContent).toContain("—");
+  expect(progress.getAttribute("aria-valuenow")).toBeNull();
+  expect(progress.querySelector("circle[stroke-dasharray]")).toBeNull();
+
+  // Token and cache hit tiles expose role="group" for screen readers
+  expect(metrics.querySelectorAll('[role="group"]')).toHaveLength(2);
+});
+
+it("does not hide/re-show popover when folders load, and focuses first non-Git folder on ArrowDown", async () => {
+  const showSpy = HTMLElement.prototype.showPopover as ReturnType<typeof vi.fn>;
+  const hideSpy = HTMLElement.prototype.hidePopover as ReturnType<typeof vi.fn>;
+  const render = (
+    folders: Parameters<typeof BrowserTopbar>[0]["changesFolders"],
+  ) => (
+    <BrowserTopbar
+      open={false}
+      projectName="notes-only"
+      changesFolders={folders}
+      onToggle={() => {}}
+      onToggleChanges={() => {}}
+    />
+  );
+
+  await act(async () => root.render(render([])));
+  const trigger =
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!;
+  await act(async () =>
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    ),
+  );
+  expect(showSpy).toHaveBeenCalledTimes(1);
+  expect(hideSpy).toHaveBeenCalledTimes(0);
+
+  await act(async () =>
+    root.render(
+      render([
+        {
+          folder: "/work/notes",
+          name: "notes",
+          isRepo: false,
+          branch: null,
+          truncated: false,
+          summary: { files: 0, additions: 0, deletions: 0 },
+          files: [],
+        },
+      ]),
+    ),
+  );
+  // Popover must stay open without hide/re-show flicker
+  expect(showSpy).toHaveBeenCalledTimes(1);
+  expect(hideSpy).toHaveBeenCalledTimes(0);
+
+  // ArrowDown on open non-Git-only panel still focuses the first folder row
+  await act(async () =>
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    ),
+  );
+  expect(document.activeElement).toBe(
+    container.querySelector(".overview-folder-item"),
+  );
+});
