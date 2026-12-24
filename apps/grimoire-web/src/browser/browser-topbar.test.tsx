@@ -116,6 +116,30 @@ it("shows the current session title in the leading topbar area", async () => {
   expect(container.querySelector(".overview-toggle")).not.toBeNull();
 });
 
+it("hides the trailing overview and browser actions while keeping the leading area", async () => {
+  const render = (hideActions: boolean) => (
+    <BrowserTopbar
+      open={false}
+      title="Current task"
+      onToggle={() => {}}
+      onToggleChanges={() => {}}
+      hideActions={hideActions}
+    />
+  );
+  await act(async () => root.render(render(false)));
+  expect(container.querySelector(".overview-toggle")).not.toBeNull();
+  expect(container.querySelector(".browser-toggle")).not.toBeNull();
+  await act(async () => root.render(render(true)));
+  expect(container.querySelector(".overview-toggle")).toBeNull();
+  expect(container.querySelector(".browser-toggle")).toBeNull();
+  expect(container.querySelector(".session-title")?.textContent).toBe(
+    "Current task",
+  );
+  await act(async () => root.render(render(false)));
+  expect(container.querySelector(".overview-toggle")).not.toBeNull();
+  expect(container.querySelector(".browser-toggle")).not.toBeNull();
+});
+
 it("retains an expand button when the sidebar is hidden", async () => {
   const onExpand = vi.fn();
   await act(async () =>

@@ -608,6 +608,7 @@ function WorkspaceApp({
             sessionId={chat.currentId}
             isRunning={chat.isRunning}
             title={pluginsOpen ? undefined : currentChatTitle}
+            hideActions={pluginsOpen}
           />
           {chat.storageError && (
             <div
@@ -902,6 +903,7 @@ function EmptyProjects({
           }
           open={browserOpen}
           onToggle={() => setBrowserOpen((current) => !current)}
+          hideActions={pluginsOpen}
         />
         {pluginsOpen ? (
           <Plugins />
