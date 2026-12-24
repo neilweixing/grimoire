@@ -70,6 +70,7 @@ export function BrowserTopbar({
   sessionId,
   isRunning = false,
   title,
+  hideActions = false,
 }: {
   projectName?: string;
   open: boolean;
@@ -84,6 +85,7 @@ export function BrowserTopbar({
   sessionId?: string;
   isRunning?: boolean;
   title?: string;
+  hideActions?: boolean;
 }) {
   const { t } = useI18n();
   const [localOverviewOpen, setLocalOverviewOpen] = useState(false);
@@ -115,7 +117,7 @@ export function BrowserTopbar({
         )}
       </div>
       <div className="flex items-center gap-[6px] shrink-0 [-webkit-app-region:no-drag]">
-        {onToggleChanges && (
+        {onToggleChanges && !hideActions && (
           <OverviewPanel
             projectName={projectName}
             sessionId={sessionId}
@@ -128,7 +130,7 @@ export function BrowserTopbar({
             onReview={onToggleChanges}
           />
         )}
-        {!open && (
+        {!open && !hideActions && (
           <button
             type="button"
             className="icon-button inline-flex items-center justify-center shrink-0 w-[32px] h-[32px] rounded-[8px] bg-transparent text-text hover:bg-sidebar hover:text-ink browser-toggle"
