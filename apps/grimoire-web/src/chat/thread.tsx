@@ -646,7 +646,7 @@ export function ChatThread({
       <div
         key={extras.state.threadId}
         className={
-          "thread-body flex flex-1 min-h-0 min-w-0 relative transition-[padding-right] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none [&:has(.conversation-navigation)_.thread-viewport]:pl-[52px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pl-[44px]"
+          "thread-body flex flex-1 min-h-0 min-w-0 relative [&:has(.conversation-navigation)_.thread-viewport]:pl-[52px] [@container_chat-pane_(max-width:_520px)]:[&:has(.conversation-navigation)_.thread-viewport]:pl-[44px]"
         }
       >
         <ThreadPrimitive.Viewport
