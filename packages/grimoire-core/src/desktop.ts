@@ -127,6 +127,7 @@ export const utilityToMainMessageSchema = z.discriminatedUnion("type", [
     id: z.number(),
     initialPath: z.string().optional(),
     locale: z.string().optional(),
+    multiple: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("preferences-change"),
@@ -183,6 +184,7 @@ export const mainToUtilityMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("folder-result"),
     id: z.number(),
     path: z.string().nullable(),
+    paths: z.array(z.string()).optional(),
   }),
   z.object({
     type: z.literal("secrets-result"),
