@@ -53,6 +53,13 @@ const emitCatalog = async (
   );
 };
 
+vi.mock("./chat/metrics/pi-metrics", () => ({
+  usePiMetrics: () => ({
+    totalTokens: null,
+    latestCacheHitRate: null,
+    contextUsedPercent: null,
+  }),
+}));
 vi.mock("./chat/use-chat", () => ({
   useGrimoireChat: () => ({
     conversations: fixture.conversations,

@@ -7,6 +7,13 @@ import { App } from "../app";
 import type { BrowserCommand } from "@grimoire/core";
 
 const chat = vi.hoisted(() => ({ currentId: "a", currentRemoteId: "a" }));
+vi.mock("../chat/metrics/pi-metrics", () => ({
+  usePiMetrics: () => ({
+    totalTokens: null,
+    latestCacheHitRate: null,
+    contextUsedPercent: null,
+  }),
+}));
 vi.mock("../chat/use-chat", () => ({
   useGrimoireChat: () => ({
     ...chat,
