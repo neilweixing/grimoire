@@ -201,3 +201,177 @@ it("sends without waiting for the title and reloads authoritative titles without
     container.remove();
   }
 });
+
+it("applies draft model and thinking level when initializing a thread early", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const calls: string[] = [];
+  let chat: ReturnType<typeof useGrimoireChat> | undefined;
+  const state = {
+    mainThreadId: "__new__",
+    threadIds: [],
+    threadItems: {},
+  };
+  const runtime = {
+    thread: {
+      subscribe: () => () => {},
+      getState: () => ({ isRunning: false }),
+    },
+    threads: {
+      subscribe: () => () => {},
+      getState: () => state,
+      mainItem: {
+        initialize: async () => {
+          const snapshot = await chat!.client.createThread({});
+          calls.push(`initialized:${snapshot.metadata.config?.thinkingLevel}`);
+          return { remoteId: snapshot.metadata.id };
+        },
+      },
+    },
+  } as unknown as ReturnType<typeof usePiRuntime>;
+  vi.mocked(usePiRuntime).mockReturnValue(runtime);
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    if (url.endsWith("/pi/threads") && method === "POST") {
+      calls.push("create");
+      return Response.json(
+        {
+          metadata: {
+            id: "created",
+            status: "idle",
+            config: {
+              provider: "p1",
+              modelId: "m1",
+              thinkingLevel: "off",
+            },
+          },
+          messages: [],
+        },
+        { status: 201 },
+      );
+    }
+    if (url.endsWith("/pi/threads/created/model") && method === "POST") {
+      calls.push(`model:${init?.body}`);
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/pi/threads/created/thinking") && method === "POST") {
+      calls.push(`thinking:${init?.body}`);
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/pi/threads/created") && method === "GET") {
+      calls.push("get");
+      return Response.json({
+        metadata: {
+          id: "created",
+          status: "idle",
+          config: {
+            provider: "p2",
+            modelId: "m2",
+            thinkingLevel: "high",
+          },
+        },
+        messages: [],
+      });
+    }
+    return new Response(null, { status: 204 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  function Fixture() {
+    chat = useGrimoireChat("fixture", "/fixture");
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <Fixture />
+        </I18nProvider>,
+      ),
+    );
+    await act(async () => {
+      await chat!.ensureThread({
+        model: { provider: "p2", modelId: "m2" },
+        thinkingLevel: "high",
+      });
+    });
+    expect(calls).toEqual([
+      "create",
+      'model:{"provider":"p2","modelId":"m2"}',
+      'thinking:{"level":"high"}',
+      "get",
+      "initialized:high",
+    ]);
+    calls.length = 0;
+    await act(async () => {
+      await chat!.client.createThread({});
+    });
+    expect(calls).toEqual(["create"]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
+
+it("applies draft max thinking level when a concurrent initialize skips createThread", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const calls: string[] = [];
+  const state = {
+    mainThreadId: "__new__",
+    threadIds: [],
+    threadItems: {},
+  };
+  const runtime = {
+    thread: {
+      subscribe: () => () => {},
+      getState: () => ({ isRunning: false }),
+    },
+    threads: {
+      subscribe: () => () => {},
+      getState: () => state,
+      mainItem: {
+        initialize: async () => ({ remoteId: "existing" }),
+      },
+    },
+  } as unknown as ReturnType<typeof usePiRuntime>;
+  vi.mocked(usePiRuntime).mockReturnValue(runtime);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(
+        `${init?.method ?? "GET"} ${String(input)} ${init?.body ?? ""}`,
+      );
+      return new Response(null, { status: 204 });
+    }),
+  );
+  let chat: ReturnType<typeof useGrimoireChat> | undefined;
+  function Fixture() {
+    chat = useGrimoireChat("fixture", "/fixture");
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <Fixture />
+        </I18nProvider>,
+      ),
+    );
+    await act(async () => {
+      await chat!.ensureThread({
+        model: { provider: "p2", modelId: "m2" },
+        thinkingLevel: "max",
+      });
+    });
+    expect(calls).toEqual([
+      'POST /api/pi/threads/existing/model {"provider":"p2","modelId":"m2"}',
+      'POST /api/pi/threads/existing/thinking {"level":"max"}',
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});

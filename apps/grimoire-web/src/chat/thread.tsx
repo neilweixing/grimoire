@@ -1,3 +1,4 @@
+import type { DraftSelection } from "./use-chat";
 import type { QueueActions } from "./use-queue-actions";
 import {
   createContext,
@@ -503,7 +504,7 @@ export function ChatThread({
   settings: ProviderSettings;
   onSelectModel: (providerId: string, model: string) => Promise<void>;
   modelPending: boolean;
-  ensureThread: () => Promise<string>;
+  ensureThread: (selection?: DraftSelection) => Promise<string>;
   onOpenLink: (url: string) => void;
   queueActions: QueueActions;
 }) {
@@ -561,6 +562,25 @@ export function ChatThread({
             : ([] as ThinkingLevel[]),
       };
   const currentThinking = config?.thinkingLevel as ThinkingLevel | undefined;
+  const isDraft = !extras.metadata.id || extras.metadata.id.startsWith("__");
+  const initializeThread = async (overrideThinking?: ThinkingLevel) => {
+    const draftModel =
+      isDraft && config?.provider && config?.modelId
+        ? { provider: config.provider, modelId: config.modelId }
+        : undefined;
+    const draftThinking =
+      overrideThinking ?? (isDraft ? currentThinking : undefined);
+    return ensureThread(
+      isDraft && (draftModel || (draftThinking && draftThinking !== "off"))
+        ? {
+            ...(draftModel ? { model: draftModel } : {}),
+            ...(draftThinking && draftThinking !== "off"
+              ? { thinkingLevel: draftThinking }
+              : {}),
+          }
+        : undefined,
+    );
+  };
 
   const needsProvider =
     providerId === "demo" ||
@@ -766,7 +786,7 @@ export function ChatThread({
                   }
                 >
                   <ComposerActions />
-                  <ExecutionControls ensureThread={ensureThread} />
+                  <ExecutionControls ensureThread={() => initializeThread()} />
                 </div>
                 <div
                   className={
@@ -778,14 +798,17 @@ export function ChatThread({
                     thinkingLevel={currentThinking ?? "off"}
                     onThinkingLevelChange={async (level) => {
                       if (level === "max" || extras.status === "running") {
-                        const id = await ensureThread();
-                        await workspaceApi(
-                          workspace.id,
-                          `/pi/threads/${id}/thinking`,
-                          { method: "POST", body: JSON.stringify({ level }) },
-                        );
-                        // Native thinking events preserve the streaming message.
-                        if (extras.status !== "running") await extras.refresh();
+                        const id = await initializeThread(level);
+                        if (!isDraft || extras.status === "running") {
+                          await workspaceApi(
+                            workspace.id,
+                            `/pi/threads/${id}/thinking`,
+                            { method: "POST", body: JSON.stringify({ level }) },
+                          );
+                          // Native thinking events preserve the streaming message.
+                          if (extras.status !== "running")
+                            await extras.refresh();
+                        }
                       } else await extras.setThinkingLevel(level);
                     }}
                     onSelectModel={async (provider, modelId) => {

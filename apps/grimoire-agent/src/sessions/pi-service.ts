@@ -606,7 +606,6 @@ export class PiService {
                 ? ["grep", "find", "bash"]
                 : ["grep", "find", "powershell"],
             customTools: tools,
-            thinkingLevel: "off",
           };
         },
       },
@@ -667,8 +666,14 @@ export class PiService {
     if (provider && !configuredModelIds(provider).includes(modelId))
       throw new PolicyError("Model is not configured for this provider.");
     const supervisor = await this.supervisor();
+    const previous = thinkingLevelSchema.safeParse(
+      (await supervisor.getThread(threadId)).metadata.config?.thinkingLevel,
+    );
     this.syncProviders();
     await supervisor.setModel(threadId, { provider: providerId, modelId });
+    // Native Pi clamps the existing effort only when the target model requires it.
+    if (previous.success)
+      await supervisor.setThinkingLevel(threadId, previous.data);
   }
   async compactThread(threadId: string) {
     const supervisor = await this.supervisor();

@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,6 +110,85 @@ it("applies Max through Pi's public action without sending a model request", asy
   expect(
     snapshot.messages.filter((message) => message.role === "user"),
   ).toEqual([]);
+});
+
+it("retains a chat's thinking level across reload and cold reopen", async () => {
+  const server = createServer(async (request, response) => {
+    for await (const _chunk of request) void _chunk;
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    const base = {
+      id: "fixture-1",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "thinking-fixture",
+    };
+    response.write(
+      `data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null }] })}\n\n`,
+    );
+    response.write(
+      `data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`,
+    );
+    response.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    settings.save(
+      {
+        name: "Thinking fixture",
+        kind: "openai-compatible",
+        model: "thinking-fixture",
+        baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+        apiKey: "fixture-only",
+        modelOverrides: {
+          "thinking-fixture": {
+            thinkingLevels: ["off", "low", "high", "max"],
+          },
+        },
+      },
+      "fixture",
+    );
+    settings.activate("fixture");
+    const supervisor = await service.supervisor();
+    const { metadata } = await supervisor.createThread();
+    await service.setThinking(metadata.id, "high");
+    await supervisor.reloadThread(metadata.id);
+    expect(
+      (await supervisor.getThread(metadata.id)).metadata.config?.thinkingLevel,
+    ).toBe("high");
+
+    await supervisor.sendMessage(metadata.id, { content: "Remember high" });
+    await idle(metadata.id);
+    await supervisor.reloadThread(metadata.id);
+    expect(
+      (await supervisor.getThread(metadata.id)).metadata.config?.thinkingLevel,
+    ).toBe("high");
+
+    await service.dispose();
+    service = new PiService(settings, {
+      workspace: join(directory, "project"),
+      dataDir: join(directory, "data"),
+      systemSkillRoot: join(directory, "system-skills"),
+      globalSkillRoot: join(directory, "global"),
+    });
+    const reopened = await service.supervisor();
+    const events: PiClientEvent[] = [];
+    const unsubscribe = reopened.subscribe(metadata.id, (event) =>
+      events.push(event),
+    );
+    try {
+      await vi.waitFor(() =>
+        expect(events.some((event) => event.type === "snapshot")).toBe(true),
+      );
+      expect(
+        (await reopened.getThread(metadata.id)).metadata.config?.thinkingLevel,
+      ).toBe("high");
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 it("reloads one idle chat without cancelling another chat's active run", async () => {

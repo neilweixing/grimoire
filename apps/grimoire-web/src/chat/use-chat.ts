@@ -14,7 +14,13 @@ import {
   conversationsSchema,
   skillSelectionErrorSchema,
   SkillReferenceError,
+  type ThinkingLevel,
 } from "@grimoire/core";
+
+export type DraftSelection = {
+  model?: { provider: string; modelId: string };
+  thinkingLevel?: ThinkingLevel;
+};
 import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
 import { readStoredValue } from "../shared/storage";
@@ -54,6 +60,9 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     }
   });
   const migration = useRef<Promise<void> | undefined>(undefined);
+  const pendingDraftSelection = useRef<
+    { selection: DraftSelection; applied: boolean } | undefined
+  >(undefined);
   const runtimeRef = useRef<AssistantRuntime | null>(null);
   const [rejectedInputs, setRejectedInputs] = useState<
     {
@@ -111,11 +120,27 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     return {
       ...remote,
       createThread: async (input) => {
+        const pending = pendingDraftSelection.current;
+        pendingDraftSelection.current = undefined;
+        const selection = pending?.selection;
         const snapshot = await remote.createThread(input);
         const { id, createdAt } = snapshot.metadata;
         const timestamp = createdAt ?? new Date().toISOString();
         setLocalCreationTimes((previous) => ({ ...previous, [id]: timestamp }));
-        return snapshot;
+        if (selection?.model) await remote.setModel(id, selection.model);
+        if (selection?.thinkingLevel && selection.thinkingLevel !== "off") {
+          if (selection.thinkingLevel === "max")
+            await workspaceApi(workspaceId, `/pi/threads/${id}/thinking`, {
+              method: "POST",
+              body: JSON.stringify({ level: selection.thinkingLevel }),
+            });
+          else await remote.setThinkingLevel(id, selection.thinkingLevel);
+        }
+        if (pending) pending.applied = true;
+        return selection?.model ||
+          (selection?.thinkingLevel && selection.thinkingLevel !== "off")
+          ? remote.getThread(id)
+          : snapshot;
       },
       sendMessage: async (threadId, input) => {
         const owner = runtimeRef.current;
@@ -223,8 +248,35 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   useEffect(() => {
     if (list.loadError) setError(t("requestFailed"));
   }, [list.loadError]);
-  const ensureThread = async () =>
-    (await runtime.threads.mainItem.initialize()).remoteId;
+  const ensureThread = async (selection?: DraftSelection) => {
+    const pending = selection ? { selection, applied: false } : undefined;
+    pendingDraftSelection.current = pending;
+    try {
+      const id = (await runtime.threads.mainItem.initialize()).remoteId;
+      // A concurrent initialize() can finish without calling createThread() for
+      // this selection; apply it as a fallback so model/thinking are not lost.
+      if (pending && !pending.applied) {
+        if (pending.selection.model)
+          await client.setModel(id, pending.selection.model);
+        if (
+          pending.selection.thinkingLevel &&
+          pending.selection.thinkingLevel !== "off"
+        ) {
+          if (pending.selection.thinkingLevel === "max")
+            await workspaceApi(workspaceId, `/pi/threads/${id}/thinking`, {
+              method: "POST",
+              body: JSON.stringify({ level: pending.selection.thinkingLevel }),
+            });
+          else
+            await client.setThinkingLevel(id, pending.selection.thinkingLevel);
+        }
+      }
+      return id;
+    } finally {
+      if (pendingDraftSelection.current === pending)
+        pendingDraftSelection.current = undefined;
+    }
+  };
   const currentRemoteId =
     list.threadItems[list.mainThreadId]?.remoteId ?? list.mainThreadId;
   const { queueActions, canSelectWorkspace, switchBlocked } = useQueueActions(
