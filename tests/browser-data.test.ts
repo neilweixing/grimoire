@@ -139,6 +139,17 @@ it("clears unindexed legacy project chats in one cleanup while preserving anothe
   expect(get(other).clearStorageData).not.toHaveBeenCalled();
 });
 
+it("clears only the specified indexed threadIds when multiple projects share a workspace path", async () => {
+  const { data, get } = fixture();
+  const one = browserPartition(a),
+    two = browserPartition(b);
+  data.register(one, a);
+  data.register(two, b);
+  await data.clear({ workspace: a.workspace, threadIds: [b.threadId] });
+  expect(get(two).clearStorageData).toHaveBeenCalledOnce();
+  expect(get(one).clearStorageData).not.toHaveBeenCalled();
+});
+
 it("restores only the owning chat's drawer after restart and removes deleted data", () => {
   const {
     createDrawerStore,

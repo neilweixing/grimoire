@@ -99,13 +99,17 @@ function createBrowserData({
   }
   const selected = (context) => {
     validateContext(context);
+    const threadIdSet = context.threadIds
+      ? new Set(context.threadIds)
+      : undefined;
     const names = new Set(
       Object.entries(owners)
         .filter(
           ([, owner]) =>
             owner.workspace === context.workspace &&
-            (context.threadId === undefined ||
-              owner.threadId === context.threadId),
+            (context.threadId !== undefined
+              ? owner.threadId === context.threadId
+              : threadIdSet === undefined || threadIdSet.has(owner.threadId)),
         )
         .map(([name]) => name),
     );
