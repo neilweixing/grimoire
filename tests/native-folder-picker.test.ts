@@ -156,3 +156,61 @@ it("delegates desktop folder selection to the injected Electron bridge", async (
   expect(fallback).not.toHaveBeenCalled();
   await app.dispose();
 });
+
+it("supports multi-folder selection via the native chooser and API", async () => {
+  const first = join(directory, "first");
+  const second = join(directory, "second");
+  mkdirSync(first);
+  mkdirSync(second);
+  const c1 = realpathSync(first);
+  const c2 = realpathSync(second);
+  const launch = vi.fn(async () => `${c1}/\n${c2}/\n${c1}/\n`);
+  const picker = new NativeFolderPicker("darwin", launch);
+  expect(await picker.selectMultiple(directory, "zh-CN")).toEqual([c1, c2]);
+  const [, args] = launch.mock.calls[0] as unknown as [string, string[]];
+  expect(args[1]).toContain("with multiple selections allowed");
+
+  const chooseMany = vi
+    .spyOn(nativeFolderPicker, "selectMultiple")
+    .mockResolvedValue([c1, c2]);
+  const app = createApp(new SettingsStore(join(directory, "providers.json")));
+  const response = await app.request("/api/pi/folders/select", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept-Language": "zh-CN" },
+    body: JSON.stringify({ initialPath: directory, multiple: true }),
+  });
+  expect(await response.json()).toEqual({ paths: [c1, c2] });
+  expect(chooseMany).toHaveBeenCalledWith(
+    directory,
+    "zh-CN",
+    expect.any(AbortSignal),
+  );
+  await app.dispose();
+});
+
+it("uses single-folder prompts on Windows and Linux kdialog fallback even when multiple is requested", async () => {
+  const winLaunch = vi.fn().mockResolvedValue("");
+  expect(
+    await new NativeFolderPicker("win32", winLaunch).selectMultiple(
+      directory,
+      "zh-CN",
+    ),
+  ).toEqual([]);
+  const [, , winOptions] = winLaunch.mock.calls[0];
+  expect(winOptions.env.GRIMOIRE_FOLDER_PROMPT).toBe("选择项目文件夹");
+
+  const linuxLaunch = vi
+    .fn()
+    .mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" }))
+    .mockResolvedValueOnce(`${directory}\n`);
+  expect(
+    await new NativeFolderPicker("linux", linuxLaunch).selectMultiple(
+      directory,
+      "en",
+    ),
+  ).toEqual([realpathSync(directory)]);
+  expect(linuxLaunch.mock.calls[0][1]).toContain(
+    "--title=Choose project folders",
+  );
+  expect(linuxLaunch.mock.calls[1][1]).toContain("Choose a project folder");
+});

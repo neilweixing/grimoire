@@ -117,6 +117,17 @@ const app = createApp(settings, {
       },
       { timeoutMs: 0, signal },
     ),
+  selectFolders: async (initialPath, locale, signal) =>
+    rpc.request<string[]>(
+      "select-folders",
+      {
+        type: "select-folder",
+        multiple: true,
+        ...(initialPath !== undefined ? { initialPath } : {}),
+        ...(locale !== undefined ? { locale } : {}),
+      },
+      { timeoutMs: 0, signal },
+    ),
 });
 if (!development) {
   const indexTemplate = readFileSync(join(webDir, "index.html"), "utf8");

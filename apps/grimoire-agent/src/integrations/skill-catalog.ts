@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import {
@@ -22,7 +22,23 @@ export class SkillCatalog {
   constructor(
     private readonly integrations: IntegrationStore,
     readonly workspace: string,
+    private readonly additionalPaths: () => string[] = () => [],
   ) {}
+  private projectRoots(): string[] {
+    const seen = new Set<string>([this.workspace]);
+    const roots = [this.workspace];
+    for (const candidate of this.additionalPaths()) {
+      try {
+        const canonical = realpathSync(candidate);
+        if (seen.has(canonical) || !statSync(canonical).isDirectory()) continue;
+        seen.add(canonical);
+        roots.push(canonical);
+      } catch {
+        // Ignore unavailable additional folders while scanning project skills.
+      }
+    }
+    return roots;
+  }
   private get preferences() {
     return this.integrations.skillPreferences();
   }
@@ -35,10 +51,13 @@ export class SkillCatalog {
   }
   selectSkills(base: { skills: Skill[]; diagnostics: ResourceDiagnostic[] }) {
     const workspace = this.workspace;
+    const roots = this.projectRoots();
     const paths = [
       join(this.integrations.agentDir, "skills"),
-      join(workspace, ".pi", "skills"),
-      join(workspace, ".agents", "skills"),
+      ...roots.flatMap((root) => [
+        join(root, ".pi", "skills"),
+        join(root, ".agents", "skills"),
+      ]),
       ...this.preferences.skillPaths.map((p) => this.integrations.resolve(p)),
       ...this.globalSkillPaths,
       this.integrations.systemSkillRoot,
@@ -52,7 +71,7 @@ export class SkillCatalog {
     const byName = new Map<string, Skill>();
     const nativeSkills = base.skills.filter(
       (s) =>
-        within(workspace, s.filePath) ||
+        roots.some((root) => within(root, s.filePath)) ||
         within(this.integrations.agentDir, s.filePath),
     );
     for (const skill of [...extra.skills, ...nativeSkills])

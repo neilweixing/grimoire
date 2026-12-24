@@ -7,7 +7,7 @@ import { SessionMetadataStore } from "./metadata-store.js";
 import { createHostedTools } from "../execution/hosted-tools.js";
 import type { BrowserDataContext } from "@grimoire/core";
 import { selectProviderModel } from "../providers/provider-catalog.js";
-import { mkdirSync, existsSync } from "node:fs";
+import { mkdirSync, existsSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { defaultPiDataDir } from "../runtime-paths.js";
 import {
@@ -36,7 +36,10 @@ import type {
   ThinkingLevel,
 } from "@grimoire/core";
 import { SettingsStore } from "../providers/settings.js";
-import { loadSystemPrompt } from "../prompts/index.js";
+import {
+  formatProjectFoldersPrompt,
+  loadSystemPrompt,
+} from "../prompts/index.js";
 import { modelContextWindow, modelThinkingLevels } from "../providers/agent.js";
 import { createDemoStream, demoModel } from "../demo/demo.js";
 import {
@@ -70,6 +73,7 @@ export type PiServiceOptions = {
   globalAgentsFile?: string;
   integrationDir?: string;
   workspace?: string;
+  additionalPaths?: () => string[];
   globalSkillRoot?: string;
   systemSkillRoot?: string;
   executor?: SandboxExecutor;
@@ -181,10 +185,15 @@ export class PiService {
         false,
         () => this.skills?.readRoots() ?? [],
         join(this.dataDir, "shell"),
+        undefined,
+        undefined,
+        () => this.availableAdditionalPaths(),
       );
     // Pi and the executor must use the same canonical path (not /var vs /private/var).
     this.workspace = this.executor.root;
-    this.attachments = new AttachmentStore(this.dataDir, this.workspace);
+    this.attachments = new AttachmentStore(this.dataDir, this.workspace, () =>
+      this.availableAdditionalPaths(),
+    );
     this.fullExecutor = new NativeSandboxExecutor(
       this.workspace,
       true,
@@ -192,6 +201,7 @@ export class PiService {
       join(this.dataDir, "shell"),
       undefined,
       options.fullAccessEnvironment,
+      () => this.availableAdditionalPaths(),
     );
     this.policy = new PermissionPolicy(
       options.allowFullAccess ??
@@ -207,13 +217,30 @@ export class PiService {
         options.globalSkillRoot,
         options.systemSkillRoot,
       );
-    this.skills = new SkillCatalog(this.integrations, this.workspace);
+    this.skills = new SkillCatalog(this.integrations, this.workspace, () =>
+      this.availableAdditionalPaths(),
+    );
     this.sessionIntegrations = new SessionIntegrations(
       this.integrations,
       this.workspace,
       this.policy,
       this.audit,
     );
+  }
+  private availableAdditionalPaths(): string[] {
+    const seen = new Set<string>([this.workspace]);
+    const result: string[] = [];
+    for (const candidate of this.options.additionalPaths?.() ?? []) {
+      try {
+        const canonical = realpathSync(candidate);
+        if (seen.has(canonical) || !statSync(canonical).isDirectory()) continue;
+        seen.add(canonical);
+        result.push(canonical);
+      } catch {
+        // Missing or moved additional folders must not block the project.
+      }
+    }
+    return result;
   }
   execution(threadId?: string) {
     const mode = threadId
@@ -301,6 +328,10 @@ export class PiService {
       (await this.supervisor()).reloadThread(id),
     );
     this.syncProviders();
+  }
+  async reloadProjectResources() {
+    await this.skills.scan();
+    await this.reloadIntegrationRuntimes();
   }
   async prepareIntegrations(threadId?: string, valid = () => true) {
     if (!valid()) return;
@@ -418,10 +449,14 @@ export class PiService {
         supervisor.abortIfCancelled(ctx.sessionManager.getSessionId(), () =>
           ctx.abort(),
         );
+        const extraFolders = this.availableAdditionalPaths();
+        const basePrompt = extraFolders.length
+          ? `${event.systemPrompt}\n\n${formatProjectFoldersPrompt(this.workspace, extraFolders)}`
+          : event.systemPrompt;
         return {
           systemPrompt: loadSystemPrompt({
             scene: "response",
-            basePrompt: event.systemPrompt,
+            basePrompt,
             locale: this.locales.get(ctx.sessionManager.getSessionId()) ?? "zh",
           }),
         };
@@ -514,7 +549,9 @@ export class PiService {
               cwd,
               agentDir: this.integrations.agentDir,
               additionalSkillPaths: [
-                join(this.workspace, ".agents", "skills"),
+                ...[this.workspace, ...this.availableAdditionalPaths()].map(
+                  (root) => join(root, ".agents", "skills"),
+                ),
                 this.integrations.systemSkillRoot,
               ].filter(existsSync),
               settingsManager,

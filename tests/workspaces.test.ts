@@ -1,6 +1,7 @@
 import {
   mkdtempSync,
   mkdirSync,
+  realpathSync,
   rmSync,
   existsSync,
   writeFileSync,
@@ -143,7 +144,9 @@ it("binds each session to a registered folder and refuses cross-workspace thread
   const projectB = join(directory, "project-b");
   mkdirSync(projectB);
   const second = registry.add(projectB);
-  expect(registry.add(`${projectB}/.`).id).toBe(second.id);
+  const sharedCopy = registry.add(`${projectB}/.`, "Shared copy");
+  expect(sharedCopy.id).not.toBe(second.id);
+  expect(sharedCopy.path).toBe(second.path);
   const firstService = registry.service("default");
   const secondService = registry.service(second.id);
   await firstService.executor.writeFile("source.ts", "project A");
@@ -373,5 +376,187 @@ it("omits projects under deletion from catalog snapshots and hub refreshes", asy
     await removing;
   } finally {
     await registryWithSlowCleanup.dispose();
+  }
+});
+
+it("supports multi-folder projects sharing a primary folder with isolated sandboxes, dynamic updates, and missing-folder tolerance", async () => {
+  const frontend = join(directory, "frontend");
+  const backend = join(directory, "backend");
+  const docs = join(directory, "docs");
+  mkdirSync(frontend);
+  mkdirSync(backend);
+  mkdirSync(docs);
+
+  const projectA = registry.add(frontend, "Project A", [backend]);
+  const projectB = registry.add(frontend, "Project B", [docs]);
+  expect(projectA.id).not.toBe(projectB.id);
+  expect(projectA.path).toBe(projectB.path);
+  expect(projectA.additionalPaths).toEqual([realpathSync(backend)]);
+
+  const serviceA = registry.service(projectA.id);
+  const serviceB = registry.service(projectB.id);
+
+  await serviceA.executor.writeFile(join(frontend, "a.txt"), "frontend-a");
+  await serviceA.executor.writeFile(join(backend, "b.txt"), "backend-a");
+  await expect(
+    serviceA.executor.writeFile(join(docs, "d.txt"), "blocked"),
+  ).rejects.toThrow("outside");
+
+  await serviceB.executor.writeFile(join(docs, "d.txt"), "docs-b");
+  await expect(
+    serviceB.executor.writeFile(join(backend, "b2.txt"), "blocked"),
+  ).rejects.toThrow("outside");
+
+  // Updating additionalPaths takes effect immediately without recreating PiService.
+  const updatedA = registry.update(projectA.id, {
+    name: "Project A Updated",
+    additionalPaths: [],
+  });
+  expect(updatedA.name).toBe("Project A Updated");
+  expect(updatedA.additionalPaths).toEqual([]);
+  await expect(
+    serviceA.executor.writeFile(join(backend, "b3.txt"), "blocked"),
+  ).rejects.toThrow("outside");
+
+  // Missing additional folder must not break the project.
+  rmSync(docs, { recursive: true });
+  await serviceB.executor.writeFile(join(frontend, "still-works.txt"), "ok");
+  expect(
+    (
+      await serviceB.executor.readFile(join(frontend, "still-works.txt"))
+    ).toString(),
+  ).toBe("ok");
+
+  // Persistence and legacy workspaces.json compatibility.
+  const reopened = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      systemSkillRoot: join(directory, "system-skills"),
+      globalSkillRoot: join(directory, "home-agents"),
+      dataDir: join(directory, "data"),
+      workspace: join(directory, "project-a"),
+    },
+  );
+  try {
+    expect(reopened.list().find((e) => e.id === projectA.id)?.name).toBe(
+      "Project A Updated",
+    );
+    expect(reopened.list().find((e) => e.id === projectB.id)?.path).toBe(
+      projectB.path,
+    );
+  } finally {
+    await reopened.dispose();
+  }
+
+  // Legacy workspaces.json without additionalPaths defaults to [].
+  const legacyDir = join(directory, "legacy-data");
+  mkdirSync(legacyDir, { recursive: true });
+  writeFileSync(
+    join(legacyDir, "workspaces.json"),
+    JSON.stringify([{ id: "default", name: "Legacy", path: projectA.path }]),
+  );
+  const legacy = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      systemSkillRoot: join(directory, "system-skills"),
+      globalSkillRoot: join(directory, "home-agents"),
+      dataDir: legacyDir,
+    },
+  );
+  try {
+    expect(legacy.list()[0]?.additionalPaths).toEqual([]);
+  } finally {
+    await legacy.dispose();
+  }
+});
+
+it("discovers project skills from additional folders with primary-first precedence", async () => {
+  const frontend = join(directory, "skills-frontend");
+  const backend = join(directory, "skills-backend");
+  const makeSkill = (
+    root: string,
+    folder: string,
+    name: string,
+    desc: string,
+  ) => {
+    const dir = join(root, folder, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      `---\nname: ${name}\ndescription: ${desc}\n---\n\n${desc}\n`,
+    );
+  };
+  makeSkill(frontend, ".agents/skills", "shared-skill", "Primary version");
+  makeSkill(backend, ".agents/skills", "shared-skill", "Backend version");
+  makeSkill(backend, ".pi/skills", "backend-only", "Backend only skill");
+
+  const project = registry.add(frontend, "Multi Skill", [backend]);
+  const skills = await registry.service(project.id).availableSkills();
+  const shared = skills.find((skill) => skill.name === "shared-skill");
+  const extra = skills.find((skill) => skill.name === "backend-only");
+  expect(shared?.description).toBe("Primary version");
+  expect(extra?.description).toBe("Backend only skill");
+});
+
+it("refreshes project resources when additionalPaths changes via update", async () => {
+  const frontend = join(directory, "reload-frontend");
+  const backend = join(directory, "reload-backend");
+  mkdirSync(frontend);
+  mkdirSync(backend);
+  const project = registry.add(frontend, "Reload test");
+  const service = registry.service(project.id);
+  const reloadSpy = vi
+    .spyOn(service, "reloadProjectResources")
+    .mockResolvedValue(undefined);
+  registry.update(project.id, { name: "Renamed only" });
+  expect(reloadSpy).not.toHaveBeenCalled();
+  registry.update(project.id, { additionalPaths: [backend] });
+  expect(reloadSpy).toHaveBeenCalledTimes(1);
+});
+
+it("scopes browser cleanup to the deleted project when two projects share the same primary folder", async () => {
+  const frontend = join(directory, "shared-browser-frontend");
+  const backend = join(directory, "shared-browser-backend");
+  mkdirSync(frontend);
+  mkdirSync(backend);
+  const clearBrowserData = vi.fn(async () => {});
+  const sharedRegistry = new WorkspaceRegistry(
+    new SettingsStore(join(directory, "providers.json")),
+    {
+      systemSkillRoot: join(directory, "system-skills"),
+      globalSkillRoot: join(directory, "home-agents"),
+      dataDir: join(directory, "shared-browser-data"),
+      clearBrowserData,
+    },
+  );
+  try {
+    const projectA = sharedRegistry.add(frontend, "A");
+    const projectB = sharedRegistry.add(frontend, "B", [backend]);
+    // Deleting empty project B must not clear project A's browser partitions.
+    await sharedRegistry.remove(projectB.id);
+    expect(clearBrowserData).not.toHaveBeenCalled();
+
+    const projectC = sharedRegistry.add(frontend, "C", [backend]);
+    const threadId = await sharedRegistry
+      .service(projectC.id)
+      .importConversation({
+        id: crypto.randomUUID(),
+        title: "Project C chat",
+        messages: [
+          {
+            id: "u",
+            role: "user",
+            status: "complete",
+            content: [{ type: "text", text: "Hi" }],
+          },
+        ],
+      });
+    await sharedRegistry.remove(projectC.id);
+    expect(clearBrowserData).toHaveBeenCalledWith({
+      workspace: projectA.path,
+      threadIds: [threadId],
+    });
+  } finally {
+    await sharedRegistry.dispose();
   }
 });

@@ -1,6 +1,7 @@
 import {
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   mkdirSync,
   writeFileSync,
@@ -118,6 +119,27 @@ it("stages bytes outside the workspace and never follows an uploaded filename ou
   );
   expect(relative(workspace, second.path).startsWith(`..${sep}`)).toBe(true);
   rmSync(inside.directory, { recursive: true, force: true });
+});
+it("re-evaluates attachment staging when a newly added folder encloses the data directory", async () => {
+  const parent = join(directory, "parent");
+  const primary = join(parent, "primary");
+  const dataDir = join(parent, "data");
+  mkdirSync(primary, { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
+  const extras: string[] = [];
+  const store = new AttachmentStore(dataDir, primary, () => extras);
+  expect(store.directory).toBe(join(realpathSync(dataDir), "attachments"));
+  extras.push(parent);
+  const saved = await store.save(
+    "note.txt",
+    new TextEncoder().encode("safe"),
+    "text/plain",
+  );
+  const rel = relative(realpathSync(parent), saved.path);
+  expect(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)).toBe(
+    true,
+  );
+  rmSync(store.directory, { recursive: true, force: true });
 });
 it("validates multipart uploads and rejects missing or oversized files", async () => {
   const store = new AttachmentStore(

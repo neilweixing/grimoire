@@ -35,6 +35,7 @@ export function createApp(
   settings = new SettingsStore(),
   options: PiServiceOptions & {
     selectFolder?: typeof nativeFolderPicker.select;
+    selectFolders?: typeof nativeFolderPicker.selectMultiple;
     preferences?: UserPreferencesStore;
     onPreferencesChange?: (preferences: UserPreferences) => Promise<void>;
     authToken?: string;
@@ -164,7 +165,10 @@ export function createApp(
   app.route("/", integrationRoutes(context));
   app.route(
     "/",
-    workspaceRoutes(context, { selectFolder: options.selectFolder }),
+    workspaceRoutes(context, {
+      selectFolder: options.selectFolder,
+      selectFolders: options.selectFolders,
+    }),
   );
   app.route("/", providerRoutes(context));
   app.route("/", legacyChatRoutes(context));

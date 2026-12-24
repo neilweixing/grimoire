@@ -1,4 +1,5 @@
 import {
+  mkdirSync,
   mkdtempSync,
   writeFileSync,
   symlinkSync,
@@ -395,4 +396,71 @@ it("does not leak inherited values from full access into concurrent or subsequen
   ]);
   expect(await read(sandbox)).toBe("unset");
   expect(process.env.GRIMOIRE_ENV_FIXTURE_ONE).toBe("full-only-fixture");
+});
+
+it("grants sandbox write access to additional project folders only and blocks them in read-only mode", async () => {
+  const extra = join(directory, "extra-folder");
+  const outside = join(directory, "unrelated-folder");
+  mkdirSync(extra, { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  const sandbox = new NativeSandboxExecutor(
+    executor.root,
+    false,
+    undefined,
+    join(directory, "multi-runtime"),
+    {},
+    undefined,
+    () => [extra],
+  );
+  if (!sandbox.shellAvailable()) return;
+  const run = (target: NativeSandboxExecutor, cmd: string) =>
+    target.exec(cmd, target.root, { onData: () => {} });
+
+  expect(
+    (await run(sandbox, `printf ok > "${join(extra, "allowed.txt")}"`))
+      .exitCode,
+  ).toBe(0);
+  expect(readFileSync(join(extra, "allowed.txt"), "utf8")).toBe("ok");
+
+  expect(
+    (await run(sandbox, `printf no > "${join(outside, "blocked.txt")}"`))
+      .exitCode,
+  ).not.toBe(0);
+  expect(existsSync(join(outside, "blocked.txt"))).toBe(false);
+
+  const readOnly = sandbox.withAccess({ readOnly: true });
+  expect(
+    (await run(readOnly, `printf no > "${join(extra, "ro-blocked.txt")}"`))
+      .exitCode,
+  ).not.toBe(0);
+  expect(existsSync(join(extra, "ro-blocked.txt"))).toBe(false);
+});
+
+it("falls back to an external temp runtime directory when a newly added folder encloses runtimeDir", async () => {
+  const parent = join(directory, "enclosed-parent");
+  const primary = join(parent, "primary");
+  const runtimeDir = join(parent, "agent-shell");
+  mkdirSync(primary, { recursive: true });
+  mkdirSync(runtimeDir, { recursive: true });
+  const extras: string[] = [];
+  const sandbox = new NativeSandboxExecutor(
+    primary,
+    false,
+    undefined,
+    runtimeDir,
+    {},
+    undefined,
+    () => extras,
+  );
+  if (!sandbox.shellAvailable()) return;
+  // Later add a parent folder that encloses runtimeDir.
+  extras.push(parent);
+  let output = "";
+  const result = await sandbox.exec('printf "%s" "$HOME"', primary, {
+    onData: (chunk) => {
+      output += chunk.toString();
+    },
+  });
+  expect(result.exitCode).toBe(0);
+  expect(output).not.toContain(realpathSync(parent));
 });

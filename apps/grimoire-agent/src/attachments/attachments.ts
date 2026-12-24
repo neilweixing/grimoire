@@ -23,29 +23,43 @@ function physicalPath(path: string): string {
 }
 
 export class AttachmentStore {
-  readonly directory: string;
-  constructor(dataDir: string, workspace: string) {
-    const root = physicalPath(workspace);
+  private readonly candidates: string[];
+  private readonly workspace: string;
+  private readonly additionalPaths: () => string[];
+  constructor(
+    dataDir: string,
+    workspace: string,
+    additionalPaths: () => string[] = () => [],
+  ) {
+    this.workspace = workspace;
+    this.additionalPaths = additionalPaths;
     const key = createHash("sha256")
       .update(physicalPath(dataDir))
       .digest("hex")
       .slice(0, 24);
-    const candidates = [
+    this.candidates = [
       resolve(dataDir, "attachments"),
       join(tmpdir(), "grimoire-attachments", key),
       join(homedir(), ".grimoire", "attachments", key),
     ].map(physicalPath);
-    const outside = candidates.find((candidate) => {
-      const local = relative(root, candidate);
-      return (
-        local === ".." || local.startsWith(`..${sep}`) || isAbsolute(local)
-      );
-    });
+    // Validate initial configuration eagerly.
+    void this.directory;
+  }
+  get directory(): string {
+    const roots = [this.workspace, ...this.additionalPaths()].map(physicalPath);
+    const outside = this.candidates.find((candidate) =>
+      roots.every((root) => {
+        const local = relative(root, candidate);
+        return (
+          local === ".." || local.startsWith(`..${sep}`) || isAbsolute(local)
+        );
+      }),
+    );
     if (!outside)
       throw new PolicyError(
         "Select a narrower project folder to keep attachments outside source files.",
       );
-    this.directory = outside;
+    return outside;
   }
   async save(
     name: string,
