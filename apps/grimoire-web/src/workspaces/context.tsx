@@ -5,5 +5,6 @@ export const WorkspaceContext = createContext<Workspace>({
   id: "default",
   name: "Grimoire",
   path: "",
+  additionalPaths: [],
 });
 export const useWorkspace = () => useContext(WorkspaceContext);

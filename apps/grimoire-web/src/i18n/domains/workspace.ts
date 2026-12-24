@@ -44,7 +44,11 @@ export const workspaceEn = {
   sidebarActions: "Sidebar actions",
   projectActions: "Project actions",
   renameProject: "Rename project",
+  editProject: "Edit project",
+  removeLocalProject: "Remove project",
   projectRenameFailed: "Could not rename the project. Please try again.",
+  projectUpdateFailed:
+    "Could not save project changes. Make sure all folders exist and are accessible to the Agent service.",
   delete: "Delete",
   deleteProject: "Delete project",
   deleteProjectDescription:
@@ -58,10 +62,18 @@ export const workspaceEn = {
   projects: "Projects",
   recent: "Recent",
   projectName: "Project name",
-  projectNamePlaceholder: "Optional, defaults to the folder name",
+  projectNamePlaceholder: "Project name",
   projectDescription:
-    "Keep chats and coding tasks together in a local project folder.",
+    "Group one or more local folders into a project for chats and coding tasks.",
   folderPath: "Local folder path",
+  projectFolders: "Source folders",
+  addFolder: "Add folder",
+  primaryFolder: "Primary",
+  setAsPrimary: "Set primary",
+  removeFolder: "Remove folder",
+  folderPathPlaceholder: "/absolute/path/to/folder",
+  projectFoldersHint:
+    "The first folder is the default working directory. Additional folders can be edited later.",
   workspaceFolderHint:
     "Use an existing folder on the Agent server. Chats and tool execution stay in this workspace.",
   workspaceAddFailed:
@@ -120,7 +132,11 @@ export const workspaceZh = {
   sidebarActions: "侧栏操作",
   projectActions: "更多操作",
   renameProject: "重命名项目",
+  editProject: "编辑项目",
+  removeLocalProject: "移除本地项目",
   projectRenameFailed: "无法重命名项目，请重试。",
+  projectUpdateFailed:
+    "无法保存项目更改，请确认所有文件夹都存在且 Agent 服务可以访问。",
   delete: "删除",
   deleteProject: "删除项目",
   deleteProjectDescription:
@@ -133,9 +149,18 @@ export const workspaceZh = {
   projects: "项目",
   recent: "最近",
   projectName: "项目名称",
-  projectNamePlaceholder: "选填，默认使用文件夹名称",
-  projectDescription: "将会话和编码任务归到一个本地项目文件夹中。",
+  projectNamePlaceholder: "项目名称",
+  projectDescription:
+    "将一个或多个本地文件夹归为一个项目，用于管理会话和编码任务。",
   folderPath: "本地文件夹路径",
+  projectFolders: "源文件夹",
+  addFolder: "添加文件夹",
+  primaryFolder: "主目录",
+  setAsPrimary: "设为主目录",
+  removeFolder: "移除文件夹",
+  folderPathPlaceholder: "/absolute/path/to/folder",
+  projectFoldersHint:
+    "第一个文件夹作为默认工作目录，附加文件夹可在创建后继续增删。",
   workspaceFolderHint:
     "填写 Agent 服务所在电脑上的已有文件夹；会话和工具执行都归属于该工作区。",
   workspaceAddFailed:

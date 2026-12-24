@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Folder,
   FolderOpen,
-  FolderPlus,
   Plus,
   X,
   LoaderCircle,
@@ -14,6 +13,7 @@ import { api } from "../shared/api/api";
 import { useI18n } from "../i18n/i18n";
 import { ProjectChatList } from "./project-chat-list";
 import { ProjectActions } from "./project-actions";
+import { ProjectFoldersField } from "./project-folders-field";
 
 export function useSectionCollapsed(section: "projects" | "recent") {
   const key = `grimoire.sidebar.${section}.collapsed`;
@@ -142,34 +142,9 @@ export function WorkspacePicker({
   };
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [path, setPath] = useState("");
+  const [paths, setPaths] = useState<string[]>([]);
+  const [draftPath, setDraftPath] = useState("");
   const [selectingFolder, setSelectingFolder] = useState(false);
-  const folderRequest = useRef<AbortController | undefined>(undefined);
-  useEffect(() => {
-    if (!open) folderRequest.current?.abort();
-    return () => folderRequest.current?.abort();
-  }, [open]);
-  const browseFolder = async () => {
-    const controller = new AbortController();
-    folderRequest.current = controller;
-    setSelectingFolder(true);
-    setError("");
-    try {
-      const selected = await api<{ path: string | null }>(
-        "/pi/folders/select",
-        {
-          method: "POST",
-          body: JSON.stringify({ initialPath: path }),
-          signal: controller.signal,
-        },
-      );
-      if (selected.path && !controller.signal.aborted) setPath(selected.path);
-    } catch {
-      if (!controller.signal.aborted) setError(t("nativeFolderPickerFailed"));
-    } finally {
-      if (folderRequest.current === controller) setSelectingFolder(false);
-    }
-  };
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -177,7 +152,8 @@ export function WorkspacePicker({
     if (openSignal) {
       setOpen(true);
       setName("");
-      setPath("");
+      setPaths([]);
+      setDraftPath("");
       setError("");
     }
   }, [openSignal]);
@@ -185,15 +161,24 @@ export function WorkspacePicker({
     if (open && !dialog.current?.open) dialog.current?.showModal();
     if (!open && dialog.current?.open) dialog.current?.close();
   }, [open]);
+  const effectivePaths = (() => {
+    const draft = draftPath.trim();
+    if (!draft || paths.includes(draft)) return paths;
+    return [...paths, draft];
+  })();
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!effectivePaths.length) return;
     setPending(true);
     setError("");
     try {
       const workspace = await api<Workspace>("/pi/workspaces", {
         method: "POST",
         body: JSON.stringify({
-          path,
+          path: effectivePaths[0],
+          ...(effectivePaths.length > 1
+            ? { additionalPaths: effectivePaths.slice(1) }
+            : {}),
           ...(name.trim() ? { name: name.trim() } : {}),
         }),
       });
@@ -223,7 +208,8 @@ export function WorkspacePicker({
               setOpen(true);
               setError("");
               setName("");
-              setPath("");
+              setPaths([]);
+              setDraftPath("");
             }}
           >
             <Plus size={15} />
@@ -243,7 +229,10 @@ export function WorkspacePicker({
                 <button
                   className={`project-item flex items-center gap-[10px] w-full min-h-[36px] pt-[8px] pr-[11px] pb-[8px] pl-[11px] rounded-[8px] bg-transparent text-ink text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_>_span:first-of-type]:overflow-hidden [&_>_span:first-of-type]:text-ellipsis [&_>_span:first-of-type]:whitespace-nowrap [&_>_span:first-of-type]:flex-1 [&_svg]:shrink-0 aria-[current=page]:font-semibold ${workspace.id === current.id ? "selected" : ""}`}
                   type="button"
-                  title={workspace.path}
+                  title={[
+                    workspace.path,
+                    ...(workspace.additionalPaths ?? []),
+                  ].join("\n")}
                   aria-expanded={expanded.includes(workspace.id)}
                   aria-current={
                     workspace.id === current.id ? "page" : undefined
@@ -298,9 +287,7 @@ export function WorkspacePicker({
         </nav>
       </section>
       <dialog
-        className={
-          "project-dialog [&_.folder-path-control_input]:flex-1 [&_.folder-path-control_input]:min-w-0 [&_.folder-path-control_input]:mt-0 w-[520px] max-w-[calc(100vw_-_32px)] max-h-[85dvh] pt-0 pr-0 pb-0 pl-0 overflow-y-auto [border:1px_solid_var(--border)] rounded-[18px] bg-surface text-ink [box-shadow:0_24px_80px_var(--theme-shadow,_#40383025)] [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)] [&_header]:flex [&_header]:items-center [&_header]:justify-between [&_h2]:mt-[20px] [&_h2]:mr-0 [&_h2]:mb-[8px] [&_h2]:ml-0 [&_h2]:text-ink [&_h2]:text-[22px] [&_h2]:[font-weight:550] [&_label]:block [&_label]:mt-[18px] [&_label]:text-[12px] [&_label]:text-ink [&_input]:block [&_input]:w-full [&_input]:mt-[9px] [&_input]:pt-[11px] [&_input]:pr-[12px] [&_input]:pb-[11px] [&_input]:pl-[12px] [&_input]:[border:1px_solid_var(--border)] [&_input]:rounded-[8px] [&_input]:bg-canvas [&_input]:text-ink [&_input]:text-[12px] [&_.field-hint]:mt-[9px] [&_.field-hint]:mr-0 [&_.field-hint]:mb-[22px] [&_.field-hint]:ml-0 [&_footer]:flex [&_footer]:justify-end [&_footer]:gap-[9px] [&_footer]:[border-top:1px_solid_var(--border)] [&_footer]:pt-[19px]"
-        }
+        className="project-dialog w-[500px] max-w-[calc(100vw_-_32px)] max-h-[85dvh] p-0 overflow-y-auto border border-[var(--border)] rounded-[18px] bg-surface text-ink [box-shadow:0_24px_80px_var(--theme-shadow,_#40383025)] [&::backdrop]:[background:var(--theme-backdrop,_#372f2840)] [&::backdrop]:[backdrop-filter:blur(4px)]"
         ref={dialog}
         onCancel={() => setOpen(false)}
         onClose={() => setOpen(false)}
@@ -308,23 +295,13 @@ export function WorkspacePicker({
           if (event.target === dialog.current) setOpen(false);
         }}
       >
-        <div
-          className={
-            "project-dialog-content pt-[26px] pr-[26px] pb-[26px] pl-[26px]"
-          }
-        >
-          <header>
-            <div
-              className={
-                "project-dialog-icon grid [place-items:center] w-[44px] h-[44px] rounded-[12px] bg-accent-soft text-accent"
-              }
-            >
-              <FolderPlus size={22} />
-            </div>
+        <div className="project-dialog-content p-6">
+          <header className="flex items-center justify-between gap-3">
+            <h2 className="m-0 text-[20px] leading-7 font-semibold text-ink">
+              {t("addProject")}
+            </h2>
             <button
-              className={
-                "icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent [color:var(--theme-muted,_#95816f)] [&:hover]:[background:var(--theme-hover,_#efe7e0)] [&:hover]:[color:var(--theme-text,_#85573f)]"
-              }
+              className="icon-button inline-flex items-center justify-center shrink-0 w-8 h-8 rounded-[6px] bg-transparent text-muted hover:bg-nav-hover hover:text-ink"
               type="button"
               aria-label={t("close")}
               onClick={() => setOpen(false)}
@@ -332,91 +309,56 @@ export function WorkspacePicker({
               <X size={18} />
             </button>
           </header>
-          <h2>{t("addProject")}</h2>
-          <p
-            className={
-              "project-dialog-description mt-0 mr-0 mb-[25px] ml-0 text-[12px] leading-[1.8] text-muted"
-            }
-          >
-            {t("projectDescription")}
-          </p>
-          <form onSubmit={(event) => void add(event)}>
-            <label>
-              {t("projectName")}
+          <form onSubmit={(event) => void add(event)} className="mt-5">
+            <div className="flex items-center h-[44px] rounded-[10px] border border-[var(--border)] bg-canvas overflow-hidden focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--theme-focus,_#a65f4333)] transition-colors">
+              <span className="flex items-center justify-center w-11 h-full border-r border-[var(--border)] text-muted shrink-0">
+                <Folder size={16} />
+              </span>
               <input
                 autoFocus
+                aria-label={t("projectName")}
+                className="flex-1 min-w-0 h-full px-3.5 bg-transparent border-0 text-[13px] leading-5 text-ink placeholder:text-muted outline-none"
                 value={name}
                 placeholder={t("projectNamePlaceholder")}
                 maxLength={80}
                 onChange={(event) => setName(event.target.value)}
               />
-            </label>
-            <label>
-              {t("folderPath")}
-              <div
-                className={
-                  "folder-path-control flex items-center gap-[8px] mt-[9px]"
-                }
-              >
-                <input
-                  aria-label={t("folderPath")}
-                  value={path}
-                  placeholder="/absolute/path/to/project"
-                  onChange={(event) => setPath(event.target.value)}
-                  required
-                />
-                <button
-                  type="button"
-                  className={
-                    "folder-browse-button inline-flex items-center justify-center gap-[6px] shrink-0 pt-[11px] pr-[13px] pb-[11px] pl-[13px] [border:1px_solid_var(--border)] rounded-[8px] bg-accent-soft text-text text-[12px]"
-                  }
-                  disabled={pending || selectingFolder}
-                  onClick={() => void browseFolder()}
-                >
-                  {selectingFolder ? (
-                    <LoaderCircle
-                      size={15}
-                      className={"spin animate-grimoire-spin"}
-                    />
-                  ) : (
-                    <FolderOpen size={15} />
-                  )}
-                  {t("browseFolders")}
-                </button>
-              </div>
-            </label>
-
+            </div>
+            <ProjectFoldersField
+              open={open}
+              paths={paths}
+              draftPath={draftPath}
+              onDraftPathChange={setDraftPath}
+              onChange={setPaths}
+              onError={setError}
+              onSelectingChange={setSelectingFolder}
+              disabled={pending}
+            />
             {error && (
               <p
                 role="alert"
-                className={
-                  "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
-                }
+                className="error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] p-3 leading-[1.6] mt-4 mb-0"
               >
                 {error}
               </p>
             )}
-            <footer>
+            <footer className="flex items-center justify-end gap-2 mt-6">
               <button
                 type="button"
-                className={
-                  "project-cancel pt-[10px] pr-[16px] pb-[10px] pl-[16px] [border:1px_solid_var(--border)] rounded-[8px] bg-transparent text-[12px]"
-                }
+                className="project-cancel px-4 py-2 rounded-full border-0 bg-transparent text-[13px] leading-5 text-text hover:bg-nav-hover hover:text-ink"
                 onClick={() => setOpen(false)}
               >
                 {t("cancel")}
               </button>
               <button
-                className={
-                  "workspace-add-confirm flex justify-center items-center gap-[6px] pt-[10px] pr-[16px] pb-[10px] pl-[16px] rounded-[8px] bg-accent text-surface text-[12px]"
-                }
+                className="workspace-add-confirm inline-flex justify-center items-center gap-1.5 px-5 py-2 rounded-full bg-accent text-surface text-[13px] leading-5 font-medium disabled:opacity-50"
                 type="submit"
-                disabled={pending || selectingFolder || !path.trim()}
+                disabled={pending || selectingFolder || !effectivePaths.length}
               >
                 {pending && (
                   <LoaderCircle
-                    size={13}
-                    className={"spin animate-grimoire-spin"}
+                    size={14}
+                    className="spin animate-grimoire-spin"
                   />
                 )}
                 {t("addProject")}
