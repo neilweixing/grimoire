@@ -489,11 +489,11 @@ function WorkspaceApp({
   return (
     <AssistantRuntimeProvider runtime={chat.runtime}>
       <div
-        className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:0px] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
+        className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:0px] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_+_24px_)]"}`}
       >
         {sidebarOpen && (
           <button
-            className={"sidebar-overlay hidden"}
+            className={"sidebar-overlay hidden [-webkit-app-region:no-drag]"}
             aria-label={t("chat")}
             onClick={() => setSidebarOpen(false)}
           />
@@ -806,7 +806,7 @@ function SidebarHeader({
         <strong>Grimoire</strong>
         <button
           type="button"
-          className="collapse-sidebar icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-text hover:bg-nav-hover hover:text-ink ml-auto [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:z-[20] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:m-0"
+          className="collapse-sidebar icon-button inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-[6px] bg-transparent text-text hover:bg-nav-hover hover:text-ink ml-auto [-webkit-app-region:no-drag] [html[data-desktop=macos]_&]:fixed [html[data-desktop=macos]_&]:top-[6px] [html[data-desktop=macos]_&]:left-[84px] [html[data-desktop=macos]_&]:z-[20] [html[data-desktop=macos]_&]:w-[36px] [html[data-desktop=macos]_&]:h-[36px] [html[data-desktop=macos]_&]:m-0"
           aria-label={t(expanded ? "collapseSidebar" : "expandSidebar")}
           title={t(expanded ? "collapseSidebar" : "expandSidebar")}
           onClick={onToggle}
@@ -850,11 +850,11 @@ function EmptyProjects({
   };
   return (
     <div
-      className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:0px] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [html[data-desktop=macos]_&_.topbar]:[-webkit-app-region:no-drag] [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_+_24px_)] [html[data-desktop=macos]_&_.topbar-drag]:[-webkit-app-region:drag] [html[data-desktop=macos]_&_.topbar-drag]:[align-self:stretch] [html[data-desktop=macos]_&_.topbar-drag]:flex-1"}`}
+      className={`app-shell [--chat-min-width:360px] [--sidebar-width:264px] relative flex h-dvh overflow-hidden bg-sidebar [&.sidebar-closed]:[--sidebar-width:0px] [@media_(min-width:_760px)]:[&_.browser-drawer]:max-w-[max(_280px,_calc(100%_-_var(--sidebar-width)_-_var(--chat-min-width))_)] ${sidebarOpen ? "sidebar-open [@media_(max-width:_759px)]:[&_.sidebar-overlay]:block [@media_(max-width:_759px)]:[&_.sidebar-overlay]:fixed [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[inset:0] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:[background:var(--theme-backdrop,_#38302940)] [@media_(max-width:_759px)]:[&_.sidebar-overlay]:z-[9]" : "sidebar-closed [html[data-desktop=macos]_&_.topbar]:pl-[calc(_var(--desktop-controls-width)_+_24px_)]"}`}
     >
       {sidebarOpen && (
         <button
-          className={"sidebar-overlay hidden"}
+          className={"sidebar-overlay hidden [-webkit-app-region:no-drag]"}
           aria-label={t("chat")}
           onClick={() => setSidebarOpen(false)}
         />

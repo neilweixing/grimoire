@@ -153,7 +153,7 @@ export function ProjectActions({
           <div
             ref={panel}
             className={
-              "project-more-menu fixed z-[100] w-[190px] pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] [&_>_button]:flex [&_>_button]:items-center [&_>_button]:gap-[9px] [&_>_button]:w-full [&_>_button]:pt-[10px] [&_>_button]:pr-[10px] [&_>_button]:pb-[10px] [&_>_button]:pl-[10px] [&_>_button]:rounded-[var(--menu-row-radius)] [&_>_button]:bg-transparent [&_>_button]:text-left [&_>_button]:text-ink [&_>_button]:text-[12px] [&_>_button:hover]:bg-accent-soft [&_p]:text-[11px] [&_p]:mt-[8px] [&_p]:mr-[8px] [&_p]:mb-[8px] [&_p]:ml-[8px] [&_>_button.danger-menu-item]:[color:var(--theme-danger,_#a34e3a)]"
+              "project-more-menu fixed z-[100] w-[190px] [-webkit-app-region:no-drag] pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] [&_>_button]:flex [&_>_button]:items-center [&_>_button]:gap-[9px] [&_>_button]:w-full [&_>_button]:pt-[10px] [&_>_button]:pr-[10px] [&_>_button]:pb-[10px] [&_>_button]:pl-[10px] [&_>_button]:rounded-[var(--menu-row-radius)] [&_>_button]:bg-transparent [&_>_button]:text-left [&_>_button]:text-ink [&_>_button]:text-[12px] [&_>_button:hover]:bg-accent-soft [&_p]:text-[11px] [&_p]:mt-[8px] [&_p]:mr-[8px] [&_p]:mb-[8px] [&_p]:ml-[8px] [&_>_button.danger-menu-item]:[color:var(--theme-danger,_#a34e3a)]"
             }
             style={menu}
             role="menu"

@@ -3,7 +3,7 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, Search as SearchIcon } from "lucide-react";
 
 export const menuSurfaceBaseClassName =
-  "pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] text-ink text-[14px] leading-[20px]";
+  "pt-[5px] pr-[5px] pb-[5px] pl-[5px] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface [box-shadow:var(--menu-shadow)] text-ink text-[14px] leading-[20px] [-webkit-app-region:no-drag]";
 export const menuSurfaceClassName = `${menuSurfaceBaseClassName} overflow-y-auto`;
 export const menuItemClassName =
   "cascade-menu-item flex items-center gap-[6px] shrink-0 w-full min-h-[36px] pt-[8px] pr-[12px] pb-[8px] pl-[12px] [border:0] rounded-[var(--menu-row-radius)] bg-transparent text-ink text-left [font-family:inherit] text-[14px] leading-[20px] cursor-pointer [outline:none] select-none [&[data-highlighted]]:bg-accent-soft [&[aria-checked=true]]:bg-accent-soft [&:focus-visible]:[outline:1px_solid_var(--accent)] [&:focus-visible]:[outline-offset:-2px] [&[data-disabled]]:opacity-[0.45] [&[data-disabled]]:cursor-not-allowed [&_>_svg]:shrink-0";
