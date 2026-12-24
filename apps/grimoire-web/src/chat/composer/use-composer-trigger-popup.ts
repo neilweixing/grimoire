@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, type RefObject } from "react";
 import { unstable_useTriggerPopoverScopeContext } from "@assistant-ui/react";
 
 export const triggerPopupClass =
-  "fixed [inset:auto] z-[100] m-0 p-[5px] overflow-y-auto [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface text-text [box-shadow:var(--menu-shadow)] text-[14px] leading-[20px]";
+  "fixed [inset:auto] z-[100] m-0 p-[5px] overflow-y-auto [-webkit-app-region:no-drag] [border:1px_solid_var(--border)] rounded-[var(--menu-radius)] bg-surface text-text [box-shadow:var(--menu-shadow)] text-[14px] leading-[20px]";
 
 export function useComposerTriggerPopup(
   input: RefObject<HTMLTextAreaElement | null>,

@@ -208,11 +208,7 @@
   html[data-desktop="macos"] {
     --desktop-controls-width: 144px;
   }
-  html[data-desktop="macos"] button,
-  html[data-desktop="macos"] a,
-  html[data-desktop="macos"] input,
-  html[data-desktop="macos"] textarea,
-  html[data-desktop="macos"] select {
+  html[data-desktop="macos"] dialog {
     @apply [-webkit-app-region:no-drag];
   }
   @media (prefers-reduced-motion: reduce) {

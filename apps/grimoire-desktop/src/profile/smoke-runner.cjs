@@ -129,7 +129,7 @@ async function smokeTest({
         ui.sidebarTitlebarBounds?.height !== 48 ||
         ui.sidebarTitlebarBounds?.width < 144 ||
         ui.sidebarControlDrag !== "no-drag" ||
-        ui.buttonDrag !== "no-drag"))
+        (ui.buttonDrag !== "none" && ui.buttonDrag !== "no-drag")))
   )
     throw new Error(
       `Desktop smoke test failed: ${JSON.stringify({ health, sandbox, ui })}`,
