@@ -40,6 +40,7 @@ import {
   type DrawerSessions,
 } from "./browser/use-session-drawer";
 import { ChangesPanel } from "./workspaces/changes-drawer";
+import { FilesPanel } from "./workspaces/files-drawer";
 import { useWorkspaceGitStatus } from "./workspaces/git-changes";
 import { WorkspaceContext } from "./workspaces/context";
 import {
@@ -440,6 +441,8 @@ function WorkspaceApp({
     chat.currentRemoteId,
   );
   const changesActive = drawer.open && drawer.activeTabId === "changes";
+  const filesActive = drawer.open && drawer.activeTabId === "files";
+  const [filesPreviewOpen, setFilesPreviewOpen] = useState(false);
   const [selectedChangesFolder, setSelectedChangesFolder] = useState<
     string | null
   >(null);
@@ -637,6 +640,7 @@ function WorkspaceApp({
             }
             changesFolders={gitChanges.status?.folders}
             onToggleChanges={handleOpenChanges}
+            onOpenFiles={drawer.showFiles}
             onOverviewOpen={() => void gitChanges.refresh()}
             onOverviewHeightChange={setOverviewHeight}
             overviewOpen={overviewOpen}
@@ -712,9 +716,22 @@ function WorkspaceApp({
           onSelectTab={drawer.selectTab}
           onNewTab={drawer.addTab}
           onCloseTab={drawer.closeTab}
+          onOpenFiles={drawer.showFiles}
+          onOpenChanges={() => handleOpenChanges()}
           onClose={drawer.hide}
+          compactWidth={filesActive && !filesPreviewOpen}
           changesCount={
             gitChanges.status?.isRepo ? gitChanges.status.summary.files : 0
+          }
+          filesContent={
+            <FilesPanel
+              active={filesActive}
+              workspaceId={workspace.id}
+              primaryFolder={workspace.path}
+              additionalPaths={workspace.additionalPaths}
+              onPreviewOpenChange={setFilesPreviewOpen}
+              onOpenLink={drawer.addTab}
+            />
           }
           changesContent={
             <ChangesPanel

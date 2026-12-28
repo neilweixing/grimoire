@@ -495,3 +495,29 @@ it("does not hide/re-show popover when folders load, and focuses first non-Git f
     container.querySelector(".overview-folder-item"),
   );
 });
+
+it("renders the Files entry inside the Overview panel and invokes onOpenFiles when clicked", async () => {
+  const onOpenFiles = vi.fn();
+  await act(async () =>
+    root.render(
+      <BrowserTopbar
+        open={false}
+        projectName="grimoire"
+        onToggle={() => {}}
+        onToggleChanges={() => {}}
+        onOpenFiles={onOpenFiles}
+      />,
+    ),
+  );
+  expect(container.querySelector(".files-toggle")).toBeNull();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!.click(),
+  );
+  expect(container.querySelector(".overview-project button")).toBeNull();
+  const filesButton = container.querySelector<HTMLButtonElement>(
+    ".overview-files-item",
+  )!;
+  expect(filesButton).not.toBeNull();
+  await act(async () => filesButton.click());
+  expect(onOpenFiles).toHaveBeenCalledOnce();
+});
