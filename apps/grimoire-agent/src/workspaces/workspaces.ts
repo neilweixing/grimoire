@@ -2,11 +2,20 @@ import {
   workspaceSchema,
   type IntegrationSnapshot,
   type Workspace,
+  type WorkspaceFileContent,
+  type WorkspaceFileSearch,
+  type WorkspaceFileTree,
   type WorkspaceGit,
   type WorkspaceGitDiff,
   type WorkspaceGitDiffScope,
   type WorkspaceGitStatus,
 } from "@grimoire/core";
+import {
+  readWorkspaceFileContent,
+  readWorkspaceFileTree,
+  readWorkspaceRawFile,
+  searchWorkspaceFiles,
+} from "./files.js";
 import {
   readWorkspaceGitBranch,
   readWorkspaceGitDiff,
@@ -161,12 +170,7 @@ export class WorkspaceRegistry {
     const entry = this.workspaceEntry(id);
     return readWorkspaceMultiGitStatus([entry.path, ...entry.additionalPaths]);
   }
-  async gitDiff(
-    id: string,
-    path: string,
-    scope: WorkspaceGitDiffScope = "all",
-    folder?: string,
-  ): Promise<WorkspaceGitDiff> {
+  private resolveWorkspaceFolder(id: string, folder?: string): string {
     const entry = this.workspaceEntry(id);
     const allowedFolders = [entry.path, ...entry.additionalPaths];
     const targetFolder = folder
@@ -175,7 +179,52 @@ export class WorkspaceRegistry {
     if (!targetFolder) {
       throw new PolicyError("Folder does not belong to this workspace.");
     }
+    return targetFolder;
+  }
+  async gitDiff(
+    id: string,
+    path: string,
+    scope: WorkspaceGitDiffScope = "all",
+    folder?: string,
+  ): Promise<WorkspaceGitDiff> {
+    const targetFolder = this.resolveWorkspaceFolder(id, folder);
     return readWorkspaceGitDiff(targetFolder, path, scope);
+  }
+  async fileTree(
+    id: string,
+    path = "",
+    folder?: string,
+  ): Promise<WorkspaceFileTree> {
+    const targetFolder = this.resolveWorkspaceFolder(id, folder);
+    return readWorkspaceFileTree(targetFolder, path);
+  }
+  async fileSearch(
+    id: string,
+    query: string,
+    folder?: string,
+  ): Promise<WorkspaceFileSearch> {
+    const targetFolder = this.resolveWorkspaceFolder(id, folder);
+    return searchWorkspaceFiles(targetFolder, query);
+  }
+  async fileContent(
+    id: string,
+    path: string,
+    folder?: string,
+  ): Promise<WorkspaceFileContent> {
+    const targetFolder = this.resolveWorkspaceFolder(id, folder);
+    return readWorkspaceFileContent(targetFolder, path);
+  }
+  async fileRaw(
+    id: string,
+    path: string,
+    folder?: string,
+  ): Promise<{
+    bytes: Uint8Array<ArrayBuffer>;
+    mimeType: string;
+    name: string;
+  }> {
+    const targetFolder = this.resolveWorkspaceFolder(id, folder);
+    return readWorkspaceRawFile(targetFolder, path);
   }
   private persist(entries: Workspace[]) {
     this.store.write(entries);
