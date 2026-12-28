@@ -69,7 +69,19 @@ export function App() {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [overviewSessions, setOverviewSessions] = useState<
+    ReadonlyMap<string, boolean>
+  >(() => new Map());
+  const setOverviewOpen = useCallback(
+    (localKey: string, remoteKey: string, open: boolean) => {
+      setOverviewSessions((previous) => {
+        if (previous.get(localKey) === open && previous.get(remoteKey) === open)
+          return previous;
+        return new Map(previous).set(localKey, open).set(remoteKey, open);
+      });
+    },
+    [],
+  );
   const [target, setTarget] = useState<{
     workspaceId: string;
     threadId?: string;
@@ -220,7 +232,7 @@ export function App() {
         key={workspace.id}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
-        overviewOpen={overviewOpen}
+        overviewSessions={overviewSessions}
         onOverviewOpenChange={setOverviewOpen}
         workspace={workspace}
         workspaces={workspaces}
@@ -258,7 +270,7 @@ export function App() {
 function WorkspaceApp({
   sidebarOpen,
   setSidebarOpen,
-  overviewOpen,
+  overviewSessions,
   onOverviewOpenChange,
   workspace,
   workspaces,
@@ -279,8 +291,12 @@ function WorkspaceApp({
 }: {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
-  overviewOpen: boolean;
-  onOverviewOpenChange: (open: boolean) => void;
+  overviewSessions: ReadonlyMap<string, boolean>;
+  onOverviewOpenChange: (
+    localKey: string,
+    remoteKey: string,
+    open: boolean,
+  ) => void;
   workspace: Workspace;
   workspaces: Workspace[];
   deletedChatKeys: ReadonlySet<string>;
@@ -304,6 +320,27 @@ function WorkspaceApp({
 }) {
   const { t } = useI18n();
   const chat = useGrimoireChat(workspace.id, workspace.path);
+  const localOverviewKey = chatKey(workspace.id, chat.currentId);
+  const remoteOverviewKey = chatKey(workspace.id, chat.currentRemoteId);
+  const overviewState =
+    overviewSessions.get(remoteOverviewKey) ??
+    overviewSessions.get(localOverviewKey);
+  const overviewOpen = overviewState ?? false;
+  useEffect(() => {
+    // A saved false is a manual closure; carry it from draft IDs to native IDs.
+    if (overviewState !== undefined || chat.isRunning)
+      onOverviewOpenChange(
+        localOverviewKey,
+        remoteOverviewKey,
+        overviewState ?? true,
+      );
+  }, [
+    chat.isRunning,
+    localOverviewKey,
+    remoteOverviewKey,
+    overviewState,
+    onOverviewOpenChange,
+  ]);
   const sidebar = useRef<CollapsibleSidebarHandle>(null);
   const dismissSidebarPreview = () => sidebar.current?.dismissPreview();
   const onSelect = (id: string) => {
@@ -644,9 +681,9 @@ function WorkspaceApp({
             onOverviewOpen={() => void gitChanges.refresh()}
             onOverviewHeightChange={setOverviewHeight}
             overviewOpen={overviewOpen}
-            onOverviewOpenChange={onOverviewOpenChange}
-            sessionId={chat.currentId}
-            isRunning={chat.isRunning}
+            onOverviewOpenChange={(open) =>
+              onOverviewOpenChange(localOverviewKey, remoteOverviewKey, open)
+            }
             title={pluginsOpen ? undefined : currentChatTitle}
             hideActions={pluginsOpen}
           />

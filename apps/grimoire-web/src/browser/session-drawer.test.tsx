@@ -6,7 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../app";
 import type { BrowserCommand } from "@grimoire/core";
 
-const chat = vi.hoisted(() => ({ currentId: "a", currentRemoteId: "a" }));
+const chat = vi.hoisted(() => ({
+  currentId: "a",
+  currentRemoteId: "a",
+  isRunning: false,
+}));
 vi.mock("../chat/metrics/pi-metrics", () => ({
   usePiMetrics: () => ({
     totalTokens: null,
@@ -19,12 +23,15 @@ vi.mock("../chat/use-chat", () => ({
     ...chat,
     conversations: [],
     selectChat: vi.fn(),
+    createChat: vi.fn(),
   }),
 }));
 const apiMock = vi.hoisted(() =>
   vi.fn(async (path: string) => {
     if (path === "/pi/workspaces")
       return [{ id: "default", path: "/project", name: "Project" }];
+    if (path === "/integrations")
+      return { plugins: [], diagnostics: [], pendingReloads: 0 };
     if (path.startsWith("/pi/workspaces/default/files/tree"))
       return {
         folder: "/project",
@@ -88,6 +95,7 @@ const tabs = () => [...container.querySelectorAll('[role="tab"]')];
 const drawer = () => container.querySelector(".browser-drawer");
 
 beforeEach(() => {
+  chat.isRunning = false;
   document.body.appendChild(container);
   root = createRoot(container);
 });
@@ -95,6 +103,66 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   delete window.grimoireDesktop;
+});
+
+it("opens Overview only on a session's first run and preserves manual closure across sessions", async () => {
+  HTMLElement.prototype.showPopover = vi.fn();
+  HTMLElement.prototype.hidePopover = vi.fn();
+  const overview = () => container.querySelector(".overview-menu");
+  try {
+    await renderChat("a");
+    expect(overview()).toBeNull();
+    const draft = container.querySelector<HTMLButtonElement>(".chat-link")!;
+    draft.focus();
+    chat.isRunning = true;
+    await renderChat("a");
+    expect(overview()).not.toBeNull();
+    expect(document.activeElement).toBe(draft);
+    await click(".overview-toggle");
+    expect(overview()).toBeNull();
+
+    chat.isRunning = false;
+    await renderChat("a");
+    chat.isRunning = true;
+    await renderChat("a");
+    expect(overview()).toBeNull();
+    await renderChat("b");
+    expect(overview()).not.toBeNull();
+    await renderChat("a");
+    expect(overview()).toBeNull();
+    await renderChat("new-local-a", "a");
+    expect(overview()).toBeNull();
+
+    await click(".overview-toggle");
+    expect(overview()).not.toBeNull();
+    await click(".overview-toggle");
+    await click(".plugins-button");
+    await click(".new-chat-button");
+    expect(overview()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
+  }
+});
+
+it("preserves a draft's manual Overview closure when Pi assigns its remote ID", async () => {
+  HTMLElement.prototype.showPopover = vi.fn();
+  HTMLElement.prototype.hidePopover = vi.fn();
+  try {
+    await renderChat("draft");
+    await click(".overview-toggle");
+    await click(".overview-toggle");
+    chat.isRunning = true;
+    await renderChat("draft", "saved");
+    expect(container.querySelector(".overview-menu")).toBeNull();
+    await renderChat("reloaded-local", "saved");
+    expect(container.querySelector(".overview-menu")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
+  }
 });
 
 it("restores the selected tab and keeps other chats closed", async () => {

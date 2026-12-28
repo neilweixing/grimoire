@@ -304,10 +304,8 @@ function OverviewFolderRow({
 
 export function OverviewPanel({
   projectName,
-  sessionId,
   open,
   onOpenChange,
-  isRunning,
   changesSummary,
   changesFolders,
   metrics,
@@ -317,10 +315,8 @@ export function OverviewPanel({
   onOpenFiles,
 }: {
   projectName?: string;
-  sessionId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  isRunning: boolean;
   changesSummary?: ChangesSummary;
   changesFolders?: readonly WorkspaceGitFolderStatus[];
   metrics?: PiMetrics;
@@ -335,7 +331,6 @@ export function OverviewPanel({
   const panel = useRef<HTMLDivElement>(null);
   const review = useRef<HTMLButtonElement>(null);
   const focusOnOpen = useRef(false);
-  const previousRun = useRef({ sessionId, running: false });
   const refresh = useEffectEvent(() => onOpen?.());
   const reportHeight = useEffectEvent((height: number | null) =>
     onHeightChange?.(height),
@@ -344,15 +339,6 @@ export function OverviewPanel({
   const firstRepoIndex = folders.findIndex((folder) => folder.isRepo);
   const focusTargetIndex = firstRepoIndex >= 0 ? firstRepoIndex : 0;
 
-  useEffect(() => {
-    if (
-      isRunning &&
-      (!previousRun.current.running ||
-        previousRun.current.sessionId !== sessionId)
-    )
-      onOpenChange(true);
-    previousRun.current = { sessionId, running: isRunning };
-  }, [isRunning, sessionId, onOpenChange]);
   useEffect(() => {
     if (open) refresh();
   }, [open]);
