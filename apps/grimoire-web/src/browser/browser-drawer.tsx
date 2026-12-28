@@ -74,8 +74,6 @@ export function BrowserTopbar({
   overviewOpen,
   onOverviewOpenChange,
   onExpandSidebar,
-  sessionId,
-  isRunning = false,
   title,
   hideActions = false,
 }: {
@@ -92,8 +90,6 @@ export function BrowserTopbar({
   overviewOpen?: boolean;
   onOverviewOpenChange?: (open: boolean) => void;
   onExpandSidebar?: () => void;
-  sessionId?: string;
-  isRunning?: boolean;
   title?: string;
   hideActions?: boolean;
 }) {
@@ -114,7 +110,7 @@ export function BrowserTopbar({
             title={t("expandSidebar")}
             onClick={onExpandSidebar}
           >
-            <PanelLeftOpen size={18} />
+            <PanelLeftOpen size={17} />
           </button>
         )}
         {title && (
@@ -130,10 +126,8 @@ export function BrowserTopbar({
         {onToggleChanges && !hideActions && (
           <OverviewPanel
             projectName={projectName}
-            sessionId={sessionId}
             open={overviewOpen ?? localOverviewOpen}
             onOpenChange={onOverviewOpenChange ?? setLocalOverviewOpen}
-            isRunning={isRunning}
             changesSummary={changesSummary}
             changesFolders={changesFolders}
             metrics={metrics}
@@ -153,7 +147,7 @@ export function BrowserTopbar({
             aria-expanded={false}
             aria-controls="browser-drawer"
           >
-            <PanelRightOpen size={19} />
+            <PanelRightOpen size={17} />
           </button>
         )}
       </div>

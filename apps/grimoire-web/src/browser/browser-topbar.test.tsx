@@ -172,52 +172,31 @@ it("updates the title when the active session changes or has none yet", async ()
   expect(container.querySelector(".topbar-drag")).not.toBeNull();
 });
 
-it("opens once when execution starts without moving focus and respects dismissal until the next run", async () => {
+it("refreshes Overview only when manually opened and preserves closure on rerender", async () => {
   const onOpen = vi.fn();
-  const render = (isRunning: boolean, sessionId = "first") => (
-    <>
-      <input aria-label="Draft" />
-      <BrowserTopbar
-        open={false}
-        onToggle={() => {}}
-        onToggleChanges={() => {}}
-        onOverviewOpen={onOpen}
-        sessionId={sessionId}
-        isRunning={isRunning}
-      />
-    </>
+  const render = () => (
+    <BrowserTopbar
+      open={false}
+      onToggle={() => {}}
+      onToggleChanges={() => {}}
+      onOverviewOpen={onOpen}
+    />
   );
-  await act(async () => root.render(render(false)));
-  const input = container.querySelector("input")!;
-  input.focus();
+  await act(async () => root.render(render()));
   expect(container.querySelector(".overview-menu")).toBeNull();
-  await act(async () => root.render(render(true)));
-  expect(container.querySelector(".overview-review-item")).not.toBeNull();
-  expect(document.activeElement).toBe(input);
+  expect(onOpen).not.toHaveBeenCalled();
+  const trigger =
+    container.querySelector<HTMLButtonElement>(".overview-toggle")!;
+  await act(async () => trigger.click());
+  expect(container.querySelector(".overview-menu")).not.toBeNull();
   expect(onOpen).toHaveBeenCalledTimes(1);
-
-  await act(async () => {
-    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-  });
-  expect(container.querySelector(".overview-menu")).not.toBeNull();
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>(".overview-toggle")!.click(),
-  );
+  await act(async () => trigger.click());
+  await act(async () => root.render(render()));
   expect(container.querySelector(".overview-menu")).toBeNull();
-  await act(async () => root.render(render(true)));
-  expect(container.querySelector(".overview-menu")).toBeNull();
-  await act(async () => root.render(render(false)));
-  await act(async () => root.render(render(true)));
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  await act(async () => trigger.click());
   expect(container.querySelector(".overview-menu")).not.toBeNull();
   expect(onOpen).toHaveBeenCalledTimes(2);
-
-  await act(async () => root.render(render(false, "second")));
-  expect(container.querySelector(".overview-menu")).not.toBeNull();
-  await act(async () => root.render(render(true, "third")));
-  expect(container.querySelector(".overview-menu")).not.toBeNull();
-  expect(onOpen).toHaveBeenCalledTimes(2);
-  await act(async () => root.render(render(false, "third")));
-  expect(container.querySelector(".overview-menu")).not.toBeNull();
 });
 
 it("closes only through the overview button while keeping focus changes, Escape and Review usable", async () => {
