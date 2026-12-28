@@ -5,6 +5,7 @@ import { InputSources } from "./input-sources.js";
 import { GrimoireThreadSupervisor } from "./thread-supervisor.js";
 import { SessionMetadataStore } from "./metadata-store.js";
 import { createHostedTools } from "../execution/hosted-tools.js";
+import { ToolExecutionGate } from "../execution/tool-execution-gate.js";
 import type { BrowserDataContext } from "@grimoire/core";
 import { selectProviderModel } from "../providers/provider-catalog.js";
 import { mkdirSync, existsSync, realpathSync, statSync } from "node:fs";
@@ -123,6 +124,7 @@ export class PiService {
   private readonly dataDir: string;
   private readonly globalAgentsFile: string;
   private readonly audit: AuditLog;
+  private readonly executionGate = new ToolExecutionGate();
   readonly integrations: IntegrationStore;
   readonly skills: SkillCatalog;
   readonly attachments: AttachmentStore;
@@ -269,6 +271,7 @@ export class PiService {
       executorFor: this.executorFor,
       audit: this.audit,
       browser: this.options.browser,
+      gate: this.executionGate,
     });
   }
   /** Expose an already-built supervisor without triggering initialization. */
@@ -613,7 +616,12 @@ export class PiService {
                 {
                   name: "grimoire-todo",
                   factory: (pi) =>
-                    attachTodoExtension(pi, this.todoStore, isCurrent),
+                    attachTodoExtension(
+                      pi,
+                      this.todoStore,
+                      isCurrent,
+                      this.executionGate,
+                    ),
                 },
                 (pi) =>
                   extension(

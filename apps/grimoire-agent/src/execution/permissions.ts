@@ -16,6 +16,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { BROWSER_TOOL_NAMES, type PermissionMode } from "@grimoire/core";
 import { NetworkConfigSchema } from "@anthropic-ai/sandbox-runtime";
 import { canonicalPath, type SandboxExecutor } from "./sandbox.js";
+import type { ToolExecutionGate } from "./tool-execution-gate.js";
 
 import { PermissionDeniedError, PolicyError } from "./policy-error.js";
 export { PolicyError } from "./policy-error.js";
@@ -230,15 +231,18 @@ export class AuditLog {
   }
 }
 
-// Only stateless read-only tools may run concurrently; mutating, approval-gated,
-// interactive, and browser tools stay sequential under Pi's tool scheduler.
-const PARALLEL_SAFE_TOOLS = new Set([
+// Stateless read-only tools take shared read locks; mutating, approval-gated,
+// and browser tools take exclusive write locks when a ToolExecutionGate is
+// attached. Interactive prompts always remain a Pi-native sequential barrier.
+const PARALLEL_READ_TOOLS = new Set([
   "read",
   "ls",
   "grep",
   "find",
   "inspect_dataset",
 ]);
+const SEARCH_TOOLS = new Set(["grep", "find"]);
+const ALWAYS_SEQUENTIAL_TOOLS = new Set(["ask_user"]);
 
 export type HostedTool = ToolDefinition<any, any, any>;
 export function protectTool<T extends HostedTool>(
@@ -247,22 +251,31 @@ export function protectTool<T extends HostedTool>(
   executorFor: (mode: PermissionMode) => SandboxExecutor,
   audit: AuditLog,
   _checkReadPath?: (path: string) => Promise<string | undefined>,
+  gate?: ToolExecutionGate,
 ): T {
+  const isRead = PARALLEL_READ_TOOLS.has(tool.name);
+  const isSearch = SEARCH_TOOLS.has(tool.name);
+  const alwaysSequential = ALWAYS_SEQUENTIAL_TOOLS.has(tool.name);
+  const useGate = Boolean(gate) && !alwaysSequential;
   return {
     ...tool,
-    executionMode: PARALLEL_SAFE_TOOLS.has(tool.name)
-      ? (tool.executionMode ?? "parallel")
-      : "sequential",
+    executionMode: alwaysSequential
+      ? "sequential"
+      : tool.executionMode === "sequential"
+        ? "sequential"
+        : isRead || useGate
+          ? "parallel"
+          : "sequential",
     async execute(id, originalArgs, signal, update, ctx) {
       const args = structuredClone(originalArgs);
       const threadId = ctx.sessionManager.getSessionId();
-      const mode = policy.mode(threadId);
-      const permissionChange = policy.changeSignal(threadId);
-      let executor = executorFor(mode);
       const log = (outcome: string) =>
         audit.record(threadId, id, tool.name, args, outcome);
-      try {
+      const run = async () => {
         signal?.throwIfAborted();
+        const mode = policy.mode(threadId);
+        const permissionChange = policy.changeSignal(threadId);
+        let executor = executorFor(mode);
         let decision = policy.decide(threadId, tool.name);
         if (decision === "deny")
           throw new PermissionDeniedError(
@@ -410,6 +423,13 @@ export function protectTool<T extends HostedTool>(
         );
         log("completed");
         return result;
+      };
+      try {
+        return useGate
+          ? await gate!.run(threadId, isRead ? "read" : "write", signal, run, {
+              search: isSearch,
+            })
+          : await run();
       } catch (error) {
         log(error instanceof PolicyError ? "denied" : "failed");
         throw error;

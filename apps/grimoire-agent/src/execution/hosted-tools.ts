@@ -28,6 +28,7 @@ import {
   createGuardedGrepTool,
 } from "./search-operations.js";
 import type { SandboxExecutor } from "./sandbox.js";
+import { ToolExecutionGate } from "./tool-execution-gate.js";
 import type { SkillCatalog } from "../integrations/skill-catalog.js";
 
 type HostedToolsOptions = {
@@ -37,6 +38,7 @@ type HostedToolsOptions = {
   executorFor: (mode: PermissionMode) => SandboxExecutor;
   audit: AuditLog;
   browser?: BrowserBridge;
+  gate?: ToolExecutionGate;
 };
 
 export function createHostedTools({
@@ -46,7 +48,9 @@ export function createHostedTools({
   executorFor,
   audit,
   browser,
+  gate,
 }: HostedToolsOptions): HostedTool[] {
+  const executionGate = gate ?? new ToolExecutionGate();
   const current = () => {
     const executor = executionContext.getStore();
     if (!executor)
@@ -165,8 +169,13 @@ export function createHostedTools({
     });
   }
   return definitions.map((tool) =>
-    protectTool(tool, policy, executorFor, audit, (path) =>
-      skills.skillPath(path),
+    protectTool(
+      tool,
+      policy,
+      executorFor,
+      audit,
+      (path) => skills.skillPath(path),
+      executionGate,
     ),
   );
 }
