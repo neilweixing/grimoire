@@ -250,7 +250,7 @@ function createDrawerStore(root) {
       tabs.some(
         (id) =>
           typeof id !== "string" ||
-          !/^(main|changes|tab-[a-zA-Z0-9-]{1,100})$/.test(id),
+          !/^(main|changes|files|tab-[a-zA-Z0-9-]{1,100})$/.test(id),
       ) ||
       new Set(tabs).size !== tabs.length ||
       (tabs.length ? !tabs.includes(activeTabId) : activeTabId !== null)
@@ -258,7 +258,7 @@ function createDrawerStore(root) {
       throw new Error("Invalid drawer layout.");
     const urls = {};
     for (const id of tabs) {
-      if (id === "changes") continue;
+      if (id === "changes" || id === "files") continue;
       const value = urlFor(id);
       if (!value || typeof value !== "string" || value.length > 8192) continue;
       try {

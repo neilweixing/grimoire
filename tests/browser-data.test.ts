@@ -158,7 +158,7 @@ it("restores only the owning chat's drawer after restart and removes deleted dat
   const b = { ...a, threadId: "b" };
   const layout = {
     open: true,
-    tabs: ["main", "changes", "tab-2"],
+    tabs: ["main", "changes", "files", "tab-2"],
     activeTabId: "tab-2",
   };
   const store = createDrawerStore(root);
