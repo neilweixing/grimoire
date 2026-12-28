@@ -93,6 +93,7 @@ export function WorkspacePicker({
   chats,
   currentChatId,
   onOpenChat,
+  onRenameChat,
   onDeleteChat,
   onNewChat,
   onRenamed,
@@ -105,6 +106,7 @@ export function WorkspacePicker({
   chats: WorkspaceChat[];
   currentChatId: string;
   onOpenChat: (workspaceId: string, threadId: string) => void;
+  onRenameChat?: (chat: WorkspaceChat) => void;
   onDeleteChat: (chat: WorkspaceChat) => void;
   onNewChat: (workspaceId: string) => void;
   onRenamed: (workspace: Workspace) => void;
@@ -279,6 +281,7 @@ export function WorkspacePicker({
                     workspace.id === current.id ? currentChatId : undefined
                   }
                   onOpenChat={onOpenChat}
+                  onRenameChat={onRenameChat}
                   onDeleteChat={onDeleteChat}
                 />
               )}

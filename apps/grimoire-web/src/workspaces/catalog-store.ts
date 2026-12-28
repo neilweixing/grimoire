@@ -70,6 +70,21 @@ export class CatalogStore {
     this.emit();
   }
 
+  renameThread(workspaceId: string, threadId: string, title: string) {
+    let changed = false;
+    const threads = this.state.threads.map((thread) => {
+      if (thread.workspaceId !== workspaceId || thread.id !== threadId)
+        return thread;
+      if (thread.title === title) return thread;
+      changed = true;
+      return { ...thread, title };
+    });
+    if (!changed) return;
+    this.state = { ...this.state, threads };
+    this.cache.clear();
+    this.emit();
+  }
+
   removeThread(workspaceId: string, threadId: string) {
     this.localRunning.delete(threadKey(workspaceId, threadId));
     this.state = {

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 import { ChatRowAction } from "./chat-row-action";
+import { ChatContextMenu, useChatContextMenu } from "./chat-context-menu";
 import { compareChatsByActivity } from "./chat-order";
 import type { Workspace, WorkspaceChat } from "./types";
 
@@ -10,16 +11,19 @@ export function ProjectChatList({
   chats,
   currentChatId,
   onOpenChat,
+  onRenameChat,
   onDeleteChat,
 }: {
   workspace: Workspace;
   chats: WorkspaceChat[];
   currentChatId?: string;
   onOpenChat: (workspaceId: string, threadId: string) => void;
+  onRenameChat?: (chat: WorkspaceChat) => void;
   onDeleteChat: (chat: WorkspaceChat) => void;
 }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
+  const contextMenu = useChatContextMenu();
   const listId = useId();
   const ordered = [...chats].sort(compareChatsByActivity);
   const visible = showAll ? ordered : ordered.slice(0, 5);
@@ -34,6 +38,7 @@ export function ProjectChatList({
           <li
             key={chat.id}
             className="project-thread-row group/chat-row flex items-center rounded-[8px] text-ink hover:bg-nav-hover focus-within:bg-nav-hover [&:has(.project-thread.selected)]:bg-chat-selected"
+            onContextMenu={(event) => contextMenu.open(event, chat)}
           >
             <button
               type="button"
@@ -48,8 +53,6 @@ export function ProjectChatList({
               compact
               running={chat.running}
               completed={chat.completed}
-              title={chat.title || t("newChat")}
-              onDelete={() => onDeleteChat(chat)}
             />
           </li>
         ))}
@@ -74,6 +77,12 @@ export function ProjectChatList({
           />
         </button>
       )}
+      <ChatContextMenu
+        menu={contextMenu.menu}
+        onClose={contextMenu.close}
+        onRename={onRenameChat}
+        onDelete={onDeleteChat}
+      />
     </>
   );
 }

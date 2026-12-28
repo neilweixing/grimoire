@@ -11,21 +11,15 @@ import {
 } from "./chat-completion";
 
 describe("ChatRowAction", () => {
-  it("tracks running spinner, completed dot, and preserves the delete action in its shared slot", async () => {
+  it("tracks running spinner and completed dot without rendering a hover delete button", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const container = document.createElement("div");
     const root = createRoot(container);
-    const onDelete = vi.fn();
     const render = (running: boolean, completed = false) =>
       act(async () =>
         root.render(
           <I18nProvider>
-            <ChatRowAction
-              running={running}
-              completed={completed}
-              title="A long task title"
-              onDelete={onDelete}
-            />
+            <ChatRowAction running={running} completed={completed} />
           </I18nProvider>,
         ),
       );
@@ -33,10 +27,7 @@ describe("ChatRowAction", () => {
       await render(true, false);
       expect(container.querySelector('[role="status"]')).not.toBeNull();
       expect(container.querySelector(".chat-completed-dot")).toBeNull();
-      const button = container.querySelector("button")!;
-      expect(button.getAttribute("aria-label")).toContain("A long task title");
-      await act(async () => button.click());
-      expect(onDelete).toHaveBeenCalledOnce();
+      expect(container.querySelector("button")).toBeNull();
 
       // Running takes precedence even if completed is somehow true
       await render(true, true);
@@ -47,12 +38,12 @@ describe("ChatRowAction", () => {
       const dot = container.querySelector(".chat-completed-dot");
       expect(dot).not.toBeNull();
       expect(dot?.getAttribute("role")).toBe("status");
-      expect(container.querySelector("button")).toBe(button);
+      expect(container.querySelector("button")).toBeNull();
 
-      // Once cleared, no status indicator remains while delete stays mounted
+      // Once cleared, nothing renders in the slot
       await render(false, false);
       expect(container.querySelector('[role="status"]')).toBeNull();
-      expect(container.querySelector("button")).toBe(button);
+      expect(container.firstChild).toBeNull();
     } finally {
       await act(async () => root.unmount());
     }
