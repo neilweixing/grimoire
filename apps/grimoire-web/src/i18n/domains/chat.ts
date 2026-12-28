@@ -181,6 +181,12 @@ export const chatEn = {
   storageWriteError:
     "Browser storage is full. New messages cannot be saved right now.",
   requestFailed: "Request failed. Check that the Agent service is running.",
+  serviceRequestFailed: "Service request failed. Please try again later.",
+  networkError: "Cannot reach the Agent service. Check that it is running.",
+  agentBusy:
+    "A task is already running. Wait for it to finish or queue your message.",
+  errorDetails: "Details",
+  copyError: "Copy error",
   noStream: "The server did not return a message stream.",
   streamInterrupted:
     "The connection was interrupted. Please send your message again.",
@@ -364,6 +370,11 @@ export const chatZh = {
   storageReadError: "未能读取本地聊天记录，你仍然可以新建聊天。",
   storageWriteError: "浏览器存储空间不足，新的聊天记录暂时无法保存。",
   requestFailed: "请求失败，请检查 Agent 服务是否已启动。",
+  serviceRequestFailed: "服务请求失败，请稍后重试。",
+  networkError: "无法连接到 Agent 服务，请检查服务是否已启动。",
+  agentBusy: "当前任务仍在运行，请稍后重试或排队发送。",
+  errorDetails: "详情",
+  copyError: "复制错误",
   noStream: "服务没有返回消息流。",
   streamInterrupted: "连接已中断，请重新发送消息。",
   toolInterrupted: "工具执行已中断。",

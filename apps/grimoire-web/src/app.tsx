@@ -650,34 +650,6 @@ function WorkspaceApp({
             title={pluginsOpen ? undefined : currentChatTitle}
             hideActions={pluginsOpen}
           />
-          {chat.storageError && (
-            <div
-              className={
-                "top-notice flex gap-[15px] items-center pt-[10px] pr-[33px] pb-[10px] pl-[33px] [background:var(--theme-warning-soft,_#f7f0e5)] [color:var(--theme-warning,_#a18c68)] text-[11px] [@media_(max-width:_759px)]:pt-[9px] [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-[9px] [@media_(max-width:_759px)]:pl-[17px]"
-              }
-              role="alert"
-            >
-              {chat.storageError}
-            </div>
-          )}
-          {connection === "error" && (
-            <div
-              className={
-                "top-notice flex gap-[15px] items-center pt-[10px] pr-[33px] pb-[10px] pl-[33px] [background:var(--theme-warning-soft,_#f7f0e5)] [color:var(--theme-warning,_#a18c68)] text-[11px] [@media_(max-width:_759px)]:pt-[9px] [@media_(max-width:_759px)]:pr-[17px] [@media_(max-width:_759px)]:pb-[9px] [@media_(max-width:_759px)]:pl-[17px]"
-              }
-              role="alert"
-            >
-              {t("providerLoadFailed")}
-              <button
-                className={
-                  "text-button inline-flex items-center justify-center gap-[6px] leading-[1.2] align-middle whitespace-nowrap bg-transparent text-ink text-[11px] pt-[6px] pr-[6px] pb-[6px] pl-[6px] [&_>_svg]:block [&_>_svg]:shrink-0"
-                }
-                onClick={() => void loadSettings()}
-              >
-                {t("retryConnection")}
-              </button>
-            </div>
-          )}
           <div
             className={`workspace-chat-content flex flex-1 min-w-0 min-h-0 transition-[padding] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${overviewHeight !== null ? "pr-[276px] [@container_main-pane_(max-width:_635px)]:pr-0 [@container_main-pane_(max-width:_635px)]:pt-[var(--overview-space)]" : ""}`}
             style={
@@ -698,6 +670,13 @@ function WorkspaceApp({
                 onSelectModel={selectModel}
                 modelPending={modelPending}
                 ensureThread={chat.ensureThread}
+                chatNotice={chat.notice}
+                onDismissNotice={chat.dismissNotice}
+                connectionError={
+                  connection === "error"
+                    ? { onRetry: () => void loadSettings() }
+                    : undefined
+                }
               />
             )}
           </div>

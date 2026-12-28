@@ -1,5 +1,7 @@
-import type { DraftSelection } from "./use-chat";
+import type { ChatNoticeState, DraftSelection } from "./use-chat";
 import type { QueueActions } from "./use-queue-actions";
+import { ChatNotice } from "./chat-notice";
+import { formatChatError } from "./chat-error";
 import {
   createContext,
   useContext,
@@ -27,15 +29,7 @@ import {
 } from "./message-copy";
 import { ChatMessages } from "./chat-messages";
 import { Markdown } from "./markdown";
-import {
-  ArrowDown,
-  Check,
-  Copy,
-  FileText,
-  Layers,
-  Square,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowDown, Check, Copy, FileText, Layers, Square } from "lucide-react";
 import { usePiRuntimeExtras } from "@assistant-ui/react-pi";
 import { userInputSource } from "./pi-client";
 import {
@@ -454,19 +448,17 @@ export function AssistantMessage() {
                 {t("activityContinuing")}
               </p>
             ) : (
-              <div
-                className={
-                  !isLast
-                    ? "mt-2 text-xs text-muted"
-                    : "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
-                }
-                role={isLast ? "alert" : undefined}
-              >
-                {isLast && <TriangleAlert size={15} />}
-                {typeof status.error === "string"
-                  ? status.error
-                  : t("requestFailed")}
-              </div>
+              (() => {
+                const formatted = formatChatError(status.error, t);
+                return !isLast ? (
+                  <p className="mt-2 text-xs text-muted">{formatted.message}</p>
+                ) : (
+                  <ChatNotice
+                    message={formatted.message}
+                    details={formatted.details}
+                  />
+                );
+              })()
             ))}
           {cancelled && isLast && !runContinuing && (
             <p
@@ -501,6 +493,9 @@ export function ChatThread({
   onSelectModel,
   modelPending,
   ensureThread,
+  chatNotice,
+  onDismissNotice,
+  connectionError,
 }: {
   settings: ProviderSettings;
   onSelectModel: (providerId: string, model: string) => Promise<void>;
@@ -508,6 +503,9 @@ export function ChatThread({
   ensureThread: (selection?: DraftSelection) => Promise<string>;
   onOpenLink: (url: string) => void;
   queueActions: QueueActions;
+  chatNotice?: ChatNoticeState | null;
+  onDismissNotice?: () => void;
+  connectionError?: { onRetry: () => void };
 }) {
   const { t } = useI18n();
   const workspace = useWorkspace();
@@ -691,6 +689,33 @@ export function ChatThread({
               </ActivityTimingProvider>
             </RunContinuationContext.Provider>
           </ChatMessages>
+          {(chatNotice || connectionError || unavailable) && (
+            <div className="chat-notices w-full max-w-[740px] mx-auto [@media_(min-width:_1500px)]:max-w-[800px]">
+              {connectionError && (
+                <ChatNotice
+                  message={t("providerLoadFailed")}
+                  tone="warning"
+                  action={{
+                    label: t("retryConnection"),
+                    onClick: connectionError.onRetry,
+                  }}
+                />
+              )}
+              {unavailable && (
+                <ChatNotice message={t("readinessUnavailable")} />
+              )}
+              {chatNotice && (
+                <ChatNotice
+                  message={chatNotice.message}
+                  details={chatNotice.details}
+                  tone={chatNotice.tone}
+                  onDismiss={
+                    chatNotice.dismissible ? onDismissNotice : undefined
+                  }
+                />
+              )}
+            </div>
+          )}
           <ThreadPrimitive.ViewportFooter
             className={
               "viewport-footer sticky bottom-[12px] flex justify-center mt-auto"
@@ -715,16 +740,6 @@ export function ChatThread({
       >
         <ApprovalRequests />
         <TodoPanel {...todos} />
-        {unavailable && (
-          <p
-            className={
-              "error-banner flex items-center gap-[7px] [background:var(--theme-danger-soft,_#fbefeb)] [border:1px_solid_var(--theme-danger-border,_#eedad1)] [color:var(--theme-danger,_#a05f45)] text-[12px] rounded-[7px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] leading-[1.6] mt-[10px] mr-0 mb-[10px] ml-0"
-            }
-            role="alert"
-          >
-            {t("readinessUnavailable")}
-          </p>
-        )}
         {(compacting ||
           commandStatus?.state === "error" ||
           commandStatus?.state === "stopped" ||

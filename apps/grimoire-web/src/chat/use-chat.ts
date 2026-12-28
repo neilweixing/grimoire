@@ -32,6 +32,32 @@ import {
 } from "./composer/local-attachments";
 import { useQueueActions } from "./use-queue-actions";
 import { createGrimoirePiClient } from "./pi-client";
+import { formatChatError, type FormattedChatError } from "./chat-error";
+
+export type ChatNoticeState = {
+  message: string;
+  details?: string;
+  tone?: "danger" | "warning";
+  dismissible?: boolean;
+};
+
+const WORKSPACE_ERROR_KEY = "__workspace__";
+
+function threadIdFromUrl(input: RequestInfo | URL): string | undefined {
+  const url =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.href
+        : input.url;
+  const match = /\/threads\/([^/?#]+)/.exec(url);
+  if (!match?.[1]) return undefined;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
 
 export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   const { t, locale } = useI18n();
@@ -44,7 +70,43 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     [workspaceId, locale, t],
   );
   const activeKey = `grimoire.pi.activeThread.${workspaceId}`;
-  const [storageError, setError] = useState("");
+  const [errorsByThread, setErrorsByThread] = useState<
+    Record<string, FormattedChatError>
+  >({});
+  const tRef = useRef(t);
+  tRef.current = t;
+  const activeThreadRef = useRef<{ localId: string; remoteId?: string }>({
+    localId: "",
+  });
+  const errorThreadIds = useRef(new WeakMap<object, string>());
+  const tagThreadError = async <T>(
+    threadId: string,
+    action: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await action();
+    } catch (error) {
+      if (error && typeof error === "object")
+        errorThreadIds.current.set(error, threadId);
+      throw error;
+    }
+  };
+  const setScopedError = (error: unknown, threadId?: string) => {
+    const key = threadId || WORKSPACE_ERROR_KEY;
+    const formatted = formatChatError(error, tRef.current);
+    setErrorsByThread((previous) => ({ ...previous, [key]: formatted }));
+  };
+  const clearScopedError = (keys: readonly (string | undefined)[]) => {
+    setErrorsByThread((previous) => {
+      let next: Record<string, FormattedChatError> | undefined;
+      for (const key of keys) {
+        if (!key || !(key in previous)) continue;
+        next ??= { ...previous };
+        delete next[key];
+      }
+      return next ?? previous;
+    });
+  };
   const [activityRevision, setActivityRevision] = useState(0);
   const [initialThreadId] = useState(() => {
     try {
@@ -95,7 +157,15 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
                 .catch(() => undefined),
             );
             if (rejected.success) {
-              setError(rejected.data.error);
+              const key =
+                threadIdFromUrl(input) ??
+                activeThreadRef.current.remoteId ??
+                activeThreadRef.current.localId ??
+                WORKSPACE_ERROR_KEY;
+              setErrorsByThread((previous) => ({
+                ...previous,
+                [key]: formatChatError(rejected.data.error, tRef.current),
+              }));
               throw new SkillReferenceError(rejected.data.error);
             }
           }
@@ -142,14 +212,37 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
           ? remote.getThread(id)
           : snapshot;
       },
+      getThread: (threadId) =>
+        tagThreadError(threadId, () => remote.getThread(threadId)),
+      cancelRun: (threadId) =>
+        tagThreadError(threadId, () => remote.cancelRun(threadId)),
+      ...(remote.clearQueue
+        ? {
+            clearQueue: (threadId: string) =>
+              tagThreadError(threadId, () => remote.clearQueue!(threadId)),
+          }
+        : {}),
+      setModel: (threadId, input) =>
+        tagThreadError(threadId, () => remote.setModel(threadId, input)),
+      setThinkingLevel: (threadId, level) =>
+        tagThreadError(threadId, () =>
+          remote.setThinkingLevel(threadId, level),
+        ),
+      respondToHostUiRequest: (threadId, response) =>
+        tagThreadError(threadId, () =>
+          remote.respondToHostUiRequest(threadId, response),
+        ),
       sendMessage: async (threadId, input) => {
         const owner = runtimeRef.current;
+        clearScopedError([threadId]);
         await window.grimoireDesktop?.browser.command({
           action: "bind",
           context: { workspace: workspacePath, threadId },
         });
         try {
-          await remote.sendMessage(threadId, input);
+          await tagThreadError(threadId, () =>
+            remote.sendMessage(threadId, input),
+          );
         } catch (error) {
           // Resolve the remote ID after React publishes the initialized thread.
           if (
@@ -176,7 +269,12 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
         try {
           await migrate();
         } catch {
-          setError(t("legacyImportFailed"));
+          setErrorsByThread((previous) => ({
+            ...previous,
+            [WORKSPACE_ERROR_KEY]: {
+              message: tRef.current("legacyImportFailed"),
+            },
+          }));
         }
         return remote.listThreads(input);
       },
@@ -192,8 +290,20 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
         else localStorage.removeItem(activeKey);
       } catch {}
     },
-    onError: (error) =>
-      setError(error instanceof Error ? error.message : t("requestFailed")),
+    onError: (error) => {
+      if (error instanceof SkillReferenceError) return;
+      const originThreadId =
+        error && typeof error === "object"
+          ? errorThreadIds.current.get(error)
+          : undefined;
+      setScopedError(
+        error,
+        originThreadId ||
+          activeThreadRef.current.remoteId ||
+          activeThreadRef.current.localId ||
+          undefined,
+      );
+    },
   });
   const list = useSyncExternalStore(
     runtime.threads.subscribe,
@@ -212,7 +322,12 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     };
   }, [runtime]);
   const reportError = (error: unknown) =>
-    setError(error instanceof Error ? error.message : t("requestFailed"));
+    setScopedError(
+      error,
+      activeThreadRef.current.remoteId ||
+        activeThreadRef.current.localId ||
+        undefined,
+    );
   useEffect(() => {
     const handled = new Set<(typeof rejectedInputs)[number]>();
     for (const rejected of rejectedInputs) {
@@ -235,7 +350,9 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
       }
       handled.add(rejected);
       const composer = runtime.threads.getById(localId).composer;
-      void restoreComposerDraft(composer, rejected.content).catch(reportError);
+      void restoreComposerDraft(composer, rejected.content).catch((error) =>
+        setScopedError(error, rejected.threadId),
+      );
     }
     if (handled.size)
       setRejectedInputs((previous) =>
@@ -246,7 +363,11 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     void promise.catch(reportError);
   };
   useEffect(() => {
-    if (list.loadError) setError(t("requestFailed"));
+    if (list.loadError)
+      setErrorsByThread((previous) => ({
+        ...previous,
+        [WORKSPACE_ERROR_KEY]: { message: tRef.current("requestFailed") },
+      }));
   }, [list.loadError]);
   const ensureThread = async (selection?: DraftSelection) => {
     const pending = selection ? { selection, applied: false } : undefined;
@@ -279,19 +400,44 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
   };
   const currentRemoteId =
     list.threadItems[list.mainThreadId]?.remoteId ?? list.mainThreadId;
+  activeThreadRef.current = {
+    localId: list.mainThreadId,
+    remoteId: list.threadItems[list.mainThreadId]?.remoteId,
+  };
   const { queueActions, canSelectWorkspace, switchBlocked } = useQueueActions(
     workspaceId,
     runtimeRef,
     list.mainThreadId,
     currentRemoteId,
   );
+  const visibleError =
+    errorsByThread[currentRemoteId] ??
+    errorsByThread[list.mainThreadId] ??
+    errorsByThread[WORKSPACE_ERROR_KEY] ??
+    null;
+  const dismissNotice = () => {
+    if (errorsByThread[currentRemoteId] || errorsByThread[list.mainThreadId])
+      clearScopedError([currentRemoteId, list.mainThreadId]);
+    else clearScopedError([WORKSPACE_ERROR_KEY]);
+  };
+  const notice: ChatNoticeState | null = switchBlocked
+    ? { message: t("queueSwitchBlocked"), tone: "warning", dismissible: false }
+    : visibleError
+      ? {
+          message: visibleError.message,
+          ...(visibleError.details ? { details: visibleError.details } : {}),
+          tone: "danger",
+          dismissible: true,
+        }
+      : null;
   return {
     runtime,
     activityRevision,
     isRunning,
     client,
     canSelectWorkspace,
-    storageError: switchBlocked ? t("queueSwitchBlocked") : storageError,
+    notice,
+    dismissNotice,
     currentId: list.mainThreadId,
     queueActions,
     currentRemoteId,
@@ -303,7 +449,10 @@ export function useGrimoireChat(workspaceId: string, workspacePath: string) {
     })),
     createChat: () => report(runtime.threads.switchToNewThread()),
     selectChat: (id: string) => report(runtime.threads.switchToThread(id)),
-    deleteChat: (id: string) => runtime.threads.getItemById(id).delete(),
+    deleteChat: (id: string) => {
+      clearScopedError([id, list.threadItems[id]?.remoteId]);
+      return runtime.threads.getItemById(id).delete();
+    },
     ensureThread,
   };
 }
