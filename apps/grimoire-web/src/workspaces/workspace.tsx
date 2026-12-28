@@ -223,70 +223,90 @@ export function WorkspacePicker({
           hidden={collapsed}
           aria-label={t("selectWorkspace")}
         >
-          {workspaces.map((workspace) => (
-            <div key={workspace.id} className="project-folder">
-              <div
-                className={`project-row flex items-center flex-nowrap w-full min-w-0 rounded-[8px] [&_.project-item]:flex-1 [&_.project-item]:w-auto [&_.project-item]:min-w-0 [&_.project-item]:gap-[7px] [&_.project-item]:pr-[3px] [&_.project-item_>_span:first-of-type]:min-w-0 [&:hover_.project-actions]:opacity-[1] [&:focus-within_.project-actions]:opacity-[1] [&:has([aria-haspopup=menu][aria-expanded=true])_.project-actions]:opacity-[1] ${workspace.id === current.id ? "selected bg-nav-selected" : "bg-transparent hover:bg-nav-hover focus-within:bg-nav-hover [&:has([aria-haspopup=menu][aria-expanded=true])]:bg-nav-hover"}`}
-              >
-                <button
-                  className={`project-item flex items-center gap-[10px] w-full min-h-[36px] pt-[8px] pr-[11px] pb-[8px] pl-[11px] rounded-[8px] bg-transparent text-ink text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_>_span:first-of-type]:overflow-hidden [&_>_span:first-of-type]:text-ellipsis [&_>_span:first-of-type]:whitespace-nowrap [&_>_span:first-of-type]:flex-1 [&_svg]:shrink-0 aria-[current=page]:font-semibold ${workspace.id === current.id ? "selected" : ""}`}
-                  type="button"
-                  title={[
-                    workspace.path,
-                    ...(workspace.additionalPaths ?? []),
-                  ].join("\n")}
-                  aria-expanded={expanded.includes(workspace.id)}
-                  aria-current={
-                    workspace.id === current.id ? "page" : undefined
-                  }
-                  onClick={() => {
-                    if (workspace.id === current.id) toggle(workspace.id);
-                    else {
-                      const next = [...new Set([...expanded, workspace.id])];
-                      try {
-                        localStorage.setItem(
-                          "grimoire.expandedProjects",
-                          JSON.stringify(next),
-                        );
-                      } catch {}
-                      onSelect(workspace.id);
-                    }
-                  }}
+          {workspaces.map((workspace) => {
+            const isExpanded = expanded.includes(workspace.id);
+            const hasRunning =
+              !isExpanded &&
+              chats.some(
+                (chat) => chat.workspaceId === workspace.id && chat.running,
+              );
+            return (
+              <div key={workspace.id} className="project-folder">
+                <div
+                  className={`project-row group/project-row relative flex items-center flex-nowrap w-full min-w-0 rounded-[8px] [&_.project-item]:flex-1 [&_.project-item]:w-auto [&_.project-item]:min-w-0 [&_.project-item]:gap-[7px] [&_.project-item]:pr-[3px] [&_.project-item_>_span:first-of-type]:min-w-0 [&:hover_.project-actions]:opacity-[1] [&:focus-within_.project-actions]:opacity-[1] [&:has([aria-haspopup=menu][aria-expanded=true])_.project-actions]:opacity-[1] ${workspace.id === current.id ? "selected bg-nav-selected" : "bg-transparent hover:bg-nav-hover focus-within:bg-nav-hover [&:has([aria-haspopup=menu][aria-expanded=true])]:bg-nav-hover"}`}
                 >
-                  <ChevronRight
-                    size={11}
-                    className={`project-chevron ml-[-3px] text-muted [transition:transform_0.15s] [&.project-expanded]:[transform:rotate(90deg)] ${expanded.includes(workspace.id) ? "project-expanded" : ""}`}
+                  <button
+                    className={`project-item flex items-center gap-[10px] w-full min-h-[36px] pt-[8px] pr-[11px] pb-[8px] pl-[11px] rounded-[8px] bg-transparent text-ink text-left text-[length:var(--font-size-sidebar)] leading-[20px] [&_>_span:first-of-type]:overflow-hidden [&_>_span:first-of-type]:text-ellipsis [&_>_span:first-of-type]:whitespace-nowrap [&_>_span:first-of-type]:flex-1 [&_svg]:shrink-0 aria-[current=page]:font-semibold ${workspace.id === current.id ? "selected" : ""}`}
+                    type="button"
+                    title={[
+                      workspace.path,
+                      ...(workspace.additionalPaths ?? []),
+                    ].join("\n")}
+                    aria-expanded={isExpanded}
+                    aria-current={
+                      workspace.id === current.id ? "page" : undefined
+                    }
+                    onClick={() => {
+                      if (workspace.id === current.id) toggle(workspace.id);
+                      else {
+                        const next = [...new Set([...expanded, workspace.id])];
+                        try {
+                          localStorage.setItem(
+                            "grimoire.expandedProjects",
+                            JSON.stringify(next),
+                          );
+                        } catch {}
+                        onSelect(workspace.id);
+                      }
+                    }}
+                  >
+                    <ChevronRight
+                      size={11}
+                      className={`project-chevron ml-[-3px] text-muted [transition:transform_0.15s] [&.project-expanded]:[transform:rotate(90deg)] ${isExpanded ? "project-expanded" : ""}`}
+                    />
+                    {isExpanded ? (
+                      <FolderOpen size={15} className="text-accent" />
+                    ) : (
+                      <Folder size={15} className="text-accent" />
+                    )}
+                    <span>{workspace.name}</span>
+                  </button>
+                  {hasRunning && (
+                    <span
+                      role="status"
+                      aria-label={t("chatRunning")}
+                      className="project-running-indicator pointer-events-none absolute right-[5px] top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[24px] h-[27px] text-muted group-hover/project-row:opacity-0 group-focus-within/project-row:opacity-0 group-has-[[aria-haspopup=menu][aria-expanded=true]]/project-row:opacity-0 [@media_(hover:_none)]:opacity-0"
+                    >
+                      <LoaderCircle
+                        size={13}
+                        className="animate-[spin_2s_linear_infinite] motion-reduce:animate-none"
+                      />
+                    </span>
+                  )}
+                  <ProjectActions
+                    workspace={workspace}
+                    onNewChat={() => onNewChat(workspace.id)}
+                    onRenamed={onRenamed}
+                    onDeleted={onDeleted}
                   />
-                  {expanded.includes(workspace.id) ? (
-                    <FolderOpen size={15} className="text-accent" />
-                  ) : (
-                    <Folder size={15} className="text-accent" />
-                  )}
-                  <span>{workspace.name}</span>
-                </button>
-                <ProjectActions
-                  workspace={workspace}
-                  onNewChat={() => onNewChat(workspace.id)}
-                  onRenamed={onRenamed}
-                  onDeleted={onDeleted}
-                />
+                </div>
+                {isExpanded && (
+                  <ProjectChatList
+                    workspace={workspace}
+                    chats={chats.filter(
+                      (chat) => chat.workspaceId === workspace.id,
+                    )}
+                    currentChatId={
+                      workspace.id === current.id ? currentChatId : undefined
+                    }
+                    onOpenChat={onOpenChat}
+                    onRenameChat={onRenameChat}
+                    onDeleteChat={onDeleteChat}
+                  />
+                )}
               </div>
-              {expanded.includes(workspace.id) && (
-                <ProjectChatList
-                  workspace={workspace}
-                  chats={chats.filter(
-                    (chat) => chat.workspaceId === workspace.id,
-                  )}
-                  currentChatId={
-                    workspace.id === current.id ? currentChatId : undefined
-                  }
-                  onOpenChat={onOpenChat}
-                  onRenameChat={onRenameChat}
-                  onDeleteChat={onDeleteChat}
-                />
-              )}
-            </div>
-          ))}
+            );
+          })}
         </nav>
       </section>
       <dialog
