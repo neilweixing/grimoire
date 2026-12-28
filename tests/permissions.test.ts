@@ -11,6 +11,14 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Agent } from "../apps/grimoire-agent/node_modules/@earendil-works/pi-agent-core/dist/index.js";
+import { createAssistantMessageEventStream } from "../apps/grimoire-agent/node_modules/@earendil-works/pi-ai/dist/utils/event-stream.js";
+import { wrapToolDefinition } from "../apps/grimoire-agent/node_modules/@earendil-works/pi-coding-agent/dist/core/tools/tool-definition-wrapper.js";
+import {
+  assistantMessage,
+  demoModel,
+} from "../apps/grimoire-agent/src/demo/demo";
+import { createHostedTools } from "../apps/grimoire-agent/src/execution/hosted-tools";
 import { PermissionDeniedError } from "../apps/grimoire-agent/src/execution/policy-error";
 import { NativeSandboxExecutor } from "../apps/grimoire-agent/src/execution/sandbox";
 import {
@@ -449,4 +457,202 @@ it("does not execute a write after user cancellation", async () => {
   await expect(
     run({ path: "cancelled.txt", content: "fixture" }, controller.signal),
   ).rejects.toThrow();
+});
+
+it("marks only stateless read-only hosted tools as parallel and keeps others sequential", () => {
+  const tools = createHostedTools({
+    workspace: executor.root,
+    skills: {
+      readSkill: async () => undefined,
+      skillPath: async () => undefined,
+    } as never,
+    policy,
+    executorFor: () => executor,
+    audit: new AuditLog(join(directory, "audit.jsonl")),
+    browser: async () => ({}),
+  });
+  const modeByName = new Map(
+    tools.map((tool) => [tool.name, tool.executionMode]),
+  );
+  for (const name of ["read", "ls", "grep", "find", "inspect_dataset"])
+    expect(modeByName.get(name), name).toBe("parallel");
+  for (const tool of tools) {
+    if (["read", "ls", "grep", "find", "inspect_dataset"].includes(tool.name))
+      continue;
+    expect(tool.executionMode, tool.name).toBe("sequential");
+  }
+  const explicitSequential = protectTool(
+    {
+      name: "read",
+      label: "Read",
+      description: "Fixture",
+      executionMode: "sequential",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({
+        content: [{ type: "text" as const, text: "ok" }],
+        details: {},
+      }),
+    },
+    policy,
+    () => executor,
+    new AuditLog(join(directory, "audit.jsonl")),
+  );
+  expect(explicitSequential.executionMode).toBe("sequential");
+});
+
+it("executes pure read-only batches in parallel and mixed batches sequentially under Pi's Agent loop", async () => {
+  const auditPath = join(directory, "parallel-audit.jsonl");
+  const audit = new AuditLog(auditPath);
+  const ctx = {
+    hasUI: false,
+    sessionManager: { getSessionId: () => "thread" },
+  };
+  const makeStream = (
+    toolCalls: Array<{
+      id: string;
+      name: string;
+      arguments: Record<string, unknown>;
+    }>,
+  ) => {
+    let turn = 0;
+    return (model: typeof demoModel) => {
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage(model);
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: message });
+        if (turn++ === 0) {
+          message.stopReason = "toolUse";
+          message.content = toolCalls.map((call) => ({
+            type: "toolCall" as const,
+            ...call,
+          }));
+          stream.push({ type: "done", reason: "toolUse", message });
+        } else {
+          message.stopReason = "stop";
+          message.content = [{ type: "text", text: "done" }];
+          stream.push({ type: "done", reason: "stop", message });
+        }
+        stream.end(message);
+      });
+      return stream;
+    };
+  };
+
+  let enteredRead = 0;
+  let releaseBoth!: () => void;
+  const bothEntered = new Promise<void>((resolve) => {
+    releaseBoth = resolve;
+  });
+  const readExecutor = new NativeSandboxExecutor(executor.root, true);
+  const readTool = protectTool(
+    {
+      name: "read",
+      label: "Read",
+      description: "Fixture",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+      },
+      execute: async (id, args: { path: string }) => {
+        expect(executionContext.getStore()).toBe(readExecutor);
+        if (++enteredRead === 2) releaseBoth();
+        await bothEntered;
+        return {
+          content: [{ type: "text" as const, text: `${id}:${args.path}` }],
+          details: {},
+        };
+      },
+    },
+    policy,
+    (mode) => (mode === "full" ? readExecutor : executor),
+    audit,
+  );
+  const fileA = join(executor.root, "a.txt");
+  const fileB = join(executor.root, "b.txt");
+  writeFileSync(fileA, "a");
+  writeFileSync(fileB, "b");
+  const parallelAgent = new Agent({
+    initialState: {
+      systemPrompt: "Test",
+      model: demoModel,
+      tools: [wrapToolDefinition(readTool, () => ctx as never)],
+    },
+    streamFn: makeStream([
+      { id: "r1", name: "read", arguments: { path: fileA } },
+      { id: "r2", name: "read", arguments: { path: fileB } },
+    ]),
+  });
+  await parallelAgent.prompt("read both");
+  const parallelResults = parallelAgent.state.messages.filter(
+    (m) => m.role === "toolResult",
+  );
+  expect(parallelResults.map((m) => m.toolCallId)).toEqual(["r1", "r2"]);
+  expect(enteredRead).toBe(2);
+
+  const order: string[] = [];
+  let releaseFirst!: () => void;
+  const firstEntered = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const sequentialRead = protectTool(
+    {
+      name: "read",
+      label: "Read",
+      description: "Fixture",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+      },
+      execute: async () => {
+        order.push("read-start");
+        releaseFirst();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        order.push("read-end");
+        return {
+          content: [{ type: "text" as const, text: "read" }],
+          details: {},
+        };
+      },
+    },
+    policy,
+    (mode) => (mode === "full" ? readExecutor : executor),
+    audit,
+  );
+  const writeTool = protectTool(
+    {
+      name: "write",
+      label: "Write",
+      description: "Fixture",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" }, content: { type: "string" } },
+      },
+      execute: async () => {
+        order.push("write-start");
+        return {
+          content: [{ type: "text" as const, text: "written" }],
+          details: {},
+        };
+      },
+    },
+    policy,
+    (mode) => (mode === "full" ? readExecutor : executor),
+    audit,
+  );
+  const mixedAgent = new Agent({
+    initialState: {
+      systemPrompt: "Test",
+      model: demoModel,
+      tools: [
+        wrapToolDefinition(sequentialRead, () => ctx as never),
+        wrapToolDefinition(writeTool, () => ctx as never),
+      ],
+    },
+    streamFn: makeStream([
+      { id: "m1", name: "read", arguments: { path: fileA } },
+      { id: "m2", name: "write", arguments: { path: fileB, content: "next" } },
+    ]),
+  });
+  await Promise.all([mixedAgent.prompt("read then write"), firstEntered]);
+  expect(order).toEqual(["read-start", "read-end", "write-start"]);
 });
