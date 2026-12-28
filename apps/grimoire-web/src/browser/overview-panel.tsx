@@ -14,6 +14,7 @@ import {
   FileDiff,
   FileText,
   Folder,
+  FolderTree,
   GitBranch,
   Zap,
 } from "lucide-react";
@@ -313,6 +314,7 @@ export function OverviewPanel({
   onOpen,
   onHeightChange,
   onReview,
+  onOpenFiles,
 }: {
   projectName?: string;
   sessionId?: string;
@@ -325,6 +327,7 @@ export function OverviewPanel({
   onOpen?: () => void;
   onHeightChange?: (height: number | null) => void;
   onReview: (folder?: string) => void;
+  onOpenFiles?: () => void;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -455,6 +458,22 @@ export function OverviewPanel({
                 {projectName}
               </span>
             </div>
+          )}
+          {onOpenFiles && (
+            <button
+              type="button"
+              className={`overview-files-item shrink-0 gap-[8px] hover:bg-accent-soft ${menuItemClassName}`}
+              onClick={onOpenFiles}
+            >
+              <FolderTree
+                size={15}
+                className="shrink-0 text-muted"
+                aria-hidden="true"
+              />
+              <span className="text-[13px] leading-[20px] text-ink">
+                {t("workspaceFiles")}
+              </span>
+            </button>
           )}
           {metrics && <OverviewMetrics metrics={metrics} />}
           {folders.length > 0 ? (

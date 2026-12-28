@@ -19,6 +19,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  FolderTree,
   GitCompareArrows,
   Globe,
   LoaderCircle,
@@ -37,6 +38,7 @@ import { OverviewPanel } from "./overview-panel";
 import { normalizeBrowserUrl } from "./browser-url";
 
 export type WorkbenchTab =
+  | { id: "files"; kind: "files" }
   | { id: "changes"; kind: "changes" }
   | { id: string; kind: "browser"; initialUrl?: string };
 
@@ -66,6 +68,7 @@ export function BrowserTopbar({
   changesFolders,
   metrics,
   onToggleChanges,
+  onOpenFiles,
   onOverviewOpen,
   onOverviewHeightChange,
   overviewOpen,
@@ -83,6 +86,7 @@ export function BrowserTopbar({
   changesFolders?: readonly WorkspaceGitFolderStatus[];
   metrics?: PiMetrics;
   onToggleChanges?: (folder?: string) => void;
+  onOpenFiles?: () => void;
   onOverviewOpen?: () => void;
   onOverviewHeightChange?: (height: number | null) => void;
   overviewOpen?: boolean;
@@ -136,6 +140,7 @@ export function BrowserTopbar({
             onOpen={onOverviewOpen}
             onHeightChange={onOverviewHeightChange}
             onReview={onToggleChanges}
+            onOpenFiles={onOpenFiles}
           />
         )}
         {!open && !hideActions && (
@@ -169,8 +174,12 @@ export function BrowserDrawer({
   onSelectTab,
   onNewTab,
   onCloseTab,
+  onOpenFiles,
+  onOpenChanges,
   changesCount = 0,
   changesContent,
+  filesContent,
+  compactWidth = false,
 }: {
   open: boolean;
   onClose(): void;
@@ -182,8 +191,12 @@ export function BrowserDrawer({
   onSelectTab?: (id: string) => void;
   onNewTab?: () => void;
   onCloseTab?: (id: string) => void;
+  onOpenFiles?: () => void;
+  onOpenChanges?: () => void;
   changesCount?: number;
   changesContent?: ReactNode;
+  filesContent?: ReactNode;
+  compactWidth?: boolean;
 }) {
   const { t } = useI18n();
   const bridge = window.grimoireDesktop?.browser;
@@ -219,6 +232,15 @@ export function BrowserDrawer({
       return undefined;
     }
   });
+  const [treeOnlyWidth, setTreeOnlyWidth] = useState<number>(() => {
+    try {
+      const value = Number(localStorage.getItem("grimoire.files.treeWidth"));
+      return Number.isFinite(value) && value >= 240 ? value : 280;
+    } catch {
+      return 280;
+    }
+  });
+  const effectiveWidth = compactWidth ? treeOnlyWidth : width;
   const [resizing, setResizing] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; width: number } | null>(null);
@@ -300,12 +322,18 @@ export function BrowserDrawer({
           panel.current?.closest(".app-shell") ?? document.documentElement,
         ).getPropertyValue("--chat-min-width"),
       ) || 360;
+    const minWidth = compactWidth ? 240 : 280;
     const maximum =
       window.innerWidth <= 759
         ? window.innerWidth -
           (document.documentElement.dataset.desktop ? 144 : 72)
-        : Math.max(280, window.innerWidth - sidebar - chatMinimum);
-    setWidth(Math.max(Math.min(280, maximum), Math.min(maximum, value)));
+        : Math.max(minWidth, window.innerWidth - sidebar - chatMinimum);
+    const clamped = Math.max(
+      Math.min(minWidth, maximum),
+      Math.min(maximum, value),
+    );
+    if (compactWidth) setTreeOnlyWidth(clamped);
+    else setWidth(clamped);
   };
 
   useEffect(() => {
@@ -314,6 +342,12 @@ export function BrowserDrawer({
       localStorage.setItem("grimoire.browser.width", String(width));
     } catch {}
   }, [width]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("grimoire.files.treeWidth", String(treeOnlyWidth));
+    } catch {}
+  }, [treeOnlyWidth]);
 
   useEffect(() => {
     if (ready && open && isBrowserTab && !state.url) {
@@ -564,10 +598,17 @@ export function BrowserDrawer({
   return (
     <aside
       ref={panel}
-      style={{ width }}
-      className={`browser-drawer relative flex flex-col shrink-0 w-[min(48vw,_700px)] min-w-[280px] h-full [background:var(--content-background)] [border-left:1px_solid_var(--border)] overflow-hidden [@media_(max-width:_759px)]:absolute [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:right-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[24] [@media_(max-width:_759px)]:w-[min(700px,_calc(100%_-_72px))] [@media_(max-width:_759px)]:min-w-0 [@media_(max-width:_759px)]:[box-shadow:-12px_0_40px_var(--theme-shadow,_#4038300d)] [@media_(max-width:_759px)]:[html[data-desktop=macos]_&]:max-w-[calc(100%_-_144px)] [&.is-resizing_.browser-resize-handle]:[background:var(--theme-focus,_#a65f4320)] [&.is-resizing]:select-none [&.is-resizing_iframe]:pointer-events-none ${resizing ? "is-resizing" : ""}`}
+      style={{ width: effectiveWidth }}
+      data-compact={compactWidth ? "true" : undefined}
+      className={`browser-drawer relative flex flex-col shrink-0 ${compactWidth ? "w-[280px] min-w-[240px]" : "w-[min(48vw,_700px)] min-w-[280px]"} h-full [background:var(--content-background)] [border-left:1px_solid_var(--border)] overflow-hidden [@media_(max-width:_759px)]:absolute [@media_(max-width:_759px)]:top-0 [@media_(max-width:_759px)]:right-0 [@media_(max-width:_759px)]:bottom-0 [@media_(max-width:_759px)]:z-[24] [@media_(max-width:_759px)]:w-[min(700px,_calc(100%_-_72px))] [@media_(max-width:_759px)]:min-w-0 [@media_(max-width:_759px)]:[box-shadow:-12px_0_40px_var(--theme-shadow,_#4038300d)] [@media_(max-width:_759px)]:[html[data-desktop=macos]_&]:max-w-[calc(100%_-_144px)] [&.is-resizing_.browser-resize-handle]:[background:var(--theme-focus,_#a65f4320)] [&.is-resizing]:select-none [&.is-resizing_iframe]:pointer-events-none ${resizing ? "is-resizing" : ""}`}
       id="browser-drawer"
-      aria-label={isBrowserTab ? t("builtInBrowser") : t("workspaceChanges")}
+      aria-label={
+        activeTab.kind === "files"
+          ? t("workspaceFiles")
+          : isBrowserTab
+            ? t("builtInBrowser")
+            : t("workspaceChanges")
+      }
     >
       <div
         className={
@@ -627,9 +668,11 @@ export function BrowserDrawer({
             const tabBrowserState =
               tab.kind === "browser" ? (tabStates[tab.id] ?? empty) : undefined;
             const label =
-              tab.kind === "changes"
-                ? t("workspaceChanges")
-                : tabBrowserState?.title || t("newBrowserTab");
+              tab.kind === "files"
+                ? t("workspaceFiles")
+                : tab.kind === "changes"
+                  ? t("workspaceChanges")
+                  : tabBrowserState?.title || t("newBrowserTab");
             const showClose = Boolean(
               onCloseTab || (tab.kind === "browser" && tabBrowserState?.url),
             );
@@ -665,7 +708,9 @@ export function BrowserDrawer({
                   }
                 }}
               >
-                {tab.kind === "changes" ? (
+                {tab.kind === "files" ? (
+                  <FolderTree size={14} className="shrink-0" />
+                ) : tab.kind === "changes" ? (
                   <GitCompareArrows size={14} className="shrink-0" />
                 ) : agentActive ? (
                   <Sparkles
@@ -723,7 +768,18 @@ export function BrowserDrawer({
         </button>
       </div>
 
-      {!isBrowserTab ? (
+      {filesContent && tabs.some((tab) => tab.kind === "files") && (
+        <div
+          className={
+            activeTab.kind === "files"
+              ? "flex flex-1 min-h-0 min-w-0"
+              : "hidden"
+          }
+        >
+          {filesContent}
+        </div>
+      )}
+      {activeTab.kind === "files" ? null : !isBrowserTab ? (
         changesContent
       ) : !ready ? (
         <div className="flex flex-1 items-center justify-center text-text">
@@ -879,6 +935,54 @@ export function BrowserDrawer({
                     <ArrowRight size={18} />
                   </button>
                 </form>
+                {(onOpenFiles || onOpenChanges) && (
+                  <div className="browser-new-tab-actions w-full max-w-[540px] flex flex-col gap-[10px] pt-[12px]">
+                    <div className="text-[12px] leading-[18px] font-medium text-muted">
+                      {t("drawerOpenSection")}
+                    </div>
+                    <div className="grid grid-cols-2 gap-[10px] w-full">
+                      {onOpenFiles && (
+                        <button
+                          type="button"
+                          className="drawer-open-files flex flex-col items-start gap-[12px] min-w-0 p-[16px] rounded-[14px] border border-border bg-sidebar/60 text-left transition-colors hover:bg-nav-hover hover:border-accent-border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          onClick={onOpenFiles}
+                        >
+                          <FolderTree
+                            size={18}
+                            className="shrink-0 text-muted"
+                            aria-hidden="true"
+                          />
+                          <span className="w-full truncate text-[13px] leading-[20px] font-medium text-ink">
+                            {t("workspaceFiles")}
+                          </span>
+                        </button>
+                      )}
+                      {onOpenChanges && (
+                        <button
+                          type="button"
+                          className="drawer-open-changes flex flex-col items-start gap-[12px] min-w-0 p-[16px] rounded-[14px] border border-border bg-sidebar/60 text-left transition-colors hover:bg-nav-hover hover:border-accent-border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          onClick={onOpenChanges}
+                        >
+                          <div className="w-full flex items-center justify-between gap-[6px]">
+                            <GitCompareArrows
+                              size={18}
+                              className="shrink-0 text-muted"
+                              aria-hidden="true"
+                            />
+                            {changesCount > 0 && (
+                              <span className="font-mono text-[12px] leading-[18px] text-muted tabular-nums">
+                                {changesCount > 99 ? "99+" : changesCount}
+                              </span>
+                            )}
+                          </div>
+                          <span className="w-full truncate text-[13px] leading-[20px] font-medium text-ink">
+                            {t("workspaceChanges")}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : state.error ? (
               <div

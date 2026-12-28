@@ -21,14 +21,44 @@ vi.mock("../chat/use-chat", () => ({
     selectChat: vi.fn(),
   }),
 }));
+const apiMock = vi.hoisted(() =>
+  vi.fn(async (path: string) => {
+    if (path === "/pi/workspaces")
+      return [{ id: "default", path: "/project", name: "Project" }];
+    if (path.startsWith("/pi/workspaces/default/files/tree"))
+      return {
+        folder: "/project",
+        path: "",
+        truncated: false,
+        entries: [{ name: "app.ts", path: "app.ts", type: "file", size: 12 }],
+      };
+    if (path.startsWith("/pi/workspaces/default/files/content"))
+      return {
+        folder: "/project",
+        path: "app.ts",
+        name: "app.ts",
+        kind: "text",
+        mimeType: "text/plain",
+        language: "typescript",
+        size: 12,
+        content: "const x = 1;",
+        tooLarge: false,
+        truncated: false,
+      };
+    return [];
+  }),
+);
 vi.mock("../shared/api/api", () => ({
-  api: async (path: string) =>
-    path === "/pi/workspaces"
-      ? [{ id: "default", path: "/project", name: "Project" }]
-      : [],
+  api: apiMock,
 }));
 vi.mock("@assistant-ui/react", () => ({
   AssistantRuntimeProvider: ({ children }: React.PropsWithChildren) => children,
+  useAui: () => ({
+    composer: {
+      getState: () => ({ text: "" }),
+      setText: vi.fn(),
+    },
+  }),
 }));
 vi.mock("../chat/thread", () => ({
   ChatThread: ({ onOpenLink }: { onOpenLink: (url: string) => void }) => (
@@ -422,4 +452,98 @@ it("keeps the original web iframe mounted while opening another link or a blank 
   expect(first.isConnected).toBe(true);
   await click('[role="tab"]');
   expect(drawer()!.querySelector("iframe:not([inert])")).toBe(first);
+});
+
+it("opens the files tab from the Overview panel in compact tree-only mode, expands on file selection, and hides the native browser", async () => {
+  HTMLElement.prototype.showPopover = vi.fn();
+  HTMLElement.prototype.hidePopover = vi.fn();
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  const geometry = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("browser-viewport")
+        ? new DOMRect(900, 48, 380, 650)
+        : original.call(this);
+    });
+  const command = vi.fn(async (_cmd: BrowserCommand) => ({
+    tabId: "main",
+    url: "https://example.test/",
+    title: "Fixture",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: false,
+    errorCode: "",
+    ignoreCertificateErrors: false,
+  }));
+  window.grimoireDesktop = {
+    browser: { command, onState: () => () => {}, onOpen: () => () => {} },
+  };
+  const bounds = () =>
+    command.mock.calls
+      .map(([cmd]) => cmd)
+      .filter((cmd) => cmd.action === "bounds");
+
+  try {
+    await renderChat("files-tab");
+    await click(".browser-toggle");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(bounds().at(-1)?.visible).toBe(true);
+    });
+
+    expect(container.querySelector(".files-toggle")).toBeNull();
+    expect(container.querySelector(".files-tab-trigger")).toBeNull();
+    await click(".overview-toggle");
+    await click(".overview-files-item");
+    expect(drawer()?.getAttribute("data-compact")).toBe("true");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(bounds().at(-1)?.visible).toBe(false);
+      expect(container.querySelector('[role="treeitem"]')).not.toBeNull();
+    });
+    expect(container.querySelector(".files-preview-pane")).toBeNull();
+
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[role="treeitem"]')!.click(),
+    );
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector(".files-preview-pane")).not.toBeNull();
+    });
+    expect(drawer()?.getAttribute("data-compact")).toBeNull();
+
+    // Switching away and back preserves the selected file preview without resetting width.
+    await act(async () => (tabs()[0] as HTMLElement).click());
+    expect(drawer()?.getAttribute("data-compact")).toBeNull();
+    await act(async () => (tabs()[1] as HTMLElement).click());
+    expect(container.querySelector(".files-preview-pane")).not.toBeNull();
+    expect(drawer()?.getAttribute("data-compact")).toBeNull();
+
+    await click(".files-preview-close");
+    expect(drawer()?.getAttribute("data-compact")).toBe("true");
+  } finally {
+    geometry.mockRestore();
+    await click(".overview-toggle");
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
+  }
+});
+
+it("shows Files and Changes quick-open cards on an empty drawer tab", async () => {
+  await renderChat("empty-drawer-cards");
+  await click(".browser-toggle");
+  expect(container.querySelector(".drawer-open-files")).not.toBeNull();
+  expect(container.querySelector(".drawer-open-changes")).not.toBeNull();
+
+  await click(".drawer-open-files");
+  expect(drawer()?.getAttribute("data-compact")).toBe("true");
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.querySelector('[role="treeitem"]')).not.toBeNull();
+  });
+
+  await act(async () => (tabs()[0] as HTMLElement).click());
+  await click(".drawer-open-changes");
+  expect(tabs().at(-1)?.getAttribute("aria-selected")).toBe("true");
 });

@@ -86,7 +86,11 @@ export function useSessionDrawer(
       const saved = layout.tabs
         .filter((id) => !drawer.tabs.some((tab) => tab.id === id))
         .map((id): WorkbenchTab =>
-          id === "changes" ? { id, kind: "changes" } : { id, kind: "browser" },
+          id === "changes"
+            ? { id, kind: "changes" }
+            : id === "files"
+              ? { id, kind: "files" }
+              : { id, kind: "browser" },
         );
       return {
         ...previous,
@@ -124,6 +128,7 @@ export function useSessionDrawer(
         ? update({ open: true })
         : openTab({ id: "main", kind: "browser" }),
     showChanges: () => openTab({ id: "changes", kind: "changes" }),
+    showFiles: () => openTab({ id: "files", kind: "files" }),
     addTab: (initialUrl?: string) =>
       openTab({
         id: `tab-${crypto.randomUUID()}`,

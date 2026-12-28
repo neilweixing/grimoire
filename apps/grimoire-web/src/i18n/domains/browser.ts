@@ -11,6 +11,7 @@ export const browserEn = {
   browserAddress: "Website address",
   browserSearchPlaceholder: "Enter a URL",
   browserSearchHint: "Open a website beside your conversation",
+  drawerOpenSection: "Open",
   browserLoadFailed:
     "This page could not be loaded. Check the address and try again.",
   openLinkTab: "Open in new tab",
@@ -29,6 +30,7 @@ export const browserZh = {
   browserAddress: "网页地址",
   browserSearchPlaceholder: "输入网址",
   browserSearchHint: "在对话旁打开网页",
+  drawerOpenSection: "打开",
   browserLoadFailed: "网页加载失败，请检查网址后重试。",
   openLinkTab: "在新标签页中打开",
   copyLink: "复制链接",
