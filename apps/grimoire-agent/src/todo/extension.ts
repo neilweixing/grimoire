@@ -13,6 +13,7 @@ import { replayTodosFromBranch } from "./replay.js";
 import { buildTodoToolResult } from "./response.js";
 import { applyTodoMutation, changesTodoState } from "./state.js";
 import { TodoStore } from "./store.js";
+import type { ToolExecutionGate } from "../execution/tool-execution-gate.js";
 
 /**
  * Adapted from juicesharp/rpiv-todo (MIT License, Copyright (c) 2026 juicesharp).
@@ -169,6 +170,7 @@ export function attachTodoExtension(
   pi: ExtensionAPI,
   store: TodoStore,
   isCurrent: () => boolean = () => true,
+  gate?: ToolExecutionGate,
 ) {
   const owners = new Map<string, ExtensionAPI>();
 
@@ -180,29 +182,34 @@ export function attachTodoExtension(
     promptSnippet: TODO_PROMPT_SNIPPET,
     promptGuidelines: TODO_PROMPT_GUIDELINES,
     parameters: TodoParamsSchema,
-    executionMode: "sequential",
+    executionMode: gate ? "parallel" : "sequential",
     prepareArguments: (args) => prepareTodoArguments<TodoParams>(args),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       signal?.throwIfAborted();
       if (!isCurrent()) throw new Error("Session is no longer active.");
       const sessionId = ctx.sessionManager.getSessionId();
-      const action = params.action as TodoAction;
-      const mutationParams = params as unknown as TodoMutationParams;
-      const result = applyTodoMutation(
-        store.get(sessionId),
-        action,
-        mutationParams,
-      );
-      if (changesTodoState(result.op)) store.set(sessionId, result.state);
-      const toolResult = buildTodoToolResult(
-        action,
-        mutationParams,
-        result.state,
-        result.op,
-      );
-      if (changesTodoState(result.op))
-        pi.appendEntry(TODO_STATE_ENTRY_TYPE, toolResult.details);
-      return toolResult;
+      const run = async () => {
+        signal?.throwIfAborted();
+        if (!isCurrent()) throw new Error("Session is no longer active.");
+        const action = params.action as TodoAction;
+        const mutationParams = params as unknown as TodoMutationParams;
+        const result = applyTodoMutation(
+          store.get(sessionId),
+          action,
+          mutationParams,
+        );
+        if (changesTodoState(result.op)) store.set(sessionId, result.state);
+        const toolResult = buildTodoToolResult(
+          action,
+          mutationParams,
+          result.state,
+          result.op,
+        );
+        if (changesTodoState(result.op))
+          pi.appendEntry(TODO_STATE_ENTRY_TYPE, toolResult.details);
+        return toolResult;
+      };
+      return gate ? gate.run(sessionId, "write", signal, run) : run();
     },
   });
 

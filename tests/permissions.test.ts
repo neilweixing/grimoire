@@ -27,6 +27,7 @@ import {
   PermissionPolicy,
   protectTool,
 } from "../apps/grimoire-agent/src/execution/permissions";
+import { ToolExecutionGate } from "../apps/grimoire-agent/src/execution/tool-execution-gate";
 
 let directory: string;
 let executor: NativeSandboxExecutor;
@@ -459,7 +460,7 @@ it("does not execute a write after user cancellation", async () => {
   ).rejects.toThrow();
 });
 
-it("marks only stateless read-only hosted tools as parallel and keeps others sequential", () => {
+it("uses parallel execution for gate-coordinated hosted tools and keeps ask_user sequential", () => {
   const tools = createHostedTools({
     workspace: executor.root,
     skills: {
@@ -474,13 +475,27 @@ it("marks only stateless read-only hosted tools as parallel and keeps others seq
   const modeByName = new Map(
     tools.map((tool) => [tool.name, tool.executionMode]),
   );
-  for (const name of ["read", "ls", "grep", "find", "inspect_dataset"])
-    expect(modeByName.get(name), name).toBe("parallel");
+  expect(modeByName.get("ask_user")).toBe("sequential");
   for (const tool of tools) {
-    if (["read", "ls", "grep", "find", "inspect_dataset"].includes(tool.name))
-      continue;
-    expect(tool.executionMode, tool.name).toBe("sequential");
+    if (tool.name === "ask_user") continue;
+    expect(tool.executionMode, tool.name).toBe("parallel");
   }
+  const unguardedWrite = protectTool(
+    {
+      name: "write",
+      label: "Write",
+      description: "Fixture",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({
+        content: [{ type: "text" as const, text: "ok" }],
+        details: {},
+      }),
+    },
+    policy,
+    () => executor,
+    new AuditLog(join(directory, "audit.jsonl")),
+  );
+  expect(unguardedWrite.executionMode).toBe("sequential");
   const explicitSequential = protectTool(
     {
       name: "read",
@@ -496,13 +511,16 @@ it("marks only stateless read-only hosted tools as parallel and keeps others seq
     policy,
     () => executor,
     new AuditLog(join(directory, "audit.jsonl")),
+    undefined,
+    new ToolExecutionGate(),
   );
   expect(explicitSequential.executionMode).toBe("sequential");
 });
 
-it("executes pure read-only batches in parallel and mixed batches sequentially under Pi's Agent loop", async () => {
+it("runs mixed batches with parallel reads and exclusive FIFO writes under Pi's Agent loop", async () => {
   const auditPath = join(directory, "parallel-audit.jsonl");
   const audit = new AuditLog(auditPath);
+  const gate = new ToolExecutionGate();
   const ctx = {
     hasUI: false,
     sessionManager: { getSessionId: () => "thread" },
@@ -538,12 +556,20 @@ it("executes pure read-only batches in parallel and mixed batches sequentially u
     };
   };
 
-  let enteredRead = 0;
-  let releaseBoth!: () => void;
-  const bothEntered = new Promise<void>((resolve) => {
-    releaseBoth = resolve;
-  });
+  const fileA = join(executor.root, "a.txt");
+  const fileB = join(executor.root, "b.txt");
+  const fileC = join(executor.root, "c.txt");
+  writeFileSync(fileA, "a");
+  writeFileSync(fileB, "b");
+  writeFileSync(fileC, "c");
+
   const readExecutor = new NativeSandboxExecutor(executor.root, true);
+  const events: string[] = [];
+  let initialReads = 0;
+  let releaseInitialReads!: () => void;
+  const bothInitialReadsEntered = new Promise<void>((resolve) => {
+    releaseInitialReads = resolve;
+  });
   const readTool = protectTool(
     {
       name: "read",
@@ -555,8 +581,12 @@ it("executes pure read-only batches in parallel and mixed batches sequentially u
       },
       execute: async (id, args: { path: string }) => {
         expect(executionContext.getStore()).toBe(readExecutor);
-        if (++enteredRead === 2) releaseBoth();
-        await bothEntered;
+        events.push(`start:${id}`);
+        if (id === "r1" || id === "r2") {
+          if (++initialReads === 2) releaseInitialReads();
+          await bothInitialReadsEntered;
+        }
+        events.push(`end:${id}`);
         return {
           content: [{ type: "text" as const, text: `${id}:${args.path}` }],
           details: {},
@@ -566,57 +596,8 @@ it("executes pure read-only batches in parallel and mixed batches sequentially u
     policy,
     (mode) => (mode === "full" ? readExecutor : executor),
     audit,
-  );
-  const fileA = join(executor.root, "a.txt");
-  const fileB = join(executor.root, "b.txt");
-  writeFileSync(fileA, "a");
-  writeFileSync(fileB, "b");
-  const parallelAgent = new Agent({
-    initialState: {
-      systemPrompt: "Test",
-      model: demoModel,
-      tools: [wrapToolDefinition(readTool, () => ctx as never)],
-    },
-    streamFn: makeStream([
-      { id: "r1", name: "read", arguments: { path: fileA } },
-      { id: "r2", name: "read", arguments: { path: fileB } },
-    ]),
-  });
-  await parallelAgent.prompt("read both");
-  const parallelResults = parallelAgent.state.messages.filter(
-    (m) => m.role === "toolResult",
-  );
-  expect(parallelResults.map((m) => m.toolCallId)).toEqual(["r1", "r2"]);
-  expect(enteredRead).toBe(2);
-
-  const order: string[] = [];
-  let releaseFirst!: () => void;
-  const firstEntered = new Promise<void>((resolve) => {
-    releaseFirst = resolve;
-  });
-  const sequentialRead = protectTool(
-    {
-      name: "read",
-      label: "Read",
-      description: "Fixture",
-      parameters: {
-        type: "object",
-        properties: { path: { type: "string" } },
-      },
-      execute: async () => {
-        order.push("read-start");
-        releaseFirst();
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        order.push("read-end");
-        return {
-          content: [{ type: "text" as const, text: "read" }],
-          details: {},
-        };
-      },
-    },
-    policy,
-    (mode) => (mode === "full" ? readExecutor : executor),
-    audit,
+    undefined,
+    gate,
   );
   const writeTool = protectTool(
     {
@@ -627,10 +608,13 @@ it("executes pure read-only batches in parallel and mixed batches sequentially u
         type: "object",
         properties: { path: { type: "string" }, content: { type: "string" } },
       },
-      execute: async () => {
-        order.push("write-start");
+      execute: async (id, args: { path: string; content: string }) => {
+        events.push(`start:${id}`);
+        await executionContext.getStore()!.writeFile(args.path, args.content);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        events.push(`end:${id}`);
         return {
-          content: [{ type: "text" as const, text: "written" }],
+          content: [{ type: "text" as const, text: `written:${id}` }],
           details: {},
         };
       },
@@ -638,21 +622,425 @@ it("executes pure read-only batches in parallel and mixed batches sequentially u
     policy,
     (mode) => (mode === "full" ? readExecutor : executor),
     audit,
+    undefined,
+    gate,
   );
+
+  // Batch: [read r1, read r2, write w1, read r3]
+  // Expected: r1 and r2 overlap, w1 runs exclusively after both finish, r3 waits for w1.
   const mixedAgent = new Agent({
     initialState: {
       systemPrompt: "Test",
       model: demoModel,
       tools: [
-        wrapToolDefinition(sequentialRead, () => ctx as never),
+        wrapToolDefinition(readTool, () => ctx as never),
         wrapToolDefinition(writeTool, () => ctx as never),
       ],
     },
     streamFn: makeStream([
-      { id: "m1", name: "read", arguments: { path: fileA } },
-      { id: "m2", name: "write", arguments: { path: fileB, content: "next" } },
+      { id: "r1", name: "read", arguments: { path: fileA } },
+      { id: "r2", name: "read", arguments: { path: fileB } },
+      { id: "w1", name: "write", arguments: { path: fileC, content: "v2" } },
+      { id: "r3", name: "read", arguments: { path: fileC } },
     ]),
   });
-  await Promise.all([mixedAgent.prompt("read then write"), firstEntered]);
-  expect(order).toEqual(["read-start", "read-end", "write-start"]);
+  await mixedAgent.prompt("read read write read");
+  const results = mixedAgent.state.messages.filter(
+    (m) => m.role === "toolResult",
+  );
+  expect(results.map((m) => m.toolCallId)).toEqual(["r1", "r2", "w1", "r3"]);
+  expect(initialReads).toBe(2);
+  expect(events.indexOf("start:r2")).toBeLessThan(events.indexOf("end:r1"));
+  expect(events.indexOf("start:w1")).toBeGreaterThan(events.indexOf("end:r1"));
+  expect(events.indexOf("start:w1")).toBeGreaterThan(events.indexOf("end:r2"));
+  expect(events.indexOf("start:r3")).toBeGreaterThan(events.indexOf("end:w1"));
+  expect(gate.trackedThreadCount).toBe(0);
+
+  // Consecutive edits/writes to the same file acquire the lock in FIFO order
+  // and compute fresh fingerprints after the previous write finishes.
+  const writeTarget = join(executor.root, "same.txt");
+  writeFileSync(writeTarget, "v0");
+  const sameFileAgent = new Agent({
+    initialState: {
+      systemPrompt: "Test",
+      model: demoModel,
+      tools: [wrapToolDefinition(writeTool, () => ctx as never)],
+    },
+    streamFn: makeStream([
+      {
+        id: "w-first",
+        name: "write",
+        arguments: { path: writeTarget, content: "v1" },
+      },
+      {
+        id: "w-second",
+        name: "write",
+        arguments: { path: writeTarget, content: "v2" },
+      },
+    ]),
+  });
+  await sameFileAgent.prompt("write twice");
+  const writeResults = sameFileAgent.state.messages.filter(
+    (m) => m.role === "toolResult",
+  );
+  expect(writeResults.every((m) => !m.isError)).toBe(true);
+  expect(readFileSync(writeTarget, "utf8")).toBe("v2");
+  expect(gate.trackedThreadCount).toBe(0);
 });
+
+it("serializes approval prompts across concurrent external writes and applies mode changes to queued calls", async () => {
+  const gate = new ToolExecutionGate();
+  const auditPath = join(directory, "approval-gate-audit.jsonl");
+  const audit = new AuditLog(auditPath);
+  let activePrompts = 0;
+  let peakPrompts = 0;
+  const firstPromptEntered = new Promise<void>((resolve) => {
+    let done = false;
+    (globalThis as Record<string, unknown>).__resolveFirst = () => {
+      if (!done) {
+        done = true;
+        resolve();
+      }
+    };
+  });
+  let releaseFirstPrompt!: () => void;
+  const firstPromptGate = new Promise<void>((resolve) => {
+    releaseFirstPrompt = resolve;
+  });
+  const confirm = vi.fn(async () => {
+    activePrompts++;
+    peakPrompts = Math.max(peakPrompts, activePrompts);
+    if (confirm.mock.calls.length === 1) {
+      ((globalThis as Record<string, unknown>).__resolveFirst as () => void)();
+      await firstPromptGate;
+    }
+    activePrompts--;
+    return confirm.mock.calls.length === 1;
+  });
+  const writeTool = protectTool(
+    {
+      name: "write",
+      label: "Write",
+      description: "Fixture",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" }, content: { type: "string" } },
+      },
+      execute: async (_id, args: { path: string; content: string }) => {
+        await executionContext.getStore()!.writeFile(args.path, args.content);
+        return {
+          content: [{ type: "text" as const, text: "ok" }],
+          details: {},
+        };
+      },
+    },
+    policy,
+    (mode) =>
+      mode === "full"
+        ? new NativeSandboxExecutor(executor.root, true)
+        : executor,
+    audit,
+    undefined,
+    gate,
+  );
+  const ctx = {
+    hasUI: true,
+    sessionManager: { getSessionId: () => "thread" },
+    ui: { confirm },
+  };
+  const outsideA = join(directory, "ext-a.txt");
+  const outsideB = join(directory, "ext-b.txt");
+  const abortB = new AbortController();
+
+  const pA = writeTool.execute(
+    "ext-1",
+    { path: outsideA, content: "a" },
+    undefined,
+    undefined,
+    ctx as never,
+  );
+  const pB = writeTool.execute(
+    "ext-2",
+    { path: outsideB, content: "b" },
+    abortB.signal,
+    undefined,
+    ctx as never,
+  );
+  try {
+    await firstPromptEntered;
+    expect(confirm).toHaveBeenCalledTimes(1);
+    abortB.abort(new Error("user-stopped"));
+    await expect(pB).rejects.toThrow("user-stopped");
+    releaseFirstPrompt();
+    await pA;
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(peakPrompts).toBe(1);
+    expect(readFileSync(outsideA, "utf8")).toBe("a");
+    expect(existsSync(outsideB)).toBe(false);
+    expect(gate.trackedThreadCount).toBe(0);
+
+    // Ensure queued write denied after permission change releases cleanly.
+    const modeSwitchWrite = protectTool(
+      {
+        name: "write",
+        label: "Write",
+        description: "Fixture",
+        parameters: {
+          type: "object",
+          properties: { path: { type: "string" }, content: { type: "string" } },
+        },
+        execute: async (_id, args: { path: string; content: string }) => {
+          policy.setMode("thread", "read-only");
+          return {
+            content: [{ type: "text" as const, text: args.content }],
+            details: {},
+          };
+        },
+      },
+      policy,
+      (mode) =>
+        mode === "full"
+          ? new NativeSandboxExecutor(executor.root, true)
+          : executor,
+      audit,
+      undefined,
+      gate,
+    );
+    const first = modeSwitchWrite.execute(
+      "m-1",
+      { path: "one.txt", content: "1" },
+      undefined,
+      undefined,
+      ctx as never,
+    );
+    const second = modeSwitchWrite.execute(
+      "m-2",
+      { path: "two.txt", content: "2" },
+      undefined,
+      undefined,
+      ctx as never,
+    );
+    await expect(first).resolves.toBeTruthy();
+    await expect(second).rejects.toBeInstanceOf(PermissionDeniedError);
+    expect(gate.trackedThreadCount).toBe(0);
+    audit.flush();
+    const lines = readFileSync(auditPath, "utf8")
+      .trim()
+      .split("\n")
+      .map(
+        (line) => JSON.parse(line) as { toolCallId: string; outcome: string },
+      );
+    expect(lines.filter((entry) => entry.toolCallId === "ext-2")).toHaveLength(
+      1,
+    );
+    expect(lines.find((entry) => entry.toolCallId === "m-2")?.outcome).toBe(
+      "denied",
+    );
+  } finally {
+    delete (globalThis as Record<string, unknown>).__resolveFirst;
+    releaseFirstPrompt();
+  }
+});
+
+it("keeps ask_user as a strict Pi-native sequential barrier among parallel tools", async () => {
+  const gate = new ToolExecutionGate();
+  const audit = new AuditLog(join(directory, "ask-user-audit.jsonl"));
+  const readExecutor = new NativeSandboxExecutor(executor.root, true);
+  const ctx = {
+    hasUI: false,
+    sessionManager: { getSessionId: () => "thread" },
+  };
+  const events: string[] = [];
+  const readTool = protectTool(
+    {
+      name: "read",
+      label: "Read",
+      description: "Fixture",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+      },
+      execute: async (id) => {
+        events.push(`start:${id}`);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        events.push(`end:${id}`);
+        return {
+          content: [{ type: "text" as const, text: id }],
+          details: {},
+        };
+      },
+    },
+    policy,
+    (mode) => (mode === "full" ? readExecutor : executor),
+    audit,
+    undefined,
+    gate,
+  );
+  const askUser = protectTool(
+    {
+      name: "ask_user",
+      label: "Ask user",
+      description: "Fixture",
+      parameters: {
+        type: "object",
+        properties: { question: { type: "string" } },
+      },
+      execute: async (id) => {
+        events.push(`start:${id}`);
+        events.push(`end:${id}`);
+        return {
+          content: [{ type: "text" as const, text: "answered" }],
+          details: {},
+        };
+      },
+    },
+    policy,
+    (mode) => (mode === "full" ? readExecutor : executor),
+    audit,
+    undefined,
+    gate,
+  );
+  const target = join(executor.root, "target.txt");
+  writeFileSync(target, "data");
+  let turn = 0;
+  const agent = new Agent({
+    initialState: {
+      systemPrompt: "Test",
+      model: demoModel,
+      tools: [
+        wrapToolDefinition(readTool, () => ctx as never),
+        wrapToolDefinition(askUser, () => ctx as never),
+      ],
+    },
+    streamFn: (model) => {
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage(model);
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: message });
+        if (turn++ === 0) {
+          message.stopReason = "toolUse";
+          message.content = [
+            {
+              type: "toolCall",
+              id: "r1",
+              name: "read",
+              arguments: { path: target },
+            },
+            {
+              type: "toolCall",
+              id: "ask",
+              name: "ask_user",
+              arguments: { question: "continue?" },
+            },
+            {
+              type: "toolCall",
+              id: "r2",
+              name: "read",
+              arguments: { path: target },
+            },
+          ];
+          stream.push({ type: "done", reason: "toolUse", message });
+        } else {
+          message.stopReason = "stop";
+          message.content = [{ type: "text", text: "done" }];
+          stream.push({ type: "done", reason: "stop", message });
+        }
+        stream.end(message);
+      });
+      return stream;
+    },
+  });
+  await agent.prompt("read ask read");
+  expect(events).toEqual([
+    "start:r1",
+    "end:r1",
+    "start:ask",
+    "end:ask",
+    "start:r2",
+    "end:r2",
+  ]);
+  expect(gate.trackedThreadCount).toBe(0);
+});
+
+it("ensures read sees a delayed bash output when both are issued in the same message", async () => {
+  if (!executor.shellAvailable()) return;
+  const gate = new ToolExecutionGate();
+  const audit = new AuditLog(join(directory, "bash-read-audit.jsonl"));
+  const readExecutor = new NativeSandboxExecutor(executor.root, true);
+  const tools = createHostedTools({
+    workspace: executor.root,
+    skills: {
+      readSkill: async () => undefined,
+      skillPath: async () => undefined,
+    } as never,
+    policy,
+    executorFor: (mode) => (mode === "full" ? readExecutor : executor),
+    audit,
+    gate,
+  });
+  const ctx = {
+    hasUI: false,
+    sessionManager: { getSessionId: () => "thread" },
+    cwd: executor.root,
+  };
+  const outputPath = join(executor.root, "build.log");
+  let turn = 0;
+  const agent = new Agent({
+    initialState: {
+      systemPrompt: "Test",
+      model: demoModel,
+      tools: tools.map((tool) => wrapToolDefinition(tool, () => ctx as never)),
+    },
+    streamFn: (model) => {
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage(model);
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: message });
+        if (turn++ === 0) {
+          message.stopReason = "toolUse";
+          message.content = [
+            {
+              type: "toolCall",
+              id: "b1",
+              name: process.platform === "win32" ? "powershell" : "bash",
+              arguments: {
+                command:
+                  process.platform === "win32"
+                    ? "Start-Sleep -Milliseconds 120; Set-Content -Path build.log -Value 'build-done'"
+                    : "sleep 0.12 && printf build-done > build.log",
+              },
+            },
+            {
+              type: "toolCall",
+              id: "r1",
+              name: "read",
+              arguments: { path: outputPath },
+            },
+            {
+              type: "toolCall",
+              id: "g1",
+              name: "grep",
+              arguments: { pattern: "build-done", path: executor.root },
+            },
+          ];
+          stream.push({ type: "done", reason: "toolUse", message });
+        } else {
+          message.stopReason = "stop";
+          message.content = [{ type: "text", text: "done" }];
+          stream.push({ type: "done", reason: "stop", message });
+        }
+        stream.end(message);
+      });
+      return stream;
+    },
+  });
+  await agent.prompt("build then read and grep");
+  const results = agent.state.messages.filter((m) => m.role === "toolResult");
+  const readResult = results.find((m) => m.toolCallId === "r1");
+  const grepResult = results.find((m) => m.toolCallId === "g1");
+  expect(readResult?.isError).toBe(false);
+  expect(JSON.stringify(readResult?.content)).toContain("build-done");
+  expect(grepResult?.isError).toBe(false);
+  expect(JSON.stringify(grepResult?.content)).toContain("build-done");
+  expect(gate.trackedThreadCount).toBe(0);
+}, 20000);
