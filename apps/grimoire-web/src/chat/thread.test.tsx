@@ -367,10 +367,14 @@ describe("activity disclosure lifecycle", () => {
     const history =
       container.querySelector<HTMLDetailsElement>(".tool-activity")!;
     expect(history.open).toBe(false);
+    expect(history.querySelector("summary")!.textContent).toContain(
+      "已停止 · 用时 32秒",
+    );
     expect(history.querySelector("summary")!.textContent).not.toContain(
       "未完成",
     );
     expect(history.querySelector("summary .lucide-triangle-alert")).toBeNull();
+    expect(container.querySelector(".stopped")).toBeNull();
     await toggle(history, true);
     const batch = history.querySelector<HTMLDetailsElement>(".tool-batch")!;
     expect(batch.querySelector("summary")!.textContent).toContain("已取消");
@@ -952,7 +956,7 @@ describe("appended turn activity collapse", () => {
     expect(activities()[1]!.open).toBe(false);
   });
 
-  it("collapses an interrupted turn cleanly if insert-now fails without starting a new run", async () => {
+  it("keeps an interrupted turn open as paused if insert-now fails without starting a new run", async () => {
     await renderTurns(
       [
         {
@@ -980,6 +984,8 @@ describe("appended turn activity collapse", () => {
       true,
     );
     expect(activities()[0]!.open).toBe(true);
+    expect(activities()[0]!.dataset.active).toBe("true");
+    expect(container.querySelector(".stopped")).toBeNull();
 
     await renderTurns(
       [
@@ -997,7 +1003,113 @@ describe("appended turn activity collapse", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[0]!.open).toBe(true);
     expect(activities()[0]!.dataset.active).toBeUndefined();
+    expect(activities()[0]!.dataset.paused).toBe("true");
+    expect(activities()[0]!.querySelector("summary")!.hidden).toBe(false);
+    expect(activities()[0]!.querySelector("summary")!.textContent).toContain(
+      "已停止 · 用时",
+    );
+    expect(container.querySelector(".stopped")).not.toBeNull();
+  });
+
+  it("freezes a stopped latest turn open without nested scrolling, allows manual collapse, and archives it on the next message", async () => {
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "running" },
+        },
+      ],
+      true,
+    );
+    expect(activities()[0]!.open).toBe(true);
+    expect(activities()[0]!.dataset.active).toBe("true");
+    expect(activities()[0]!.querySelector(".animate-tool-flow")).not.toBeNull();
+
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+      ],
+      false,
+    );
+    const paused = activities()[0]!;
+    expect(paused.open).toBe(true);
+    expect(paused.dataset.active).toBeUndefined();
+    expect(paused.dataset.paused).toBe("true");
+    expect(paused.querySelector("summary")!.hidden).toBe(false);
+    expect(paused.querySelector("summary")!.textContent).toContain(
+      "已停止 · 用时",
+    );
+    expect(paused.querySelector(".animate-tool-flow")).toBeNull();
+    const content = paused.querySelector(".tool-activity-content")!;
+    expect(content.className).toContain("max-h-none");
+    expect(content.className).not.toContain("max-h-[480px]");
+    expect(container.querySelector(".stopped")).not.toBeNull();
+
+    await toggle(paused, false);
+    expect(activities()[0]!.open).toBe(false);
+    await toggle(paused, true);
+    expect(activities()[0]!.open).toBe(true);
+
+    // Sending a follow-up turn archives the earlier stopped turn.
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+        {
+          id: "2",
+          toolCallId: "call-2",
+          path: "second.ts",
+          status: { type: "running" },
+        },
+      ],
+      true,
+    );
+    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[0]!.dataset.paused).toBeUndefined();
+    expect(activities()[0]!.querySelector("summary")!.textContent).toContain(
+      "已停止 · 用时",
+    );
+    expect(container.querySelector(".stopped")).toBeNull();
+  });
+
+  it("shows the stopped indicator below a partial answer while collapsing its tool activity", async () => {
+    await renderTurns(
+      [
+        {
+          id: "1",
+          toolCallId: "call-1",
+          path: "first.ts",
+          answer: "Partial reply",
+          toolDone: true,
+          status: { type: "incomplete", reason: "cancelled" },
+        },
+      ],
+      false,
+    );
+    expect(activities()[0]!.open).toBe(false);
+    expect(activities()[0]!.dataset.paused).toBeUndefined();
+    expect(activities()[0]!.querySelector("summary")!.textContent).toContain(
+      "已停止 · 用时",
+    );
+    expect(container.querySelector(".assistant-answer")!.textContent).toContain(
+      "Partial reply",
+    );
+    expect(container.querySelector(".stopped")).not.toBeNull();
   });
 });

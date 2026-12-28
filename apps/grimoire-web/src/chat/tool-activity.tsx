@@ -1,8 +1,6 @@
 import {
   createContext,
   useContext,
-  useEffect,
-  useRef,
   useState,
   type Dispatch,
   type PropsWithChildren,
@@ -40,32 +38,44 @@ import {
 export function ToolActivity({
   phase,
   keepOpen = false,
+  stopped = false,
+  defaultOpen = false,
   durationMs,
   children,
 }: PropsWithChildren<{
   phase: ActivityPhase;
   keepOpen?: boolean;
+  stopped?: boolean;
+  defaultOpen?: boolean;
   durationMs?: number;
 }>) {
   const { t, locale } = useI18n();
   const active = phase !== "settled" || keepOpen;
-  const [open, setOpen] = useState(false);
-  const wasActive = useRef(active);
-  useEffect(() => {
-    if (wasActive.current && !active) setOpen(false);
-    wasActive.current = active;
-  }, [active]);
+  const [open, setOpen] = useState(defaultOpen);
+  const [prevActive, setPrevActive] = useState(active);
+  const [prevDefaultOpen, setPrevDefaultOpen] = useState(defaultOpen);
+  if (active !== prevActive || defaultOpen !== prevDefaultOpen) {
+    setPrevActive(active);
+    setPrevDefaultOpen(defaultOpen);
+    if (prevActive && !active) {
+      setOpen(defaultOpen);
+    } else if (prevDefaultOpen && !defaultOpen && !active) {
+      setOpen(false);
+    }
+  }
   const label =
     durationMs !== undefined
-      ? t("activityElapsed").replace(
+      ? t(stopped ? "activityStoppedElapsed" : "activityElapsed").replace(
           "{duration}",
           formatActivityDuration(durationMs, locale),
         )
-      : t("activityHistory");
+      : t(stopped ? "activityStoppedHistory" : "activityHistory");
+  const flat = active || defaultOpen;
   return (
     <details
-      className={`tool-activity mt-0 mr-0 mb-[16px] ml-0 text-text text-[12px] leading-[20px] [&_>_summary]:flex [&_>_summary]:list-none [&_>_summary]:items-center [&_>_summary]:gap-[8px] [&_>_summary]:cursor-pointer [&_>_summary]:rounded-[7px] [&_>_summary]:min-h-[32px] [&_>_summary]:pt-[5px] [&_>_summary]:pr-[8px] [&_>_summary]:pb-[5px] [&_>_summary]:pl-[8px] [&_>_summary]:w-fit [&_>_summary]:max-w-full [&_>_summary]:ml-[-8px] [&_>_summary:hover]:bg-accent-soft [&_>_summary:focus-visible]:[outline:2px_solid_var(--accent)] [&_>_summary:focus-visible]:[outline-offset:2px] [&_>_summary::-webkit-details-marker]:hidden [&_>_summary_>_svg]:shrink-0 [&[data-active]_>_summary]:hidden [&[data-active]_.tool-activity-content]:mt-0 [&[data-active]_.tool-activity-content]:max-h-none [&[data-active]_.tool-activity-content]:overflow-visible [&[data-active]_.tool-activity-content]:pt-0 [&[data-active]_.tool-activity-content]:pr-0 [&[data-active]_.tool-activity-content]:pb-0 [&[data-active]_.tool-activity-content]:pl-0 `}
+      className="tool-activity mt-0 mr-0 mb-[16px] ml-0 text-text text-[12px] leading-[20px] [&_>_summary]:flex [&_>_summary]:list-none [&_>_summary]:items-center [&_>_summary]:gap-[8px] [&_>_summary]:cursor-pointer [&_>_summary]:rounded-[7px] [&_>_summary]:min-h-[32px] [&_>_summary]:pt-[5px] [&_>_summary]:pr-[8px] [&_>_summary]:pb-[5px] [&_>_summary]:pl-[8px] [&_>_summary]:w-fit [&_>_summary]:max-w-full [&_>_summary]:ml-[-8px] [&_>_summary:hover]:bg-accent-soft [&_>_summary:focus-visible]:[outline:2px_solid_var(--accent)] [&_>_summary:focus-visible]:[outline-offset:2px] [&_>_summary::-webkit-details-marker]:hidden [&_>_summary_>_svg]:shrink-0 [&[data-active]_>_summary]:hidden"
       data-active={active ? "true" : undefined}
+      data-paused={!active && defaultOpen ? "true" : undefined}
       open={active || open}
       onToggle={(event) => {
         if (!active) setOpen(event.currentTarget.open);
@@ -89,9 +99,11 @@ export function ToolActivity({
       </summary>
       {(active || open) && (
         <div
-          className={
-            "tool-activity-content mt-[8px] pt-0 pr-[4px] pb-0 pl-[12px] text-text max-h-[480px] overflow-auto overscroll-contain [&_.markdown]:text-[14px] [&_.markdown]:text-ink [&_.markdown]:mt-[8px] [&_.markdown]:mr-0 [&_.markdown]:mb-[8px] [&_.markdown]:ml-0"
-          }
+          className={`tool-activity-content text-text [&_.markdown]:text-[14px] [&_.markdown]:text-ink [&_.markdown]:mt-[8px] [&_.markdown]:mr-0 [&_.markdown]:mb-[8px] [&_.markdown]:ml-0 ${
+            flat
+              ? "mt-0 max-h-none overflow-visible p-0"
+              : "mt-[8px] pt-0 pr-[4px] pb-0 pl-[12px] max-h-[480px] overflow-auto overscroll-contain"
+          }`}
         >
           {children}
         </div>

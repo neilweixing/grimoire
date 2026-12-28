@@ -352,6 +352,8 @@ export function AssistantMessage() {
   if (view.phase !== "settled" && !heldOpen) setHeldOpen(true);
   else if (view.phase === "settled" && !runContinuing && heldOpen)
     setHeldOpen(false);
+  const pauseActivityOpen =
+    cancelled && isLast && !view.hasAnswer && !runContinuing;
   const copyText = assistantCopyText(parts, status);
   const groups = groupAssistantActivity(parts, view.activity);
   const dataOnly = useAuiState(
@@ -389,6 +391,8 @@ export function AssistantMessage() {
             <ToolActivity
               phase={view.phase}
               keepOpen={keepActivityOpen}
+              stopped={cancelled}
+              defaultOpen={pauseActivityOpen}
               durationMs={durationMs}
             >
               {groups.map((group) =>
@@ -464,14 +468,13 @@ export function AssistantMessage() {
                   : t("requestFailed")}
               </div>
             ))}
-          {cancelled && isLast && !groups.length && (
+          {cancelled && isLast && !runContinuing && (
             <p
-              className={
-                "stopped flex items-center gap-[7px] [color:var(--theme-muted,_#a79789)] text-[11px]"
-              }
+              className="stopped mt-2 flex items-center gap-[6px] text-[12px] leading-[18px] text-muted"
+              role="status"
             >
-              <Square size={11} />
-              {t("stopped")}
+              <Square size={12} className="shrink-0" />
+              <span>{t("stopped")}</span>
             </p>
           )}
           {view.hasAnswer && (
