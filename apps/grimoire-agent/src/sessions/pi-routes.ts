@@ -67,6 +67,14 @@ export function piRoutes(
       return c.json({ error: error.message }, 403);
     if (error.message.startsWith("Unknown Pi thread"))
       return c.json({ error: "Chat not found." }, 404);
+    if (/Agent is already processing/i.test(error.message))
+      return c.json(
+        {
+          error: errorMessage(c.req.header("accept-language"), "agentBusy"),
+          code: "agent_busy",
+        },
+        409,
+      );
     console.error("Pi request failed:", error.message);
     return c.json(
       { error: "Pi request failed. Check the Agent service logs." },

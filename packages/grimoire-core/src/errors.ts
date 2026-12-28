@@ -51,6 +51,10 @@ export const errorCodes = {
     "The request was interrupted. Please try again.",
   ],
   agentFailed: ["Agent 运行失败", "The Agent run failed."],
+  agentBusy: [
+    "当前任务仍在运行，请稍后重试或排队发送。",
+    "A task is already running. Wait for it to finish or queue your message.",
+  ],
   compactionBusy: [
     "请等待当前任务和排队消息处理完毕，再压缩上下文。",
     "Wait for the current task and queued messages before compacting context.",
