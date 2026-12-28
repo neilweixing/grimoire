@@ -1,6 +1,11 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { workspaceGitDiffScopeSchema } from "@grimoire/core";
+import {
+  FileNotFoundError,
+  FileTooLargeError,
+  UnsupportedPreviewTypeError,
+} from "../workspaces/files.js";
 import { nativeFolderPicker } from "../workspaces/native-folder-picker.js";
 import type { AppContext } from "./shared.js";
 
@@ -38,6 +43,78 @@ export function workspaceRoutes(
         folder,
       ),
     );
+  });
+  app.get("/api/pi/workspaces/:id/files/tree", async (c) => {
+    const { path, folder } = z
+      .object({
+        path: z.string().max(4096).optional(),
+        folder: z.string().min(1).max(4096).optional(),
+      })
+      .parse(c.req.query());
+    try {
+      return c.json(
+        await workspaces().fileTree(c.req.param("id"), path ?? "", folder),
+      );
+    } catch (error) {
+      if (error instanceof FileNotFoundError) {
+        return c.json({ error: error.message }, 404);
+      }
+      throw error;
+    }
+  });
+  app.get("/api/pi/workspaces/:id/files/search", async (c) => {
+    const { q, folder } = z
+      .object({
+        q: z.string().min(1).max(256),
+        folder: z.string().min(1).max(4096).optional(),
+      })
+      .parse(c.req.query());
+    return c.json(await workspaces().fileSearch(c.req.param("id"), q, folder));
+  });
+  app.get("/api/pi/workspaces/:id/files/content", async (c) => {
+    const { path, folder } = z
+      .object({
+        path: z.string().min(1).max(4096),
+        folder: z.string().min(1).max(4096).optional(),
+      })
+      .parse(c.req.query());
+    try {
+      return c.json(
+        await workspaces().fileContent(c.req.param("id"), path, folder),
+      );
+    } catch (error) {
+      if (error instanceof FileNotFoundError) {
+        return c.json({ error: error.message }, 404);
+      }
+      throw error;
+    }
+  });
+  app.get("/api/pi/workspaces/:id/files/raw", async (c) => {
+    const { path, folder } = z
+      .object({
+        path: z.string().min(1).max(4096),
+        folder: z.string().min(1).max(4096).optional(),
+      })
+      .parse(c.req.query());
+    try {
+      const file = await workspaces().fileRaw(c.req.param("id"), path, folder);
+      return c.body(file.bytes, 200, {
+        "Content-Type": file.mimeType,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox",
+      });
+    } catch (error) {
+      if (error instanceof FileNotFoundError) {
+        return c.json({ error: error.message }, 404);
+      }
+      if (error instanceof FileTooLargeError) {
+        return c.json({ error: error.message }, 413);
+      }
+      if (error instanceof UnsupportedPreviewTypeError) {
+        return c.json({ error: error.message }, 415);
+      }
+      throw error;
+    }
   });
   app.post("/api/pi/folders/select", async (c) => {
     const { initialPath, multiple } = z
