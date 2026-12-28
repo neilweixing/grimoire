@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { I18nProvider } from "../i18n/i18n";
 import { ChatRowAction } from "./chat-row-action";
 import {
