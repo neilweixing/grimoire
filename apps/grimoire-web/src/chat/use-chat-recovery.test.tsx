@@ -136,9 +136,14 @@ async function fixture(
         chat.runtime.thread.composer.send({ steer: false });
       });
     },
-    async reject() {
+    async reject(expectVisible = true) {
       await act(async () => rejectSend());
-      await flush(() => expect(chat.storageError).toBe("Select it again"));
+      if (expectVisible)
+        await flush(() => expect(chat.notice?.message).toBe("Select it again"));
+      else
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
     },
     async send(attachment?: LocalAttachment) {
       await act(async () => {
@@ -151,7 +156,7 @@ async function fixture(
         // Reject in the same turn as initialization, before the legacy list bridge commits.
         rejectSend();
       });
-      await flush(() => expect(chat.storageError).toBe("Select it again"));
+      await flush(() => expect(chat.notice?.message).toBe("Select it again"));
     },
     async close() {
       rejectSend();
@@ -234,7 +239,8 @@ it("restores only the sending thread after switching to another composer", async
     await act(async () =>
       runtime.thread.composer.setText("Other thread draft"),
     );
-    await current.reject();
+    await current.reject(false);
+    expect(current.chat().notice).toBeNull();
     expect(runtime.thread.composer.getState().text).toBe("Other thread draft");
     expect(runtime.thread.composer.getState().attachments).toHaveLength(0);
     const original = runtime.threads.getById("remote").composer.getState();
@@ -257,7 +263,8 @@ it("does not restore a rejected send into the replacement composer after deletio
       expect(runtime.threads.getState().threadIds).not.toContain("remote"),
     );
     await act(async () => runtime.thread.composer.setText("Replacement draft"));
-    await current.reject();
+    await current.reject(false);
+    expect(current.chat().notice).toBeNull();
     expect(runtime.thread.composer.getState().text).toBe("Replacement draft");
     expect(runtime.thread.composer.getState().attachments).toHaveLength(0);
   } finally {
@@ -432,12 +439,12 @@ it.each(["edit", "insert"])(
         expect(current.chat().canSelectWorkspace("fixture")).toBe(true);
         expect(current.chat().canSelectWorkspace("other")).toBe(false);
       });
-      expect(current.chat().storageError).toBeTruthy();
+      expect(current.chat().notice?.message).toBeTruthy();
       await act(async () => release());
       expect(runtime.threads.getById("remote").composer.getState().text).toBe(
         "Queued",
       );
-      expect(current.chat().storageError).toBeFalsy();
+      expect(current.chat().notice).toBeNull();
       expect(current.chat().canSelectWorkspace("other")).toBe(true);
     } finally {
       await current.close();
@@ -480,5 +487,105 @@ it("restores a failed insert when the original queue POST completes during inser
     expect(current.chat().queueActions.notice).toBeUndefined();
   } finally {
     await current.close();
+  }
+});
+
+it("attributes an asynchronous 500 send error to its originating thread after switching away", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const threads = [
+    { id: "thread-a", status: "idle", title: "Thread A" },
+    { id: "thread-b", status: "idle", title: "Thread B" },
+  ];
+  vi.stubGlobal("localStorage", {
+    getItem: () => "thread-a",
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
+  });
+  let rejectSend!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    rejectSend = resolve;
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/events"))
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener(
+                "abort",
+                () => controller.close(),
+                {
+                  once: true,
+                },
+              );
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      if (url.endsWith("/thread-a/messages")) {
+        await gate;
+        return Response.json(
+          { error: "Pi request failed. Check the Agent service logs." },
+          { status: 500 },
+        );
+      }
+      if (url.endsWith("/threads")) return Response.json(threads);
+      if (url.endsWith("/models")) return Response.json([]);
+      const match = threads.find((thread) => url.endsWith(`/${thread.id}`));
+      return Response.json({ metadata: match ?? threads[0], messages: [] });
+    }),
+  );
+  let chat!: ReturnType<typeof useGrimoireChat>;
+  function Fixture() {
+    chat = useGrimoireChat("fixture", "/fixture");
+    return (
+      <AssistantRuntimeProvider runtime={chat.runtime}>
+        <div />
+      </AssistantRuntimeProvider>
+    );
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const flush = async (check: () => void) => {
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      check();
+    });
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <Fixture />
+        </I18nProvider>,
+      ),
+    );
+    await flush(() => expect(chat.currentRemoteId).toBe("thread-a"));
+    await act(async () => {
+      chat.runtime.thread.composer.setText("Hello A");
+      chat.runtime.thread.composer.send({ steer: false });
+    });
+    await act(async () => {
+      void chat.runtime.threads.switchToThread("thread-b");
+    });
+    await flush(() => expect(chat.currentRemoteId).toBe("thread-b"));
+    await act(async () => rejectSend());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(chat.notice).toBeNull();
+    await act(async () => {
+      void chat.runtime.threads.switchToThread("thread-a");
+    });
+    await flush(() => expect(chat.currentRemoteId).toBe("thread-a"));
+    expect(chat.notice?.details).toContain("500");
+    await act(async () => chat.dismissNotice());
+    expect(chat.notice).toBeNull();
+  } finally {
+    rejectSend();
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
   }
 });

@@ -72,7 +72,9 @@ it.each(["selection", "other", "switched", "deleted"])(
       });
       expect(failure).toBeInstanceOf(Error);
       expect(failure instanceof SkillReferenceError).toBe(selectionError);
-      expect(chat!.storageError).toBe(selectionError ? message : "");
+      expect(chat!.notice?.message ?? "").toBe(
+        selectionError && scenario !== "switched" ? message : "",
+      );
       expect(fetch).toHaveBeenCalledOnce();
       expect(chat!.activityRevision).toBe(0);
       if (selectionError && scenario !== "deleted") {
