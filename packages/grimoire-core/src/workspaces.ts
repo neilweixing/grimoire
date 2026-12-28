@@ -85,6 +85,53 @@ export const workspaceGitDiffSchema = z.object({
 });
 export type WorkspaceGitDiff = z.infer<typeof workspaceGitDiffSchema>;
 
+export const workspaceFileEntrySchema = z.object({
+  name: z.string().min(1),
+  path: z.string().min(1),
+  type: z.enum(["directory", "file"]),
+  size: z.number().int().nonnegative().nullable(),
+});
+export type WorkspaceFileEntry = z.infer<typeof workspaceFileEntrySchema>;
+
+export const workspaceFileTreeSchema = z.object({
+  folder: z.string().min(1),
+  path: z.string(),
+  entries: z.array(workspaceFileEntrySchema),
+  truncated: z.boolean(),
+});
+export type WorkspaceFileTree = z.infer<typeof workspaceFileTreeSchema>;
+
+export const workspaceFileSearchSchema = z.object({
+  folder: z.string().min(1),
+  query: z.string(),
+  entries: z.array(workspaceFileEntrySchema),
+  truncated: z.boolean(),
+});
+export type WorkspaceFileSearch = z.infer<typeof workspaceFileSearchSchema>;
+
+export const workspaceFileKindSchema = z.enum([
+  "text",
+  "markdown",
+  "image",
+  "pdf",
+  "binary",
+]);
+export type WorkspaceFileKind = z.infer<typeof workspaceFileKindSchema>;
+
+export const workspaceFileContentSchema = z.object({
+  folder: z.string().min(1),
+  path: z.string().min(1),
+  name: z.string().min(1),
+  kind: workspaceFileKindSchema,
+  mimeType: z.string().min(1),
+  language: z.string().nullable(),
+  size: z.number().int().nonnegative(),
+  content: z.string().nullable(),
+  tooLarge: z.boolean(),
+  truncated: z.boolean(),
+});
+export type WorkspaceFileContent = z.infer<typeof workspaceFileContentSchema>;
+
 export const catalogThreadSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
