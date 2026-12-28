@@ -568,3 +568,13 @@ it("publishes the final native failure to every client even if one throws", asyn
   broken();
   unsubscribe();
 });
+
+it("queues sends without streamingBehavior as followUp when the thread is already running", async () => {
+  const { supervisor, send, emit } = await fixture();
+  emit({ type: "agent_start" });
+  await supervisor.sendMessage("thread", { content: "Follow up" });
+  expect(send).toHaveBeenLastCalledWith("thread", {
+    content: "Follow up",
+    streamingBehavior: "followUp",
+  });
+});

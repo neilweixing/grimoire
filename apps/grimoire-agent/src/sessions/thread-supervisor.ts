@@ -739,6 +739,12 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     // No await between this cancellation check and the native send.
     if (revision !== host.queueRevision || this.archivedThreads.has(threadId))
       return false;
+    const effectiveInput =
+      !input.streamingBehavior &&
+      !host.cancelled &&
+      (host.lastKnownStatus === "running" || host.retryPending)
+        ? { ...input, streamingBehavior: "followUp" as const }
+        : input;
     this.reconnect(threadId, host);
     this.observeTools(threadId, host);
     host.cancelled = false;
@@ -753,7 +759,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     const done = this.sources.send(
       threadId,
       original,
-      () => native.sendMessage(threadId, input),
+      () => native.sendMessage(threadId, effectiveInput),
       valid,
       () => {
         accepted = true;
@@ -789,6 +795,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     }
     const snapshot = await native.getThread(threadId);
     if (!valid()) return false;
+    this.trackSnapshot(host, snapshot);
     this.sources.reconcile(threadId, snapshot.metadata.queuedMessages ?? []);
     return true;
   }
@@ -983,6 +990,7 @@ export class GrimoireThreadSupervisor extends PiThreadSupervisor {
     host.stopObserving?.();
     host.stopObserving = undefined;
     host.activeTools.clear();
+    host.lastKnownStatus = "idle";
     host.retryPending = false;
     host.retryError = undefined;
     host.lastAssistantError = undefined;
