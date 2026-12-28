@@ -422,3 +422,24 @@ it("keeps project disclosures and menus inside the preview usable", async () => 
   expect(document.querySelector('[role="menu"]')).not.toBeNull();
   expect(container.querySelector<HTMLElement>(".sidebar")!.hidden).toBe(false);
 });
+
+it("shows a running indicator on a collapsed project row when any child session is running", async () => {
+  await render();
+  await emitCatalog([
+    streamThread("one", "one-chat", "One running", { status: "running" }),
+  ]);
+  const projectButton = container.querySelector<HTMLButtonElement>(
+    ".project-row .project-item",
+  )!;
+  expect(projectButton.getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelector(".project-running-indicator")).toBeNull();
+
+  await act(async () => projectButton.click());
+  expect(projectButton.getAttribute("aria-expanded")).toBe("false");
+  expect(container.querySelector(".project-running-indicator")).not.toBeNull();
+
+  await emitCatalog([
+    streamThread("one", "one-chat", "One running", { status: "idle" }),
+  ]);
+  expect(container.querySelector(".project-running-indicator")).toBeNull();
+});
