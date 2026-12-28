@@ -230,6 +230,16 @@ export class AuditLog {
   }
 }
 
+// Only stateless read-only tools may run concurrently; mutating, approval-gated,
+// interactive, and browser tools stay sequential under Pi's tool scheduler.
+const PARALLEL_SAFE_TOOLS = new Set([
+  "read",
+  "ls",
+  "grep",
+  "find",
+  "inspect_dataset",
+]);
+
 export type HostedTool = ToolDefinition<any, any, any>;
 export function protectTool<T extends HostedTool>(
   tool: T,
@@ -240,7 +250,9 @@ export function protectTool<T extends HostedTool>(
 ): T {
   return {
     ...tool,
-    executionMode: "sequential",
+    executionMode: PARALLEL_SAFE_TOOLS.has(tool.name)
+      ? (tool.executionMode ?? "parallel")
+      : "sequential",
     async execute(id, originalArgs, signal, update, ctx) {
       const args = structuredClone(originalArgs);
       const threadId = ctx.sessionManager.getSessionId();
