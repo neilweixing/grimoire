@@ -278,7 +278,14 @@ it("keeps a deleted catalog session hidden after late snapshots and project swit
       entry.querySelector(".chat-select")?.textContent === "One history",
   )!;
   await act(async () =>
-    row.querySelector<HTMLButtonElement>(".chat-delete")!.click(),
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await act(async () =>
+    document.body
+      .querySelector<HTMLButtonElement>(".chat-context-menu .danger-menu-item")!
+      .click(),
   );
   await act(async () =>
     container

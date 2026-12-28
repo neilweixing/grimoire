@@ -20,6 +20,11 @@ import { usePiMetrics } from "./chat/metrics/pi-metrics";
 import { useGrimoireChat } from "./chat/use-chat";
 import { ChatRowAction } from "./workspaces/chat-row-action";
 import {
+  ChatContextMenu,
+  RenameChatDialog,
+  useChatContextMenu,
+} from "./workspaces/chat-context-menu";
+import {
   chatKey,
   clearWorkspaceChatTracking,
   reconcileCompletedChats,
@@ -318,6 +323,7 @@ function WorkspaceApp({
   const onAdded = (entry: Workspace) =>
     handleAdded(entry, chat.canSelectWorkspace(entry.id));
   const [pluginsOpen, setPluginsOpen] = useState(false);
+  const recentContextMenu = useChatContextMenu();
   const [overviewHeight, setOverviewHeight] = useState<number | null>(null);
   const [recentCollapsed, toggleRecent] = useSectionCollapsed("recent");
   useEffect(() => {
@@ -458,6 +464,13 @@ function WorkspaceApp({
     if (folder) setSelectedChangesFolder(folder);
     drawer.showChanges();
   };
+  const [renamingChat, setRenamingChat] = useState<WorkspaceChat>();
+  const [renamePending, setRenamePending] = useState(false);
+  const [renameError, setRenameError] = useState("");
+  const requestRenameChat = (conversation: WorkspaceChat) => {
+    setRenameError("");
+    setRenamingChat(conversation);
+  };
   const [deletingChat, setDeletingChat] = useState<WorkspaceChat>();
   const requestDeleteChat = (conversation: WorkspaceChat) => {
     setDeleteError("");
@@ -534,6 +547,7 @@ function WorkspaceApp({
               chats={allChats}
               currentChatId={chat.currentRemoteId}
               onOpenChat={onOpenChat}
+              onRenameChat={requestRenameChat}
               onDeleteChat={requestDeleteChat}
               onNewChat={onNewChat}
               onRenamed={onRenamed}
@@ -564,6 +578,9 @@ function WorkspaceApp({
                 <div
                   key={conversation.id}
                   className="chat-item group/chat-row flex rounded-[6px] mt-[1px] mr-0 mb-[1px] ml-0 text-ink hover:bg-nav-hover [&:has(:focus-visible)]:bg-nav-hover"
+                  onContextMenu={(event) =>
+                    recentContextMenu.open(event, conversation)
+                  }
                 >
                   <button
                     className={
@@ -578,12 +595,16 @@ function WorkspaceApp({
                   <ChatRowAction
                     running={conversation.running}
                     completed={conversation.completed}
-                    title={conversation.title || t("newChat")}
-                    onDelete={() => requestDeleteChat(conversation)}
                   />
                 </div>
               ))}
             </nav>
+            <ChatContextMenu
+              menu={recentContextMenu.menu}
+              onClose={recentContextMenu.close}
+              onRename={requestRenameChat}
+              onDelete={requestDeleteChat}
+            />
           </div>
           <SettingsFooter
             onSettings={() => {
@@ -719,6 +740,34 @@ function WorkspaceApp({
           onClose={() => setSettingsSection(null)}
         />
       )}
+      <RenameChatDialog
+        chat={renamingChat}
+        pending={renamePending}
+        error={renameError}
+        onCancel={() => setRenamingChat(undefined)}
+        onConfirm={async (title) => {
+          if (!renamingChat || renamePending) return;
+          const target = renamingChat;
+          setRenamePending(true);
+          setRenameError("");
+          try {
+            await workspaceApi(
+              target.workspaceId,
+              `/pi/threads/${encodeURIComponent(target.id)}`,
+              {
+                method: "PATCH",
+                body: JSON.stringify({ title }),
+              },
+            );
+            catalogStore.renameThread(target.workspaceId, target.id, title);
+            setRenamingChat(undefined);
+          } catch {
+            setRenameError(t("renameChatFailed"));
+          } finally {
+            setRenamePending(false);
+          }
+        }}
+      />
       <ConfirmDialog
         open={Boolean(deletingChat)}
         title={t("deleteChatTitle")}
