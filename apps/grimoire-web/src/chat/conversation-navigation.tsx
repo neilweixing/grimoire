@@ -104,9 +104,9 @@ export function ConversationNavigation({
     <>
       <nav
         className={
-          "conversation-navigation absolute left-[12px] top-[50%] [transform:translateY(-50%)] z-[2] max-h-[70%] flex [&_button]:flex [&_button]:items-center [&_button]:justify-center [&_button]:w-[28px] [&_button]:h-[18px] [&_button]:[flex:1_1_18px] [&_button]:min-h-[8px] [&_button]:max-h-[18px] [&_button]:rounded-[6px] [&_button]:bg-transparent [&_button_>_span]:w-[4px] [&_button_>_span]:h-[4px] [&_button_>_span]:rounded-full [&_button_>_span]:bg-muted [&_button_>_span]:opacity-[0.45] [&_button_>_span]:[transition:width_150ms,_height_150ms,_opacity_150ms,_background-color_150ms] motion-reduce:[&_button_>_span]:[transition:none] [&_button:hover_>_span]:w-[6px] [&_button:hover_>_span]:h-[6px] [&_button:hover_>_span]:opacity-[1] [&_button:focus-visible_>_span]:w-[6px] [&_button:focus-visible_>_span]:h-[6px] [&_button:focus-visible_>_span]:opacity-[1] [&_button[aria-current]_>_span]:w-[6px] [&_button[aria-current]_>_span]:h-[6px] [&_button[aria-current]_>_span]:opacity-[1] [&_button[aria-current]_>_span]:bg-accent"
+          "conversation-navigation absolute left-[12px] top-[50%] [transform:translateY(-50%)] z-[2] max-h-[70%] flex [&_button]:flex [&_button]:items-center [&_button]:justify-center [&_button]:w-[28px] [&_button]:h-[11px] [&_button]:[flex:1_1_11px] [&_button]:min-h-[8px] [&_button]:max-h-[11px] [&_button]:rounded-[6px] [&_button]:bg-transparent [&_button_>_span]:w-[6px] [&_button_>_span]:h-[6px] [&_button_>_span]:rounded-full [&_button_>_span]:bg-muted [&_button_>_span]:opacity-[0.4] [&_button_>_span]:[transition:opacity_150ms,_background-color_150ms] motion-reduce:[&_button_>_span]:[transition:none] [&_button:hover_>_span]:opacity-[0.85] [&_button:focus-visible_>_span]:opacity-[0.85] [&_button[aria-current]_>_span]:opacity-[1] [&_button[aria-current]_>_span]:bg-accent"
         }
-        style={{ height: `min(70%, ${turns.length * 18 + 8}px)` }}
+        style={{ height: `min(70%, ${turns.length * 11 + 8}px)` }}
         aria-label={t("conversationNavigation")}
         onMouseLeave={() => setPreview(undefined)}
         onBlur={(event) => {
